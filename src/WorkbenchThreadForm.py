@@ -139,3 +139,28 @@ def swept_at(form,path,xyz):
             diff=(d[:,0]-t*v[:,0])**2+(d[:,1]-t*v[:,1])**2-(radius-dr*t)**2
             hit|=possible&(diff<=0.)
     return bool((hit&feed).any()),bool((hit&~feed).any())
+
+def control_grid(h):
+    """Independent witness rings through the nominal thread, including both ends."""
+    depth=float(h['depth_mm'])
+    top=float(h['center'][2])
+    if (not math.isfinite(top) or not math.isfinite(depth) or
+            not 10.0<depth<=18.0 or h['hand']!='right' or not h['nominal_helix_verified'] or
+            any(abs(p['pitch_mm']-1.25)>.0002 for p in h['passes']) or len(h['passes'])!=5):
+        raise ValueError('unsupported witness grid')
+    angles=[(j+.311)*math.tau/24 for j in range(24)]
+    dz=1.25/32
+    # Two pitch lengths at both ends plus the same six central pitches
+    # used in the independent NX radius measurements.
+    low=[top-depth+(j+.5)*dz for j in range(64)]
+    middle=[top-(depth-7.5)/2-(j+.5)*dz for j in range(192)]
+    high=[top-(j+.5)*dz for j in range(64)]
+    return angles,low+middle+high
+
+def point_state(code,radius,mid,external):
+    if code not in (1,2,3) or not all(map(math.isfinite,(radius,mid))):
+        raise ValueError('invalid section result')
+    if code==3 or abs(radius-mid)<1.e-9:return 'boundary'
+    predicted_solid=radius>mid if external else radius<mid
+    if predicted_solid==(code==1):return 'match'
+    return 'residual' if predicted_solid else 'missing'

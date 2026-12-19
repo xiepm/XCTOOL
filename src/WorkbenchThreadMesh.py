@@ -162,3 +162,43 @@ def export_ply(raw,path):
         if (len(cells)!=len(raw) or not (cells['n']==3).all() or
                 not np.array_equal(vertices[cells['v']],raw)):
             raise ValueError('PLY geometry mismatch')
+
+def section_check(job,dest,model):
+    """Classify all midpoint probes, including those outside the original IPW sample."""
+    h=trial.obj(job/'stages.json')
+    zone=h['cleanup']['motion']['operations'][h['operations'][-1]]['helix']
+    x,y,top=zone['center']
+    mid=(zone['lower_radius_mm']+zone['upper_radius_mm'])/2
+    angles,heights=form.control_grid(zone)
+    heights=np.array(heights)
+    order=np.argsort(heights)
+    shape=form.read_form(model)
+    if shape.source_sha256!=trial.FORM_SHA256:raise ValueError('unknown profile')
+    if not trial.sha(dest/'controlled.cls')==trial.sha(dest/'checked.cls')==trial.sha(dest/'return.cls'):
+        raise ValueError('tool path changed')
+    path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    path[:,:2]-=[x,y]
+    radii=envelope(path,np.array(shape.points[1:4]),zone['external'],np.array(angles),heights[order])
+    radii=radii[:,np.argsort(order)]
+    with (dest/'control_grid.csv').open(encoding='ascii') as file:
+        data=list(csv.DictReader(file))
+    expected=trial.sha(job/'review/thread_study/THREAD_DESIGN.prt')
+    if len(data)!=len(heights)*len(angles):raise ValueError('incomplete controls')
+    counts={key:dict(missing=0,residual=0,match=0,boundary=0)for key in ('bottom','center','top')}
+    with (dest/'section_check.csv').open('w',encoding='ascii',newline='') as f:
+        w=csv.writer(f)
+        w.writerow(['region','angle_rad','z_mm','mid_radius_mm','NX_containment','swept_radius_mm','check'])
+        for j,i in np.ndindex(radii.shape):
+            row=data[j*len(heights)+i]
+            if (row['reference']!=expected or float(row['theta'])!=angles[j] or
+                    float(row['z'])!=heights[i] or float(row['radius'])!=mid):
+                raise ValueError('witness identity changed')
+            region='bottom' if i<64 else 'center' if i<256 else 'top'
+            r=radii[j,i]
+            state=form.point_state(int(row['code']),r,mid,zone['external'])
+            counts[region][state]+=1
+            w.writerow([region,angles[j],heights[i],mid,row['code'],r,state])
+    missing,residual,boundary=[sum(r[key]for r in counts.values()) for key in ('missing','residual','boundary')]
+    note=f'附加截面 {len(data)} 点，疑似缺料 {missing}、残料 {residual}、边界待核 {boundary}。'
+    (dest/'section_summary.txt').write_text(note+'\n'+str(counts),'utf8')
+    return note+'未核实螺纹公差，禁止按此放行。'

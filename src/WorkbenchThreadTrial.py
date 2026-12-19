@@ -1,11 +1,11 @@
-"""Batch-only comparison on a throwaway copy. No save, posting, or release."""
+"""Batch-only comparison on a throwaway copy. Optional review copy only. No posting or release."""
 from pathlib import Path
 import math,sys,os,subprocess,shutil,json,traceback,hashlib
 FORM_SHA256='0e656d9e7dabec0c89e1f55dc08eb50e5ddd526c5721df92a8c0289241e7fee4'
 def obj(p):return json.loads(p.read_bytes())
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 
-def trial(d,dest,model):
+def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
     import NXOpen as nx,NXOpen.CAM,NXOpen.UF,NXOpen.Features,NXOpen.Layer
     if not __debug__:raise ValueError('Run the trial without -O')
     import WorkbenchThreadForm as tf, complex_cam as cc
@@ -13,7 +13,9 @@ def trial(d,dest,model):
     assert s.IsBatch and s.Parts.Work is None
     src=d/'P4_TEST.prt';rec=obj(d/'review/receipt.json')
     assert sha(src)==rec['sha256'] and sha(d/'stages.json')==rec['native_sha256']
-    local=dest/'TRIAL.prt';shutil.copyfile(src,local)
+    local=dest/('FORM_REVIEW_ONLY.prt' if review_copy else 'TRIAL.prt')
+    with src.open('rb')as inp,local.open('xb')as out:shutil.copyfileobj(inp,out)
+    assert sha(local)==rec['sha256']
     form=tf.read_form(model)
     assert form.source_sha256==FORM_SHA256
     import csv
@@ -27,6 +29,19 @@ def trial(d,dest,model):
     try:
         b,=[p for p in q.Bodies if p.IsSolidBody]
         uf.Ps.ExportData([b.Tag],str(parasolid))
+        stages=obj(d/'stages.json')
+        zone=stages['cleanup']['motion']['operations'][stages['operations'][-1]]['helix']
+        x,y,_=zone['center']
+        mid=(zone['lower_radius_mm']+zone['upper_radius_mm'])/2
+        angles,heights=tf.control_grid(zone)
+        with (dest/'control_grid.csv').open('x',encoding='ascii',newline='') as out:
+            writer=csv.writer(out)
+            writer.writerow(['theta','z','radius','code','reference'])
+            for angle in angles:
+                for height in heights:
+                    code=int(uf.Modeling.AskPointContainment([x+mid*math.cos(angle),y+mid*math.sin(angle),height],b.Tag))
+                    if code not in (1,2,3):raise ValueError('invalid design response')
+                    writer.writerow([angle,height,mid,code,proofs[design]])
     finally:q.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
     assert parasolid.is_file()
     part,ls=s.Parts.OpenBaseDisplay(str(local));ls.Dispose()
@@ -104,17 +119,27 @@ def trial(d,dest,model):
         # Keeping a lead-out avoids crossing the end of the modeled groove.
         # It does not establish full thread length or actual fit.
         gap=(.148 if outer else .124)
+        # The optional comparison aligns flank endpoints in angle, not Z.
+        # The tool nose can extend below the thread. Restrict this comparison
+        # to the two measured reference solids, never arbitrary parts.
+        if aligned_ends:
+            expected={'be8cb4f853a5d0736570f4c5c31fb7d66e056dea1794fcaf54597c89c24fee18',
+                      'f87888c38479ea7031028951169db4199bed9e5e0ad7db88c4b1c16bf59d310b'}
+            if sha(design) not in expected:raise ValueError('terminal clearance not evaluated for this design')
+            gap=.14735 if outer else .12335
         for q,delta in [(q,0.) for q in h['passes']]+[(h['passes'][-1],dz) for dz in [sign*gap*i/3 for i in range(1,4) for sign in (-1,1)]]:
-            center=q['limit_mm']-sense*form.tip[0]
+            center=q['limit_mm']-sense*form.tip[0]+(.001 if outer and aligned_ends else 0.)
             # Keep the axial reference at the tip, phase locked at the upper datum.
             margin=.765 if outer else .8125
+            if aligned_ends:margin=(.604 if outer else .715)-delta
             z=(top if outer else top-depth+margin)-shift
             approach=8.75 if outer else 0.
             angle=math.pi+math.tau*(delta+(0. if outer else margin))/pitch
             lines.append('RAPID');point(angle,approach,top+11)
             lines.append('FEDRAT/MMPM,150.0000');point(angle,approach,z)
             point(angle,center,z)
-            n=math.ceil((160 if outer else 120)*(depth-margin)/pitch)
+            count=(224 if outer else 160) if aligned_ends else (160 if outer else 120)
+            n=math.ceil(count*(depth-margin)/pitch)
             lines.append('FEDRAT/MMPM,600.0000')
             for i in range(1,n+1):
                 dz=sense*(depth-margin)*i/n
@@ -154,7 +179,7 @@ def trial(d,dest,model):
         import copy
         previous=copy.deepcopy(mat.PROFILE)
         try:
-            mat.PROFILE['ipw'].update(max_polygons=8000000,needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
+            mat.PROFILE['ipw'].update(max_polygons=8000000,needle_count=4000,chordal_tolerance_mm=(.0005 if aligned_ends and not outer else .0008),model_refinement=False)
             mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
             m=mat.run(part,cam,ops[:-1]+[check],nx,s,dest/'ipw')
         finally:mat.PROFILE.update(previous)
@@ -187,9 +212,37 @@ def trial(d,dest,model):
         (dest/'native_check.json').write_text(json.dumps(rr,ensure_ascii=False),'utf8')
         cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'checked.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
         assert sha(dest/'checked.cls')==sha(dest/'controlled.cls')
-        log('DXF',form.source_sha256,'tip offset',shift,'terminal margin',margin,'mm')
+        log('DXF',form.source_sha256,'tip offset',shift,'aligned lead',aligned_ends,'final pass margin',margin,'mm')
+        if review_copy:
+            if not (rr.get('completed') and rr.get('native_status') in ('1','Checked')
+                    and rr.get('gouges')==rr.get('holder_collisions')==0
+                    and rr['diagnostics']['execution_observed'] and not rr['diagnostics']['codes']
+                    and rr['check_scope']['holder_requested']):
+                raise ValueError('refusing to save an unchecked replacement')
+            assert Path(part.FullPath).resolve()==local.resolve() and local.resolve()!=src.resolve()
+            for owner in (part,check,t):
+                owner.SetUserAttribute('XC_REVIEW_ONLY',-1,'EXPERIMENT - NOT FOR NC - UNVERIFIED THREAD ENDS',nx.Update.Option.Now)
+            saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
+            saved.Dispose()
     finally:
         part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+    if review_copy:
+        part,ls=s.Parts.OpenBaseDisplay(str(local));ls.Dispose()
+        try:
+            cam=part.CAMSetup
+            g=cam.CAMGroupCollection
+            names=[op.Name for op in cam.CAMOperationCollection]
+            assert len(names)==len(stages['operations']) and set(names)==set(stages['operations'][:-1]+['VERIFY_882132'])
+            check,=[op for op in cam.CAMOperationCollection if op.Name=='VERIFY_882132']
+            t=check.GetParent(nx.CAM.CAMSetup.View.MachineTool)
+            assert t.Name=='TEST_882132' and check.GetParent(nx.CAM.CAMSetup.View.Geometry).Name=='CHECK_DESIGN'
+            assert check.AskPathExists() and check.GetToolpathCuttingLength()>0
+            check_tool()
+            cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'reopened.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
+            assert sha(dest/'reopened.cls')==sha(dest/'checked.cls')
+        finally:
+            part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+        (dest/'review_copy.sha256').write_text(sha(local)+'  '+local.name+'\n'+sha(dest/'reopened.cls')+'  reopened.cls\n','ascii')
     assert sha(src)==rec['sha256'] and sha(design)==proofs[design] and sha(d/'stages.json')==rec['native_sha256']
 
 def compare(d,dest,model):
@@ -264,6 +317,13 @@ def analyze(d,dest,model):
     except Exception:
         (dest/'mesh_error.txt').write_text(traceback.format_exc(),'utf8')
         summary+=' 独立重建未完成，原始检查保留。'
+    try:
+        import WorkbenchThreadMesh as mesh
+        summary+=mesh.section_check(d,dest,model)
+    except Exception:
+        (dest/'section_error.txt').write_text(traceback.format_exc(),'utf8')
+        summary+=' 附加截面未完成，不能判断完整牙长。'
+    (dest/'analysis.txt').write_text(summary,'utf8')
     return summary
 
 def optional_study(folder):
@@ -294,4 +354,4 @@ if __name__=='__main__':
     if dest!=(d/'review/thread_study/form').resolve():raise ValueError('unexpected analysis folder')
     sys.path.append('D:/XC_NXTOOLS')
     sys.path.append(str(Path(os.environ['LOCALAPPDATA'])/'XCtoolWorkbench/verification/deps'))
-    (dest/'analysis.txt').write_text(analyze(d,dest,model),'utf8')
+    analyze(d,dest,model)

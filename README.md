@@ -49,7 +49,7 @@ python -X utf8 -m pytest -q (Get-ChildItem tests/*Tests.py).FullName
 
 ## M8×1.25 单牙铣刀对照
 
-[Harvey Tool 882132 产品页与原厂 DXF](https://www.harveytool.com/products/tool-details-882132) 提供用于本次建模的轮廓。限定右旋、毫米、+Z、末道为单一已复核螺旋的两种样件，使用虚拟刀柄和检查板。只在单独的 NX 批处理副本中重放。不会替换已有工程、输出 NC 或改变原验收结论。
+[Harvey Tool 882132 产品页与原厂 DXF](https://www.harveytool.com/products/tool-details-882132) 提供用于本次建模的轮廓。限定右旋、毫米、+Z、末道为单一已复核螺旋的两种样件，使用虚拟刀柄和检查板。在单独的 NX 批处理副本中重放。不会替换已有工程、输出 NC 或改变原验收结论。
 
 - 使用厂家原文件。已验证的 SHA-256 为 `0e656d9e7dabec0c89e1f55dc08eb50e5ddd526c5721df92a8c0289241e7fee4`。
 - 在原工程环境中，将该文件放到 `%LOCALAPPDATA%/XCtoolWorkbench/verification/Harvey_882132.dxf` 即启用附加复核。移出即可关闭。工作台自动复核使用当前用户目录下的 Programs/Python/Python311/python.exe，需在该解释器中安装分析依赖。
@@ -60,3 +60,11 @@ python -X utf8 scripts/thread_form_replay.py $job $dxf $newOutputDirectory
 ```
 
 查看 `native_check.json`、`witness.csv`、`ipw/comparison.json` 和 `independent_*/summary.txt`。后者为独立重建，保留 NX 原始记录。未验证完整有效牙长、螺纹公差和实际装夹。[查看五件样件的复测范围与未解决项](VALIDATION.md)。
+
+### 新增的检查选项
+
+每个适用螺纹沿 24 个角度抽取 7,680 个点，分别检查下端、中段和上端。对照表在 `section_check.csv`，`boundary` 单独统计。这个网格用于发现原疑点未覆盖的区域，不能作为完整牙型检验。
+
+- `--review-copy` 将已完成原生检查的试验刀路保存在独立的 `FORM_REVIEW_ONLY.prt`，随后重开核对刀具、工序与刀位。只有生成 `review_copy.sha256` 才代表这一步完成。该文件不构成放行证明。
+- `--aligned-ends` 复核两份已单独核对终端空间的参考实体。其他设计会拒绝执行。末端的实际刀尖可能低于螺纹名义底部，所以这个策略不会在通用工作台上自动应用。
+- `scripts/repair_ipw_copy.py` 在外部 Python 环境运行，参数依次为含 `final_ipw.json`、`comparison.json`、`fine.json` 的文件夹、对应的 `samples.json` 和一个新目录。仅处理局部开口、极短夹边和重合反向面。两档逐点检测全部保持一致后才写入 `review.txt`。超出支持范围时保留原网格并报错。输出 PLY 仅供诊断。

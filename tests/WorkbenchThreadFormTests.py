@@ -58,3 +58,18 @@ class TestForm(unittest.TestCase):
         for bad in [text.replace('1,0,0,1','1,1,0,0'),text.replace('150','0'),text.replace('MSYS/0','MSYS/1'),
                     text+'RAPID\n',text.replace('RAPID','CIRCLE/0,0,0,1')]:
             with self.assertRaises(ValueError):linear_motion(bad)
+
+    def test_control_grid_and_sign(self):
+        from WorkbenchThreadForm import control_grid,point_state
+        h=dict(depth_mm=12.,center=[300.,45.,32.],hand='right',
+               nominal_helix_verified=True,passes=[dict(pitch_mm=1.25)]*5)
+        angles,zs=control_grid(h)
+        self.assertEqual((len(angles),len(zs)),(24,320))
+        self.assertTrue(all(20.<z<32. for z in zs))
+        with self.assertRaises(ValueError):control_grid(dict(h,hand='left'))
+        for outer,solid,empty in [(True,4.,3.),(False,3.,4.)]:
+            self.assertEqual(point_state(1,empty,3.5,outer),'missing')
+            self.assertEqual(point_state(2,solid,3.5,outer),'residual')
+            self.assertEqual(point_state(1,solid,3.5,outer),'match')
+            self.assertEqual(point_state(3,empty,3.5,outer),'boundary')
+        with self.assertRaises(ValueError):point_state(0,3.5,3.5,True)
