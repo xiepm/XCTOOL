@@ -1,0 +1,436 @@
+"""Bind the existing complete XC two-page UI to the current Workbench part."""
+import copy
+import json
+from pathlib import Path
+import MosmNative as m
+import WorkbenchXctool as xc
+
+
+def resources(c,state):
+    xc.contract(c,state,True)
+    selected=xc.selections(c,state)
+    result={}
+    for role in ('tool_library','frame','hole')+ (('shape',) if 'shape' in state.get('xc_selection',{}) else ()):
+        folder,ext=(c.TOOL_FOLDER,'.ms') if role=='tool_library' else (c.FOLDERS[role],'.csv')
+        item=xc.selected_item(c,state,role)
+        result[role]=dict(path=item['path'],sha256=item['sha256'])
+    return result
+
+
+def setup_values(part,nx):
+    """Read an explicit existing MCS. Never replace a rotated MCS with ABS Z."""
+    try:setup=part.CAMSetup
+    except nx.NXException:return {}
+    if not setup or not setup.Tag:return {}
+    groups=[g for g in setup.CAMGroupCollection if type(g).__name__=='OrientGeometry']
+    if not groups:return {}
+    if len(groups)>1:
+        import NXOpen.UF
+        # Batch NX has no Operation Navigator. Still require an unambiguous
+        # active or main MCS using the same checks as an empty UI selection.
+        tags=[]
+        if not nx.Session.GetSession().IsBatch:
+            _,tags=nx.UF.UFSession.GetUFSession().UiOnt.AskSelectedNodes()
+        selected=[g for g in groups if g.Tag in (tags or [])]
+        if selected:groups=selected
+        else:
+            def has_operation(g):
+                return any(isinstance(x,nx.CAM.Operation) or
+                           (isinstance(x,nx.CAM.NCGroup) and has_operation(x)) for x in g.GetMembers())
+            used=[g for g in groups if has_operation(g)]
+            if len(used)==1:groups=used
+            else:
+                main=[]
+                for candidate in groups:
+                    b=setup.CAMGroupCollection.CreateMillOrientGeomBuilder(candidate)
+                    try:
+                        if b.GetCsysPurposeMode()==nx.CAM.OrientGeomBuilder.CsysPurposeModes.Main:main.append(candidate)
+                    finally:b.Destroy()
+                if len(main)==1:groups=main
+    m.require(len(groups)==1,'有多套 MCS，请先在 NX 几何导航器选中要用于自动编程的 MCS')
+    builder=setup.CAMGroupCollection.CreateMillOrientGeomBuilder(groups[0])
+    try:
+        cs=builder.Mcs;m.require(cs is not None,'选中 MCS 缺少坐标系')
+        r=cs.Orientation.Element
+        matrix=[r.Xx,r.Xy,r.Xz,r.Yx,r.Yy,r.Yz,r.Zx,r.Zy,r.Zz]
+        m.require(all(abs(v-w)<1e-8 for v,w in zip(matrix,[1,0,0,0,1,0,0,0,1])),
+                  '当前 XC 几何流程支持绝对 +Z；此 MCS 有旋转，不能静默改成绝对坐标')
+        o=cs.Origin
+        import xc_setup_binding
+        binding=xc_setup_binding.capture(part,nx,int(groups[0].Tag))
+        return dict(mcs_origin=[o.X,o.Y,o.Z],fixture_offset=int(builder.FixtureOffsetBuilder.Value),setup_binding=binding)
+    finally:builder.Destroy()
+
+
+class BoundApi:
+    def __init__(self,api,c,state,part,nx,bound,setup,thread_resolver=None):
+        self.api,self.c,self.state,self.part,self.nx=api,c,state,part,nx
+        self.bound,self.setup=bound,setup
+        self.holders=copy.deepcopy(state.get('xc_tool_assemblies',{}))
+        self.planned_holders=None
+        self.thread_resolver=thread_resolver or (lambda:[])
+        self.threads=copy.deepcopy(self.thread_resolver())
+    def __getattr__(self,key):return getattr(self.api,key)
+    def invoke(self,action,text):
+        m.require(resources(self.c,self.state)==self.bound,'工作台资源已变化，请重新打开自动编程')
+        m.require(setup_values(self.part,self.nx)==self.setup,'加工坐标、毛坯或安全平面已变化，请重新打开自动编程')
+        m.require(self.state.get('xc_tool_assemblies',{})==self.holders,'刀柄装配已变化，请重新打开自动编程')
+        m.require(self.thread_resolver()==self.threads,'螺纹孔或参数已变化，请重新打开自动编程')
+        if action=='plan':self.planned_holders=None
+        request=json.loads(text)
+        if action=='plan':self.p4_config=copy.deepcopy(request)
+        request.update(automatic_sources=copy.deepcopy(self.bound),**copy.deepcopy(self.setup))
+        if self.threads:
+            m.require(request.get('automatic_hole_method','mixed')=='mixed','已绑定逐孔螺纹，请使用混合孔加工方式')
+            request['hole_intents']=copy.deepcopy(self.threads)
+        if self.holders and action=='execute':
+            m.require(self.planned_holders is not None,'请先预览刀柄装配匹配')
+            request['tool_assemblies']=copy.deepcopy(self.planned_holders)
+        response=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
+        if self.holders and action=='plan' and response.get('ok') is True:
+            import WorkbenchHolders as holders
+            self.planned_holders=holders.requests_for_plan(self.holders,response)
+            if self.planned_holders:
+                request['tool_assemblies']=copy.deepcopy(self.planned_holders)
+                response=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
+        if action=='plan' and response.get('ok') is not True:self.planned_holders=None
+        response['workbench_binding']=dict(resources=self.bound,setup=self.setup,tool_assemblies=self.planned_holders or {},hole_intents=self.threads)
+        if action=='plan' and response.get('template_matches'):
+            import WorkbenchMatch as match
+            import WorkbenchCsvPilot as pilot
+            pilot.capture(self.part,self.nx,response)
+            import WorkbenchCsvBlind as blind
+            blind.capture(response)
+            import WorkbenchCsvBoreMill as bm
+            bm.capture(response)
+            import WorkbenchIslands
+            WorkbenchIslands.capture(response)
+            lookup=response['process_lookup']=match.search(self.c,response,self.bound)
+            if lookup.get('counts',{}).get('P4'):
+                import WorkbenchP4 as p4
+                try:p4.preview(response)
+                except (OSError,ValueError,KeyError,TypeError,IndexError,ImportError) as exc:
+                    lookup['checks'].append('P4 不可生成 '+str(exc))
+                    self.p4_config=None
+            if lookup.get('scope')=='process_lookup_only':
+                import WorkbenchProcessChains as chains
+                lookup['sequence_review']=chains.review(response)
+        return json.dumps(response,ensure_ascii=False)
+
+
+def make_context(c,state,nx):
+    import xc_part_autocam_ui as entry
+    api=entry._load_api()
+    ui=api._local_module('xc_part_autocam_ui')
+    part=nx.Session.GetSession().Parts.Work
+    import WorkbenchP4Batch as jobs
+    saved=None
+    try:
+        if not part.IsModified and Path(part.FullPath).is_file():saved=(part.FullPath,jobs.digest(part.FullPath))
+    except (OSError,AttributeError):pass
+    api._local_module('xc_setup_binding')
+    bound=resources(c,state);setup=setup_values(part,nx)
+    import WorkbenchThreads as threads
+    resolver=lambda:threads.resolved(part,nx,bound['tool_library'])
+    state['xc_threads']=threads.load(part)
+    context=ui.Context(nx,BoundApi(api,c,state,part,nx,bound,setup,resolver))
+    context.p4_saved=saved
+    context.automatic=True
+    context.automatic_sources=copy.deepcopy(bound)
+    binding=setup.get('setup_binding');context.setup_binding=copy.deepcopy(binding)
+    if binding:
+        import xc_setup_binding as sb
+        offsets=sb.offsets(binding)
+        if offsets:
+            for block,axis in zip(ui.XY_STOCK+('doubleBlankStockZ1','doubleBlankStockZ2'),('PositiveX','NegativeX','PositiveY','NegativeY','NegativeZ','PositiveZ')):
+                context.values[block]=offsets[axis]
+        actual=sb.apply_config(dict(stock_top=context.values['doubleBlankStockZ2']),binding)
+        if binding['clearance']:context.values['doubleClearance']=actual['clearance']
+    return ui,context
+
+
+def review_lines(receipt,library,file):
+    inventory=receipt.get('template_inventory',{})
+    need=[i for i in receipt.get('template_matches',[]) if i['status'] not in ('selected','matched')]
+    native=receipt.get('nx_feature_recognition',{})
+    reason='，'.join(e.get('message','') for e in receipt.get('errors',[]))
+    lookup=receipt.get('process_lookup')
+    if lookup:
+        import WorkbenchMatch as match
+        import WorkbenchCsv as csv_binding,WorkbenchCsvFrame as frame
+        inv=lookup['inventory']
+        seq=lookup.get('sequence_review')
+        held=[p for p in (seq or {}).get('paths',[]) if any(w.startswith('原表暂缓 · ')for w in p.get('issues',[]))]
+        return ['XCTOOL 五级匹配 · '+library+' · 未生成刀路',
+                '已检索 %d 份表，去重 %d 份，读取异常 %d 份'%(inv['files'],inv['unique'],len(inv['skipped'])),
+                match.summary(lookup),'P1 专用 / P2 通用 / P3 跨库 / P4 XC 工艺 / P5 建议',
+                *(['工艺链 %d 组，含 %d 处关联过渡面，无步骤 %d 组。优化准则见特征列表。'%(
+                    len(seq['paths'])-seq['references'],seq['linked'],seq['without_steps'])] if seq else []),
+                *(['原表孔加工暂缓 %d 组、%d 步。特征列表可查看完整候选和原因。'%(
+                    len(held),sum(len(p['steps'])for p in held))]if held else []),
+                *[p['feature_id']+' · '+w.split(' · ',1)[-1] for p in held for w in p['issues']
+                  if w.startswith('孔段核对 · ') and any(s in w for s in ('禁止生成','未见入口倒角','未见圆柱面铰孔标注','尖边备选'))][:6],
+                csv_binding.summary(inv),*[a['feature_id']+' · 暂缓原表 '+msg for a in frame.pending(lookup)
+                    for msg in a['reasons']][:5],*[item['feature_id']+' · '+msg for item in lookup['items']
+                    for msg in item.get('limits',[]) if '刃长' in msg or '未验证原生工序' in msg][:6],
+                '工艺及刀具候选尚未验证刀路。','匹配明细 · '+str(file)]
+    return ['XCTOOL 原模板预览 · %s · 未生成刀路'%library,
+            '原表候选 %d 行，NX 同名操作 %d 行，刀库唯一同名 %d 行'%(
+                inventory.get('row_count',0),inventory.get('verified_subtypes',0),inventory.get('named_tools',0)),
+            'NX +Z 识别 %d 组，另查 %d 个方向。待核对特征 %d 项。'%(
+                len(native.get('features',[])),len(native.get('other_directions',{})),len(need)),
+            '待核对工艺 · '+reason]+['  '+i['feature_id']+' · '+(i.get('block') or i['kind'])+' · '+str(len(i['rows']))+' 行' for i in need]+['匹配明细 · '+str(file)]
+
+
+def run(c,state,live,nx):
+    import NXOpen.BlockStyler
+    import NXOpen.UF
+    ui,context=make_context(c,state,nx)
+    library=xc.selections(c,state)['tool_library']
+    class BoundControls:
+        def process_controls(self):
+            super().process_controls()
+            if 'groupProcessSelection' in self.blocks:
+                self.blocks['groupProcessSelection'].Show=False
+        def setup_controls(self):
+            if state.get('xc_threads',{}).get('bindings'):
+                for key in ('enumUserHoleTemplName','enumAutomaticHoleMethod'):
+                    if key in self.blocks:
+                        self.blocks[key].Enable=False
+                        self.blocks[key].Label='混合孔加工（继承工作台逐孔螺纹）'
+                if 'enumAutomaticHoleProcess' in self.blocks:self.blocks['enumAutomaticHoleProcess'].Enable=False
+            binding=context.setup_binding or {}
+            if binding.get('blank'):
+                if 'group3A' in self.blocks:self.blocks['group3A'].Label='毛坯（继承 NX 的六向实际余量）'
+                if 'selectionPart' in self.blocks:self.blocks['selectionPart'].LabelString='选择目标零件（已区分绑定毛坯）'
+                if 'enumBlankType' in self.blocks:
+                    label='NX 实体毛坯（沿用 WORKPIECE 绑定）' if binding['blank']['kind']=='geometry' else 'NX 自动块（沿用六向偏置）'
+                    self.blocks['enumBlankType'].SetEnumMembers([label])
+                    self.blocks['enumBlankType'].ValueAsString=label
+                for key in ui.XY_STOCK+('doubleBlankStockZ1','doubleBlankStockZ2'):
+                    if key in self.blocks:self.blocks[key].Enable=False
+                if 'doubleBlankStockZ1' in self.blocks:self.blocks['doubleBlankStockZ1'].Label='NX Z− 底余量（留待翻面）'
+            if binding.get('clearance') and 'doubleClearance' in self.blocks:
+                self.blocks['doubleClearance'].Enable=False
+                self.blocks['doubleClearance'].Label='NX 安全平面距毛坯顶 (mm)'
+        def compact(self):
+            for key in ('group7','groupFaceProtection','groupTapIntent','groupThreadMillIntent'):
+                if key in self.blocks:self.blocks[key].Expanded=False
+    class Select(BoundControls,ui.SelectDialog):
+        def tool_mode_controls(self):
+            super().tool_mode_controls()
+            self.blocks['enumToolmagazineNames'].Enable=False
+            self.blocks['enumToolmagazineNames'].Label='工作台刀库：'+library
+            if 'buttonProcessSelection' in self.blocks:self.blocks['buttonProcessSelection'].Enable=False
+        def shown(self):
+            super().shown()
+            self.compact()
+            self.setup_controls()
+            if not self.error:
+                # Use a real native selection; this is a visible editable suggestion.
+                import NXOpen.Layer
+                bodies=[b for b in self.c.part.Bodies if b.IsSolidBody and not b.IsBlanked and
+                        self.c.part.Layers.GetState(b.Layer)!=nx.Layer.State.Hidden and int(b.Tag) not in __import__('xc_setup_binding').excluded_bodies(context.setup_binding)]
+                if len(bodies)==1:self.blocks['selectionPart'].SetSelectedObjects(bodies)
+    import WorkbenchPlanar as region, WorkbenchWhole as piece
+    class Plan(BoundControls,ui.PlanDialog):
+        def planar_mode(self):
+            return bool(getattr(self,'_planar_ready',False) and
+                        self.blocks['enumGenerateType'].ValueAsString==region.MODE)
+
+        def whole_mode(self):
+            return bool(getattr(self,'_planar_ready',False) and
+                        self.blocks['enumGenerateType'].ValueAsString==piece.MODE)
+
+        def enable_ok(self):
+            if getattr(self.c,'p4_job',None):return not self.busy
+            if self.whole_mode():
+                return bool(not self.busy and not self.c.executed and piece.eligible(self.c.plan or {}))
+            if self.planar_mode():
+                return bool(not self.busy and not self.c.executed and self.c.plan and region.preview(self.c.plan))
+            return super().enable_ok()
+
+        def apply(self):
+            if getattr(self.c,'p4_job',None):return 0
+            if self.planar_mode() or self.whole_mode():return self.clear_pending()
+            return super().apply()
+
+        def update(self,block):
+            if getattr(self,'_planar_ready',False) and block==self.blocks['enumGenerateType']:
+                if not self.syncing:
+                    self.refresh_queue_control()
+                    if not self.planar_mode() and not self.whole_mode():
+                        self.blocks['label3'].Label='已切回原有方式。原表及 P4 试验使用单独副本。'
+                        self.blocks['labelInfo'].Label='操作范围恢复为完整分析。请先核对特征及工序列表。'
+                return 0
+            return super().update(block)
+
+        def planar_controls(self):
+            count=region.preview(self.c.plan or {})
+            self._planar_ready=False
+            whole=piece.eligible(self.c.plan or {})
+            if not self.p4_active() or not (count or whole):return
+            gen=self.blocks['enumGenerateType']
+            self.syncing=True
+            try:
+                gen.Show=True
+                gen.Enable=True
+                modes=([piece.MODE] if whole else [])+([region.MODE] if count else [])+[ui.GENERATE_MODES[0]]
+                gen.SetEnumMembers(modes)
+                gen.SetEnumSensitivity([1]*len(modes))
+                gen.ValueAsString=modes[0]
+                self._planar_ready=True
+            finally:self.syncing=False
+            self.refresh_queue_control()
+
+        def launch_planar(self):
+            if self.busy or self.c.executed or getattr(self.c,'p4_job',None):return 1
+            try:
+                import WorkbenchP4Batch as jobs,os
+                whole=self.whole_mode()
+                ready=piece.eligible if whole else region.preview
+                if not self.p4_active() or not ready(self.c.plan or {}):
+                    raise ValueError('可执行工艺已变化，请刷新分析与计划')
+                folder=jobs.launch(self.c,state,ui.ROOT,original=True,whole=True) if whole else jobs.launch(self.c,state,ui.ROOT,original=True,planar=True)
+                self.c.p4_whole=whole
+                self.c.p4_job=folder
+                self.c.p4_original=True
+                self.c.p4_planar=not whole
+                self.refresh_queue_control()
+                self.blocks['labelInfo'].Label=('整件' if whole else '平面')+'试算已启动，可关闭窗口。进度见 '+str(folder/'status.html')
+                try:os.startfile(str(folder/'status.html'))
+                except OSError:pass
+                return 0
+            except Exception as exc:
+                self.report(exc)
+                return 1
+
+
+        def _populate(self,receipt):
+            super()._populate(receipt)
+            counts=region.preview(receipt)
+            if counts:
+                self.row('treeFeat','平面自动编程',region.message(counts))
+                for r,n in region.split(receipt):
+                    if n!='基准':
+                        self.row('treeFeat',('平面候选' if not n else '平面范围外')+' · '+r['label'],
+                            r['feature_id']+' · '+(n or ' → '.join(a['subtype']for a in r['stages'])))
+            review=(receipt.get('process_lookup') or {}).get('sequence_review')
+            if review:
+                import WorkbenchProcessChains as chains
+                for title,detail in chains.display(review):self.row('treeFeat',title,detail)
+
+        def exterior_only(self):
+            import WorkbenchP4Batch as jobs
+            return jobs.standalone(self.c.plan or {})
+        def bore_only(self):
+            import WorkbenchCsvBores as bores
+            return bores.independent(self.c.plan or {})
+        def pocket_only(self):
+            import WorkbenchCsvPocket as pocket
+            return pocket.independent(self.c.plan or {})
+        def p4_active(self):
+            plan=self.c.plan or {}
+            return bool(not self.c.frame_strategy_profile and (plan.get('process_lookup',{}).get('counts',{}).get('P4') or self.exterior_only())
+                        and getattr(self.c.api,'p4_config',None) is not None)
+        def refresh_queue_control(self):
+            super().refresh_queue_control()
+            if self.whole_mode():
+                button=self.blocks['buttonOperAll']
+                button.Show=True
+                button.Label='整件自动编程'
+                button.Enable=bool(self.p4_active() and self.enable_ok() and not getattr(self.c,'p4_job',None))
+                button.BalloonTooltipText='在独立副本中联动平面、孔、螺纹、倒扣与曲面。按残料补加工后保存、重开复查。'
+                self.blocks['labelInfo'].Label='整件副本 · 保留原图。虚拟刀具、夹具仅用于验证。螺纹需单独复核牙型。'
+                self.blocks['label3'].Label='选中刀库 '+library+' · 暂缓的直孔、攻丝原表按模型试算，替代项见报告。'
+                return
+            if self.planar_mode():
+                count=region.preview(self.c.plan or {})
+                button=self.blocks['buttonOperAll']
+                button.Show=True
+                button.Label='平面自动编程'
+                button.Enable=bool(count and self.p4_active() and not self.busy and not self.c.executed and not getattr(self.c,'p4_job',None))
+                button.BalloonTooltipText='正向平面试算后自动复查、按需补加工。排除孔、自由曲面及侧向装夹。'
+                self.blocks['labelInfo'].Label=region.message(count) if count else '暂无可执行的平面分组，请重新匹配'
+                self.blocks['label3'].Label='选中刀库 '+library+' · 点击“平面自动编程”创建副本。下方保留全件分析供核对。'
+                return
+            if not self.p4_active():return
+            button=self.blocks['buttonOperAll']
+            button.Show=True
+            button.Label='验证孔加工原表' if self.bore_only() else '验证框槽原表' if self.pocket_only() else '验证外形原表' if self.exterior_only() else '生成 P4 验证副本'
+            if self.bore_only():
+                import WorkbenchCsvBores as bores
+                h=self.c.plan['workbench_binding']['resources']['hole']['sha256']
+                button.BalloonTooltipText=(bores.notice()+'。' if h==bores.OVERRIDE else '')+'在独立副本中按所选孔表及刀库逐行验证，使用测试刀柄和虚拟底板。'
+            elif self.pocket_only():
+                import WorkbenchCsvPocket as pocket
+                bound=self.c.plan['workbench_binding']['resources']
+                button.BalloonTooltipText=(pocket.library_notice(bound['frame']['sha256'])+'。' if pocket.selected_main(bound['tool_library'],bound['frame']['sha256']) else '')+'独立副本按当前刀库及型腔模板逐行验证。使用测试刀柄和虚拟底板，不放行。'
+            elif self.exterior_only():button.BalloonTooltipText='在独立 NX 副本验证选中的外形原工序。使用测试刀柄和虚拟底板，不放行。'
+            else:button.BalloonTooltipText='单击验证补充工艺。按住 Shift 单击，按原表验证 V4 外形、已接入的框槽、孔和曲面。仅独立副本，使用测试刀柄和虚拟底板。'
+            button.Enable=not self.busy and not self.c.executed and not getattr(self.c,'p4_job',None)
+        def populate(self,receipt):
+            super().populate(receipt)
+            self.refresh_queue_control()
+        def clear_pending(self):
+            if self.planar_mode() or self.whole_mode():return self.launch_planar()
+            if not self.p4_active():return super().clear_pending()
+            if self.busy or self.c.executed or getattr(self.c,'p4_job',None):return 1
+            try:
+                import WorkbenchP4Batch as jobs
+                import ctypes
+                original=self.exterior_only() or bool(ctypes.windll.user32.GetKeyState(0x10)&0x8000)
+                folder=jobs.launch(self.c,state,ui.ROOT,original=original)
+                self.c.p4_job=folder
+                self.c.p4_original=original
+                self.refresh_queue_control()
+                self.blocks['labelInfo'].Label='独立 NX 已启动，可关闭窗口。进度见 '+str(folder/'status.html')
+                import os
+                try:os.startfile(str(folder/'status.html'))
+                except OSError:pass
+                return 0
+            except Exception as exc:
+                self.report(exc)
+                return 1
+        def automatic_controls(self):
+            super().automatic_controls()
+            self.blocks['enumOperTemplName'].SetEnumMembers([ui.AUTO_MODE])
+            self.blocks['enumOperTemplName'].ValueAsString=ui.AUTO_MODE
+            self.blocks['enumOperTemplName'].Enable=False
+            if 'buttonProcessSelection' in self.blocks:self.blocks['buttonProcessSelection'].Enable=False
+        def shown(self):
+            super().shown()
+            self.setup_controls()
+            if not self.error:self.refresh_queue_control()
+            if not self.error and self.p4_active():
+                self.blocks['label3'].Label='刀库 '+library+(' · 单击“验证孔加工原表”，在副本核对孔工序与刀具。' if self.bore_only() else ' · 单击“验证框槽原表”，在副本按所选工艺试算型腔。' if self.pocket_only() else ' · 单击“验证外形原表”，在副本试算所选外形原表。' if self.exterior_only() else ' · 单击验证 P4。按住 Shift 单击，试算原模板及已接入的 V4 外形、V6 四壁与倒角、V6/V9 框槽、V9 直孔及指定颜色曲面。仅验证副本。')
+            elif not self.error and (self.c.plan or {}).get('status')=='template_review':
+                self.blocks['label3'].Label='刀库 '+library+' · 五级检索结果见特征及工序列表，取消返回。' if context.plan.get('process_lookup') else '刀库 '+library+' · 仅匹配预览'
+            elif not self.error:self.blocks['label3'].Label='刀库：'+library+'；'+('含外形模板：'+xc.selections(c,state)['shape'] if 'shape' in context.automatic_sources else '外形模板未启用')+'；'+('继承 NX 毛坯 / 安全平面' if (context.setup_binding or {}).get('blank') else '检查毛坯参数')+'；刀柄绑定 '+str(len(state.get('xc_tool_assemblies',{})))+' 把；螺纹孔 '+str(len(state.get('xc_threads',{}).get('bindings',[])))+' 个。应用或确定才生成。'
+            if not self.error:self.planar_controls()
+    selector=Select(context);response=selector.run();error=selector.error
+    if response==nx.BlockStyler.BlockDialog.DialogResponse.Ok and context.plan is not None:
+        planner=Plan(context);planner.run();error=planner.error
+    receipt=context.result or {}
+    file=ui.ROOT/'reports'/(context.prefix+('_execute.json' if context.executed else '_plan.json'))
+    state['xc_last_execution']=dict(mode='geometry_automatic',attempted=context.executed,
+        directory=str(file.parent),receipt=str(file),result={k:receipt.get(k) for k in ('ok','status','scope_complete','rolled_back','generation_committed','review_required')},
+        error=error,resources=copy.deepcopy(context.automatic_sources))
+    if getattr(context,'p4_job',None):
+        job=context.p4_job
+        original=getattr(context,'p4_original',False)
+        state['xc_last_execution'].update(mode='p4_batch',attempted=True,directory=str(job),receipt=str(job/('stages.json' if original else 'native.json')))
+        if getattr(context,'p4_whole',False):
+            return ['整件副本计算中，包含原表、补加工与重开复查。请检查原表暂缓项和验证结果。','进度与结果 · '+str(job/'status.html')]
+        if getattr(context,'p4_planar',False):
+            return ['正在生成平面副本并自动复查、补加工。孔、曲面、侧向加工另列。','进度与结果 · '+str(job/'status.html')]
+        return ['独立 NX 正在验证原模板，当前零件保持不变。' if original else '独立 NX 正在验证 P4 补充工艺，当前零件保持不变。','进度与结果 · '+str(job/'status.html')]
+    if error and not context.executed:raise ValueError(error)
+    if not context.executed and receipt.get('status')=='template_review':
+        return review_lines(receipt,library,file)
+    if not context.executed:
+        return ['XCTOOL 自动编程已关闭，未生成新工序；原工程保持。']
+    status={'generated':'已生成','generated_review_required':'刀路已生成；原生检查有警告，待复核','generated_with_unsupported':'已生成支持范围；仍有未覆盖项','failed':'失败，请查看回执'}.get(receipt.get('status'),str(receipt.get('status')))
+    return ['XCTOOL 自动编程：'+status,
+            '已使用确认刀库：'+library,'回执：'+str(file),
+            '请核对下方新增工序与有效刀路；未支持项保留在回执中。']

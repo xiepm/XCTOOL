@@ -1,0 +1,60 @@
+"""Synthetic profiles only. No vendor drawing is distributed."""
+import sys,math,unittest,tempfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+from WorkbenchThreadForm import read_form
+
+def outline():
+    a=1/math.sqrt(3)
+    points=[(0,0),(1,0),(2,a),(1,2*a),(1,13),(2,14),(2,40),(0,40)]
+    return list(zip(points,points[1:]))
+
+def dxf(segments):
+    text='0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n'
+    for (r,z),(r1,z1) in segments:
+        text+=f'0\nLINE\n10\n{r}\n20\n{z}\n11\n{r1}\n21\n{z1}\n'
+    return text+'0\nENDSEC\n0\nEOF\n'
+
+class TestForm(unittest.TestCase):
+    def load(self,text):
+        with tempfile.TemporaryDirectory() as folder:
+            file=Path(folder)/'form.dxf'
+            file.write_text(text,'ascii')
+            return read_form(file)
+
+    def test_unordered_reversed(self):
+        form=self.load(dxf([(b,a) for a,b in reversed(outline())]))
+        self.assertAlmostEqual(form.setup(10,4.5,False),1/math.sqrt(3))
+        self.assertAlmostEqual(form.setup(12,0,True),1/math.sqrt(3))
+        self.assertEqual([round(a)for l,a,r,s in form.sections()],[0,30,150,90,45,90])
+        self.assertAlmostEqual(sum(l*math.sin(math.radians(a)) for l,a,r,s in form.sections()),40)
+
+    def test_reject(self):
+        src=dxf(outline())
+        for text in (src.replace('70\n4','70\n1'),src.replace('LINE','ARC',1),src.replace('20\n0','30\n1\n20\n0',1),
+                     src.replace('11\n2','11\nnan',1),src.replace('11\n2','11\n3',1),
+                     dxf(outline()[1:]),dxf(outline()+[outline()[0]]),src[:-5]):
+            with self.assertRaises(ValueError):self.load(text)
+        form=self.load(src)
+        for args in [(15,5,False),(1,4,False),(1,0,False),(1,5,True),(math.nan,9,False)]:
+            with self.assertRaises(ValueError):form.setup(*args)
+
+    def test_segment_interior_and_rapid(self):
+        from WorkbenchThreadForm import swept_at
+        form=self.load(dxf(outline()))
+        path=[(-4,0,0,0),(4,0,0,1),(4,8,0,0)]
+        self.assertEqual(swept_at(form,path,(0,1.99,form.tip[1])),(True,False))
+        self.assertEqual(swept_at(form,path,(0,1.99,0)),(False,False))
+        self.assertEqual(swept_at(form,path,(4,4,form.tip[1])),(False,True))
+        self.assertEqual(swept_at(form,path,(0,0,2)),(False,False))
+        self.assertEqual(swept_at(form,[(0,0,-4,0),(0,0,4,1)],(0,1.99,0)),(True,False))
+        with self.assertRaises(ValueError):swept_at(form,path,[0,0,math.inf])
+
+    def test_motion_contract(self):
+        from WorkbenchThreadForm import linear_motion
+        text=('TOOL PATH/VERIFY_882132,TOOL,TEST_882132\nMSYS/0,0,0,1,0,0,0,1,0\n'
+              'RAPID\nGOTO/0,0,10\nFEDRAT/MMPM,150\nGOTO/0,0,1,0,0,1\nEND-OF-PATH\n')
+        self.assertEqual(linear_motion(text),[(0,0,10,False),(0,0,1,True)])
+        for bad in [text.replace('1,0,0,1','1,1,0,0'),text.replace('150','0'),text.replace('MSYS/0','MSYS/1'),
+                    text+'RAPID\n',text.replace('RAPID','CIRCLE/0,0,0,1')]:
+            with self.assertRaises(ValueError):linear_motion(bad)

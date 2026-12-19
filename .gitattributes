@@ -1,0 +1,7 @@
+* text=auto
+*.py text eol=lf
+*.ps1 text eol=crlf
+*.cpp text eol=crlf
+*.hpp text eol=crlf
+*.json -text
+*.json whitespace=cr-at-eol

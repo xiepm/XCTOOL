@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCWB native CAM observation, not Manufacturing IR",
+  "type": "object",
+  "required": [
+    "name",
+    "tag",
+    "tool_tag",
+    "registers",
+    "operation_registers",
+    "number_enabled",
+    "valid"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "tag": {
+      "type": "integer"
+    },
+    "tool_tag": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "registers": {
+      "type": "object",
+      "required": [
+        "T",
+        "H",
+        "D"
+      ],
+      "properties": {
+        "T": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "H": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "D": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "operation_registers": {
+      "type": "object",
+      "required": [
+        "T",
+        "H",
+        "D"
+      ],
+      "properties": {
+        "T": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "H": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "D": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "number_enabled": {
+      "type": "boolean"
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "tapping": {
+      "type": "object",
+      "required": [
+        "pitch",
+        "feed",
+        "unit",
+        "expected_per_minute",
+        "verified"
+      ],
+      "properties": {
+        "pitch": {
+          "type": "number"
+        },
+        "feed": {
+          "type": "number"
+        },
+        "expected_per_minute": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "operation_builder": {
+          "type": "string"
+        },
+        "tool_builder": {
+          "type": "string"
+        },
+        "tool_pitch": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "native_semantics_verified": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

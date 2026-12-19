@@ -1,0 +1,81 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "xc.clsf_rpm.v1"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rpm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "mode": {
+            "const": 0
+          },
+          "toggle": {
+            "const": 1
+          },
+          "csv_rpm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "statement": {
+            "type": "string",
+            "pattern": "^SPINDL/RPM,[0-9]+([.][0-9]+)?,(CLW|CCLW)$"
+          }
+        },
+        "required": [
+          "name",
+          "rpm",
+          "mode",
+          "toggle",
+          "csv_rpm",
+          "statement"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "standard_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "advanced_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "repeated_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "production_release": {
+      "const": false
+    }
+  },
+  "required": [
+    "schema",
+    "count",
+    "operations",
+    "standard_sha256",
+    "advanced_sha256",
+    "repeated_sha256",
+    "production_release"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,17 @@
+import sys,unittest
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+from WorkbenchVerification import verdict
+class NativeCheckTests(unittest.TestCase):
+ def test_no_rows_not_pass(self):self.assertEqual(verdict([]),'NOT_RUN')
+ def test_zero_count_unchecked_not_pass(self):self.assertEqual(verdict([dict(completed=False,native_status='0',gouges=0,holder_collisions=0)]),'INCOMPLETE')
+ def test_native_error_zero_not_pass(self):self.assertEqual(verdict([dict(completed=True,native_status='5',gouges=0,holder_collisions=0)]),'INCOMPLETE')
+ def test_gouge_detected(self):self.assertEqual(verdict([dict(completed=True,native_status='3',gouges=1,holder_collisions=0)]),'ISSUES')
+ def test_invalid_path_not_pass(self):self.assertEqual(verdict([dict(status='SKIPPED_INVALID_PATH',completed=False,native_status='NOT_RUN')]),'INCOMPLETE')
+ def test_checked_only(self):self.assertEqual(verdict([dict(completed=True,native_status='1',gouges=0,holder_collisions=0,diagnostics={'status':'OBSERVED_NO_DIAGNOSTIC'})]),'CHECKED_NO_GOUGES')
+ def test_zero_count_with_native_warning_requires_review(self):
+  for status in ['WARNINGS','UNOBSERVED']:
+   self.assertEqual(verdict([dict(completed=True,native_status='1',gouges=0,holder_collisions=0,diagnostics={'status':status})]),'REVIEW_REQUIRED')
+ def test_legacy_counters_without_this_runs_log_require_review(self):
+  self.assertEqual(verdict([dict(completed=True,native_status='1',gouges=0,holder_collisions=0)]),'REVIEW_REQUIRED')
+if __name__=='__main__':unittest.main()

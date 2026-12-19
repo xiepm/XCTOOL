@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XC P4 NX test copy receipt",
+  "type": "object",
+  "required": [
+    "operations",
+    "status",
+    "production_release",
+    "rows"
+  ],
+  "properties": {
+    "production_release": {
+      "const": false
+    },
+    "status": {
+      "enum": [
+        "GENERATING",
+        "VERIFYING",
+        "GENERATED"
+      ]
+    },
+    "operations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "parameters",
+          "assembly",
+          "source_id"
+        ]
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "required": [
+        "model",
+        "gap_mm"
+      ],
+      "properties": {
+        "model": {
+          "const": "virtual_test_plate"
+        },
+        "gap_mm": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "feature_id",
+          "kind",
+          "rule",
+          "tools",
+          "status",
+          "face_tags"
+        ],
+        "properties": {
+          "face_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "selected_id",
+                "sourcekind",
+                "dimensions_mm",
+                "name"
+              ]
+            }
+          },
+          "rule": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "feature_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "NO_TOOL",
+              "PLANNED",
+              "PARTIAL",
+              "PATH",
+              "FAILED"
+            ]
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "mode",
+                "tool"
+              ]
+            }
+          },
+          "before": {
+            "$ref": "#/$defs/counts"
+          },
+          "after": {
+            "$ref": "#/$defs/counts"
+          }
+        }
+      }
+    },
+    "stock_targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "feature_id",
+          "source",
+          "tools"
+        ]
+      }
+    },
+    "before": {
+      "$ref": "#/$defs/proof"
+    },
+    "after": {
+      "$ref": "#/$defs/proof"
+    },
+    "repair": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "feature_id"
+        ]
+      }
+    },
+    "retained_repair_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "final_verification": {
+      "enum": [
+        "before",
+        "after",
+        "threaded"
+      ]
+    },
+    "threaded": {
+      "$ref": "#/$defs/proof"
+    },
+    "thread_trials": {
+      "type": "array"
+    },
+    "thread_zones": {
+      "type": "object",
+      "required": [
+        "within_symbolic_thread",
+        "unexplained",
+        "thread_form_verified"
+      ],
+      "properties": {
+        "thread_form_verified": {
+          "const": false
+        }
+      }
+    }
+  },
+  "$defs": {
+    "counts": {
+      "type": "object",
+      "required": [
+        "stock",
+        "missing",
+        "samples",
+        "unsampled"
+      ]
+    },
+    "proof": {
+      "type": "object",
+      "properties": {
+        "motion": {
+          "type": "object",
+          "required": [
+            "operations",
+            "unresolved",
+            "scope"
+          ]
+        },
+        "residual": {
+          "type": "object",
+          "required": [
+            "faces",
+            "stock",
+            "missing",
+            "offset_mm",
+            "quality_pass",
+            "mesh_sha256"
+          ],
+          "properties": {
+            "quality_pass": {
+              "const": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

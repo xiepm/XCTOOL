@@ -1,0 +1,1430 @@
+{
+  "version": 1,
+  "units": "mm",
+  "rules": [
+    {
+      "id": "XC-stepped_blind_bore",
+      "kinds": [
+        "stepped_blind_bore"
+      ],
+      "label": "多段盲孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm",
+        "segments"
+      ],
+      "setup": "正面",
+      "tool": "分段孔刀",
+      "stages": [
+        {
+          "subtype": "DRILLING",
+          "title": "最小盲段控底"
+        },
+        {
+          "subtype": "COUNTERBORING",
+          "title": "由浅入深加工台肩"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "保留各段底面"
+        }
+      ],
+      "limit": "底形与钻尖余量"
+    },
+    {
+      "id": "XC-reverse_stepped_bore",
+      "kinds": [
+        "reverse_stepped_bore"
+      ],
+      "label": "反面台肩孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm",
+        "segments"
+      ],
+      "setup": "两端分装夹",
+      "tool": "分段孔刀",
+      "stages": [
+        {
+          "subtype": "HOLE_MILLING",
+          "title": "正面可达孔段"
+        },
+        {
+          "subtype": "COUNTERBORING",
+          "title": "翻面加工反台肩"
+        },
+        {
+          "subtype": "BORING",
+          "title": "两面同轴精修"
+        }
+      ],
+      "limit": "两端分界及翻面基准"
+    },
+    {
+      "id": "XC-through_open_slot",
+      "kinds": [
+        "through_open_slot"
+      ],
+      "label": "开放通槽",
+      "required": [
+        "opening_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "开口侧分层去料"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "沿贯穿侧壁精修"
+        }
+      ],
+      "limit": "出口避让及支承"
+    },
+    {
+      "id": "XC-corner_through_notch",
+      "kinds": [
+        "corner_through_notch",
+        "through_notch"
+      ],
+      "label": "角部贯穿缺口",
+      "required": [
+        "x_span_mm",
+        "y_span_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "从外角进刀"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修两侧贯穿壁"
+        }
+      ],
+      "limit": "外角边界"
+    },
+    {
+      "id": "XC-side_through_notch",
+      "kinds": [
+        "side_through_notch"
+      ],
+      "label": "侧边贯穿缺口",
+      "required": [
+        "opening_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "侧开口去料"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "沿缺口贯穿精修"
+        }
+      ],
+      "limit": "开放端及出口"
+    },
+    {
+      "id": "XC-boss_or_top_plane-rim",
+      "kinds": [
+        "boss_or_top_plane"
+      ],
+      "label": "外缘顶面",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "level_z_mm"
+      ],
+      "setup": "正面",
+      "tool": "面铣刀",
+      "stages": [
+        {
+          "subtype": "FACE_TOP",
+          "title": "沿外缘修顶面"
+        }
+      ],
+      "limit": "顶面有余量才加工"
+    },
+    {
+      "id": "XC-radial_blind_bore",
+      "kinds": [
+        "radial_blind_bore"
+      ],
+      "label": "侧向盲孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "侧向",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_DRILLING",
+          "title": "侧向定心"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "沿实测轴控深"
+        }
+      ],
+      "limit": "底形及刀柄侧向空间"
+    },
+    {
+      "id": "XC-closed_pocket",
+      "kinds": [
+        "closed_pocket"
+      ],
+      "label": "封闭型腔",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "内部斜坡开粗"
+        },
+        {
+          "subtype": "REST_MILLING",
+          "title": "角部清余"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "精修内壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "精修底面"
+        }
+      ],
+      "limit": "入口和内角半径"
+    },
+    {
+      "id": "XC-single_island_floor",
+      "kinds": [
+        "single_island_floor"
+      ],
+      "label": "单岛型腔",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm",
+        "island_count"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "以岛为保留区开粗"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "分别精修岛壁和外壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "岛外清底"
+        }
+      ],
+      "limit": "岛外最小间距"
+    },
+    {
+      "id": "XC-round_bottom_channel",
+      "kinds": [
+        "round_bottom_channel"
+      ],
+      "label": "圆底槽",
+      "required": [
+        "bottom_radius_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "留圆底余量"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "顺槽扫圆底"
+        }
+      ],
+      "limit": "圆底半径与球头"
+    },
+    {
+      "id": "XC-open_notch",
+      "kinds": [
+        "open_notch"
+      ],
+      "label": "开放缺口",
+      "required": [
+        "opening_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "从开口去料"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "精修缺口壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "修缺口底"
+        }
+      ],
+      "limit": "开放边范围"
+    },
+    {
+      "id": "XC-filleted_slot",
+      "kinds": [
+        "filleted_slot"
+      ],
+      "label": "槽底带圆角的直槽",
+      "required": [
+        "bottom_radius_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "槽中粗铣留底圆角"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "平底清根前修整"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "顺底角精扫"
+        }
+      ],
+      "limit": "底圆角与直壁交界"
+    },
+    {
+      "id": "XC-right_angle_v_slot",
+      "kinds": [
+        "right_angle_v_slot"
+      ],
+      "label": "90° V 形槽",
+      "required": [
+        "profile_span_z_mm"
+      ],
+      "setup": "正面",
+      "tool": "90°成形刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "对中沿槽开口预加工"
+        },
+        {
+          "subtype": "CONTOUR_PROFILE",
+          "title": "双斜面成形"
+        }
+      ],
+      "limit": "刀尖截平量及槽底"
+    },
+    {
+      "id": "XC-t_slot",
+      "kinds": [
+        "t_slot"
+      ],
+      "label": "T 型槽",
+      "required": [
+        "profile_span_z_mm"
+      ],
+      "setup": "正面侧入",
+      "tool": "T槽刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "预开直颈槽"
+        },
+        {
+          "subtype": "CONTOUR_PROFILE",
+          "title": "从开放端加工下槽"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "修下槽壁"
+        }
+      ],
+      "limit": "刀颈直径、头厚和侧入空间"
+    },
+    {
+      "id": "XC-round_boss",
+      "kinds": [
+        "round_boss"
+      ],
+      "label": "圆柱凸台",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CONVEX_AREA",
+          "title": "凸台外分层去料"
+        },
+        {
+          "subtype": "CONVEX_SIDE_FACE",
+          "title": "柱面精铣"
+        }
+      ],
+      "limit": "柱外包络与顶面保护"
+    },
+    {
+      "id": "XC-partial_round_channel",
+      "kinds": [
+        "partial_round_channel"
+      ],
+      "label": "局部圆底槽",
+      "required": [
+        "bottom_radius_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "局部开粗限界"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "圆底止于端壁"
+        }
+      ],
+      "limit": "端壁截断位置"
+    },
+    {
+      "id": "XC-filleted_open_slot",
+      "kinds": [
+        "filleted_open_slot"
+      ],
+      "label": "底部带圆角的开放槽",
+      "required": [
+        "bottom_radius_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "开口入刀保留底角"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "修槽侧壁"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "扫掠开放底角"
+        }
+      ],
+      "limit": "开放端过渡"
+    },
+    {
+      "id": "XC-inclined_through_bore",
+      "kinds": [
+        "inclined_through_bore"
+      ],
+      "label": "斜通孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "沿斜轴定位",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_FACING",
+          "title": "斜入口局部找正"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "按孔轴钻通"
+        }
+      ],
+      "limit": "斜面切入和背面出口"
+    },
+    {
+      "id": "XC-single_island_floor-ring",
+      "kinds": [
+        "single_island_floor"
+      ],
+      "label": "环形台肩面",
+      "required": [
+        "inner_diameter_mm",
+        "outer_diameter_mm",
+        "level_z_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "内外环限界修肩"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "清内外圆边"
+        }
+      ],
+      "limit": "保留中心及高差"
+    },
+    {
+      "id": "XC-annular_groove",
+      "kinds": [
+        "annular_groove"
+      ],
+      "label": "端面环形槽",
+      "required": [
+        "width_mm",
+        "depth_mm",
+        "inner_diameter_mm",
+        "outer_diameter_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "沿环带去料"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "分修内外壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "清环底"
+        }
+      ],
+      "limit": "中心岛保护"
+    },
+    {
+      "id": "XC-through_profile",
+      "kinds": [
+        "through_profile"
+      ],
+      "label": "闭合贯穿异形槽",
+      "required": [
+        "area_mm2",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "封闭域内分层开粗"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "沿异形贯穿边界精修"
+        }
+      ],
+      "limit": "落料与支承"
+    },
+    {
+      "id": "XC-v_slot",
+      "kinds": [
+        "v_slot"
+      ],
+      "label": "V 形槽",
+      "required": [
+        "profile_span_z_mm"
+      ],
+      "setup": "正面",
+      "tool": "成形刀",
+      "stages": [
+        {
+          "subtype": "ZLEVEL_ROUGH",
+          "title": "斜面分层留量"
+        },
+        {
+          "subtype": "CONTOUR_PROFILE",
+          "title": "按实测夹角修两壁"
+        }
+      ],
+      "limit": "实际槽角及刀尖半径"
+    },
+    {
+      "id": "XC-radial_through_bore",
+      "kinds": [
+        "radial_through_bore"
+      ],
+      "label": "侧向通孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "侧向",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_DRILLING",
+          "title": "侧向定心"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "沿侧轴钻通"
+        }
+      ],
+      "limit": "出口避让"
+    },
+    {
+      "id": "XC-inverted_dovetail_slot",
+      "kinds": [
+        "inverted_dovetail_slot"
+      ],
+      "label": "倒燕尾槽",
+      "required": [
+        "profile_span_z_mm"
+      ],
+      "setup": "正面侧入",
+      "tool": "反燕尾刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "先开通道"
+        },
+        {
+          "subtype": "CONTOUR_PROFILE",
+          "title": "反向锥面成形"
+        }
+      ],
+      "limit": "反角与刀杆干涉"
+    },
+    {
+      "id": "XC-internal_radial_groove",
+      "kinds": [
+        "internal_radial_groove"
+      ],
+      "label": "内径环槽",
+      "required": [
+        "width_mm",
+        "depth_mm",
+        "inner_diameter_mm",
+        "outer_diameter_mm"
+      ],
+      "setup": "内孔侧切",
+      "tool": "内槽刀",
+      "stages": [
+        {
+          "subtype": "HOLE_MILLING",
+          "title": "校核内孔通道"
+        },
+        {
+          "subtype": "CONTOUR_PROFILE",
+          "title": "径向分层铣内槽"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修两肩"
+        }
+      ],
+      "limit": "颈径与孔内退让"
+    },
+    {
+      "id": "XC-step_region",
+      "kinds": [
+        "step_region"
+      ],
+      "label": "台阶区域",
+      "required": [
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "FACEMILL_FLOOR",
+          "title": "台阶面分层去料"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "沿立壁精修"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "精底"
+        }
+      ],
+      "limit": "相邻面保护"
+    },
+    {
+      "id": "XC-closed_profile_pocket",
+      "kinds": [
+        "closed_profile_pocket"
+      ],
+      "label": "异形盲槽",
+      "required": [
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "异形域内开粗"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修异形内壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "清盲槽底"
+        }
+      ],
+      "limit": "最窄通道"
+    },
+    {
+      "id": "XC-curved_blind_slot",
+      "kinds": [
+        "curved_blind_slot"
+      ],
+      "label": "弧形盲腰槽",
+      "required": [
+        "width_mm",
+        "depth_mm",
+        "center_radius_mm",
+        "center_arc_length_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "沿中心弧开盲槽"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修两端圆弧"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "沿弧清底"
+        }
+      ],
+      "limit": "内弧最小半径"
+    },
+    {
+      "id": "XC-curved_through_slot",
+      "kinds": [
+        "curved_through_slot"
+      ],
+      "label": "弧形通腰槽",
+      "required": [
+        "width_mm",
+        "depth_mm",
+        "center_radius_mm",
+        "center_arc_length_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "沿中心弧分层贯穿"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修内外弧及两端"
+        }
+      ],
+      "limit": "贯穿出口"
+    },
+    {
+      "id": "XC-inclined_blind_bore",
+      "kinds": [
+        "inclined_blind_bore"
+      ],
+      "label": "斜盲孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "沿斜轴定位",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_FACING",
+          "title": "斜入口建立引导"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "按有效轴长控底"
+        }
+      ],
+      "limit": "钻尖及盲底余量"
+    },
+    {
+      "id": "XC-channel_end_wall",
+      "kinds": [
+        "channel_end_wall"
+      ],
+      "label": "曲面通道端壁",
+      "required": [
+        "radius_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "ZLEVEL_FINISH",
+          "title": "沿端壁精修"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "过渡处接刀"
+        }
+      ],
+      "limit": "相邻通道边界"
+    },
+    {
+      "id": "XC-dovetail_slot",
+      "kinds": [
+        "dovetail_slot"
+      ],
+      "label": "燕尾槽",
+      "required": [
+        "profile_span_z_mm"
+      ],
+      "setup": "正面侧入",
+      "tool": "燕尾刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "粗铣直槽"
+        },
+        {
+          "subtype": "CONTOUR_PROFILE",
+          "title": "开放端进入修燕尾壁"
+        }
+      ],
+      "limit": "刀颈与燕尾角"
+    },
+    {
+      "id": "XC-back_blind_bore",
+      "kinds": [
+        "back_blind_bore"
+      ],
+      "label": "背面盲孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "翻面",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_DRILLING",
+          "title": "反面定心"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "反向控底"
+        }
+      ],
+      "limit": "翻面零点"
+    },
+    {
+      "id": "XC-freeform_region",
+      "kinds": [
+        "freeform_region"
+      ],
+      "label": "自由曲面区域",
+      "required": [
+        "sample_count"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "区域限界开粗"
+        },
+        {
+          "subtype": "ZLEVEL_FINISH",
+          "title": "陡区等高"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "缓区沿面精扫"
+        },
+        {
+          "subtype": "REST_MILLING",
+          "title": "复查交界残料"
+        }
+      ],
+      "limit": "修剪域和坡度分区"
+    },
+    {
+      "id": "XC-countersunk_through_bore",
+      "kinds": [
+        "countersunk_through_bore"
+      ],
+      "label": "锥口通孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "锪钻",
+      "stages": [
+        {
+          "subtype": "DRILLING",
+          "title": "先成通孔"
+        },
+        {
+          "subtype": "COUNTERSINKING",
+          "title": "按锥口尺寸锪孔"
+        }
+      ],
+      "limit": "锥角及入口大径"
+    },
+    {
+      "id": "XC-tapered_blind_bore",
+      "kinds": [
+        "tapered_blind_bore"
+      ],
+      "label": "锥形盲孔",
+      "required": [
+        "entry_diameter_mm",
+        "half_angle_deg",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "分层留锥壁"
+        },
+        {
+          "subtype": "ZLEVEL_FINISH",
+          "title": "等高精锥面"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "退至盲孔底"
+        }
+      ],
+      "limit": "锥尖和底形"
+    },
+    {
+      "id": "XC-tapered_through_bore",
+      "kinds": [
+        "tapered_through_bore"
+      ],
+      "label": "锥形通孔",
+      "required": [
+        "entry_diameter_mm",
+        "exit_diameter_mm",
+        "half_angle_deg",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "HOLE_MILLING",
+          "title": "小径通道预加工"
+        },
+        {
+          "subtype": "ZLEVEL_FINISH",
+          "title": "沿锥壁分层精铣"
+        }
+      ],
+      "limit": "出口小径与锥度"
+    },
+    {
+      "id": "XC-stepped_through_bore",
+      "kinds": [
+        "stepped_through_bore"
+      ],
+      "label": "多段通孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm",
+        "segments"
+      ],
+      "setup": "正面",
+      "tool": "分段孔刀",
+      "stages": [
+        {
+          "subtype": "DRILLING",
+          "title": "最小段通孔"
+        },
+        {
+          "subtype": "COUNTERBORING",
+          "title": "分段铣台肩"
+        },
+        {
+          "subtype": "BORING",
+          "title": "按段精修孔壁"
+        }
+      ],
+      "limit": "逐段深度与肩面"
+    },
+    {
+      "id": "XC-open_slot_region",
+      "kinds": [
+        "open_slot_region"
+      ],
+      "label": "开放槽",
+      "required": [
+        "opening_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "从实测开口入刀"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "沿非开放壁精修"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "按槽深清底"
+        }
+      ],
+      "limit": "开口数和最窄间距"
+    },
+    {
+      "id": "XC-circular_boss_top",
+      "kinds": [
+        "circular_boss_top"
+      ],
+      "label": "圆柱凸台顶",
+      "required": [
+        "width_mm",
+        "boss_height_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CONVEX_TOP_PLANE",
+          "title": "修圆顶"
+        },
+        {
+          "subtype": "CONVEX_SIDE_FACE",
+          "title": "沿凸台外周修壁"
+        }
+      ],
+      "limit": "台高和外螺纹保护"
+    },
+    {
+      "id": "XC-through_slot",
+      "kinds": [
+        "through_slot"
+      ],
+      "label": "通槽",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "闭合槽分层贯穿"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "精两长壁及端面"
+        }
+      ],
+      "limit": "无底面及出口"
+    },
+    {
+      "id": "XC-boss_or_top_plane",
+      "kinds": [
+        "boss_or_top_plane"
+      ],
+      "label": "矩形凸台",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "boss_height_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CONVEX_AREA",
+          "title": "保留矩形台体开粗"
+        },
+        {
+          "subtype": "CONVEX_SIDE_FACE",
+          "title": "四侧精修"
+        },
+        {
+          "subtype": "CONVEX_TOP_PLANE",
+          "title": "顶面修整"
+        }
+      ],
+      "limit": "根部台阶"
+    },
+    {
+      "id": "XC-inclined_wall_slot",
+      "kinds": [
+        "inclined_wall_slot"
+      ],
+      "label": "斜壁槽",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm",
+        "wall_angle_deg"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "ZLEVEL_ROUGH",
+          "title": "斜壁分层开粗"
+        },
+        {
+          "subtype": "ZLEVEL_FINISH",
+          "title": "依斜壁角精修"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "缓区接刀"
+        }
+      ],
+      "limit": "倾角与下切"
+    },
+    {
+      "id": "XC-blind_bore",
+      "kinds": [
+        "blind_bore"
+      ],
+      "label": "盲孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_DRILLING",
+          "title": "定心"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "按盲深制孔"
+        }
+      ],
+      "limit": "孔底形状"
+    },
+    {
+      "id": "XC-through_bore",
+      "kinds": [
+        "through_bore"
+      ],
+      "label": "通孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_DRILLING",
+          "title": "定心"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "贯穿"
+        }
+      ],
+      "limit": "出口"
+    },
+    {
+      "id": "XC-through_capsule_slot",
+      "kinds": [
+        "through_capsule_slot"
+      ],
+      "label": "通腰槽",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "分层贯穿腰槽"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修两端圆弧及直壁"
+        }
+      ],
+      "limit": "出口及圆端"
+    },
+    {
+      "id": "XC-cone_bottom_bore",
+      "kinds": [
+        "cone_bottom_bore"
+      ],
+      "label": "锥底盲孔",
+      "required": [
+        "diameter_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "孔刀",
+      "stages": [
+        {
+          "subtype": "SPOT_DRILLING",
+          "title": "定心"
+        },
+        {
+          "subtype": "DRILLING",
+          "title": "依锥底控深"
+        }
+      ],
+      "limit": "钻尖角"
+    },
+    {
+      "id": "XC-capsule_slot",
+      "kinds": [
+        "capsule_slot"
+      ],
+      "label": "腰型槽",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_MILL",
+          "title": "沿腰槽开粗"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "精修圆端"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "清底"
+        }
+      ],
+      "limit": "圆端与底角"
+    },
+    {
+      "id": "XC-rounded_rectangular_pocket",
+      "kinds": [
+        "rounded_rectangular_pocket"
+      ],
+      "label": "圆角型腔",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "保留圆角开粗"
+        },
+        {
+          "subtype": "PLANAR_PROFILE",
+          "title": "修圆角壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "清底"
+        }
+      ],
+      "limit": "圆角半径"
+    },
+    {
+      "id": "XC-open_pocket",
+      "kinds": [
+        "open_pocket"
+      ],
+      "label": "开放型腔",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "从开放边入刀"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "修内壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "清底"
+        }
+      ],
+      "limit": "开放方向"
+    },
+    {
+      "id": "XC-surface",
+      "kinds": [
+        "surface"
+      ],
+      "label": "曲面",
+      "required": [],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "ZLEVEL_FINISH",
+          "title": "陡区等高"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "缓区精扫"
+        }
+      ],
+      "limit": "颜色选区与边界"
+    },
+    {
+      "id": "XC-multi_island_floor",
+      "kinds": [
+        "multi_island_floor"
+      ],
+      "label": "多岛型腔",
+      "required": [
+        "length_mm",
+        "width_mm",
+        "depth_mm",
+        "island_count"
+      ],
+      "setup": "正面",
+      "tool": "立铣刀",
+      "stages": [
+        {
+          "subtype": "CAVITY_ROUGH",
+          "title": "多岛保护开粗"
+        },
+        {
+          "subtype": "FINISH_WALLS",
+          "title": "沿各岛修壁"
+        },
+        {
+          "subtype": "PLANAR_FLOOR",
+          "title": "岛间清底"
+        }
+      ],
+      "limit": "岛间隙"
+    },
+    {
+      "id": "XC-concave_round",
+      "kinds": [
+        "concave_round"
+      ],
+      "label": "内圆角",
+      "required": [
+        "size_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "REST_MILLING",
+          "title": "清根余量"
+        },
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "依内圆角半径顺接"
+        }
+      ],
+      "limit": "两侧相切及截断边界"
+    },
+    {
+      "id": "XC-convex_round",
+      "kinds": [
+        "convex_round"
+      ],
+      "label": "外圆角",
+      "required": [
+        "size_mm"
+      ],
+      "setup": "正面",
+      "tool": "球刀",
+      "stages": [
+        {
+          "subtype": "FIXED_CONTOUR",
+          "title": "沿外缘相切精修"
+        }
+      ],
+      "limit": "保护相邻外壁"
+    },
+    {
+      "id": "XC-chamfer",
+      "kinds": [
+        "chamfer"
+      ],
+      "label": "45° 倒角",
+      "required": [
+        "size_mm"
+      ],
+      "setup": "正面",
+      "tool": "倒角刀",
+      "stages": [
+        {
+          "subtype": "PLANAR_CHAMFER",
+          "title": "沿两支承面的交边倒角"
+        }
+      ],
+      "limit": "截断及端点避让"
+    }
+  ]
+}

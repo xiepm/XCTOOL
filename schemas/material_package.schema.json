@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Recorded material evidence in draft package; not quality acceptance",
+  "type": "object",
+  "required": [
+    "status",
+    "association",
+    "production_release",
+    "residual_assessment",
+    "holder_collision",
+    "machine_collision"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "NOT_AVAILABLE",
+        "STALE",
+        "INVALID_EVIDENCE",
+        "RECORDED_MESH_ATTACHED"
+      ]
+    },
+    "association": {
+      "enum": [
+        "NOT_CHECKED",
+        "MATCHED_WORKBENCH_SNAPSHOT"
+      ]
+    },
+    "production_release": {
+      "const": false
+    },
+    "residual_assessment": {
+      "const": "NOT_RUN"
+    },
+    "holder_collision": {
+      "const": "NOT_RUN"
+    },
+    "machine_collision": {
+      "const": "NOT_RUN"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "limitation": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "object"
+    },
+    "packaged_mesh": {
+      "const": "final_ipw.json"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "RECORDED_MESH_ATTACHED"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "evidence",
+          "packaged_mesh",
+          "limitation"
+        ],
+        "properties": {
+          "association": {
+            "const": "MATCHED_WORKBENCH_SNAPSHOT"
+          }
+        }
+      }
+    }
+  ]
+}

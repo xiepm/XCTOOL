@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:xc:auto-tool-source-metadata:1",
+  "title": "Fresh source milling tool metadata / V6 and V9",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "flute_count",
+    "shank_diameter_mm",
+    "shank_policy",
+    "source_id",
+    "source_fields",
+    "holder_verified"
+  ],
+  "properties": {
+    "flute_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "shank_diameter_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "shank_policy": {
+      "enum": [
+        "source_positive_diameter",
+        "source_zero_unspecified_straight_shank_equal_cutter"
+      ]
+    },
+    "source_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+$"
+    },
+    "source_fields": {
+      "type": "object",
+      "required": [
+        "1B8",
+        "2B8"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "1B8": {
+          "type": "object",
+          "required": [
+            "offset",
+            "value",
+            "raw_hex"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "value": {
+              "type": "number"
+            },
+            "raw_hex": {
+              "type": "string",
+              "pattern": "^[0-9a-f]+$"
+            }
+          }
+        },
+        "2B8": {
+          "type": "object",
+          "required": [
+            "offset",
+            "value",
+            "raw_hex"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "raw_hex": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}$"
+            }
+          }
+        }
+      }
+    },
+    "holder_verified": {
+      "const": false
+    }
+  }
+}

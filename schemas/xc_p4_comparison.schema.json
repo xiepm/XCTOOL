@@ -1,0 +1,220 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mesh_sha256",
+    "triangles",
+    "face_count",
+    "boundary_or_nonmanifold_edges",
+    "offset_mm",
+    "sample_count",
+    "stock",
+    "missing",
+    "faces",
+    "method",
+    "quality_pass"
+  ],
+  "properties": {
+    "mesh_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "triangles": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "face_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "boundary_or_nonmanifold_edges": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "offset_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "sample_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "stock": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "missing": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "faces": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "count",
+          "stock",
+          "missing"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "stock": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 0,
+            "uniqueItems": true
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 0,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "method": {
+      "const": "NX trimmed face normal probes vs VTK parity on native IPW"
+    },
+    "quality_pass": {
+      "const": false
+    },
+    "exact_subdivision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw_edges",
+        "verified"
+      ],
+      "properties": {
+        "raw_edges": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "splits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "face",
+              "anchor",
+              "chain"
+            ],
+            "properties": {
+              "face": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "anchor": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "chain": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 3,
+                "uniqueItems": true
+              }
+            }
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "triangles_before": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "triangles_after": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "vertex_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "connectivity_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "remaining_edges": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "probes_unchanged": {
+          "const": true
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "if": {
+        "properties": {
+          "verified": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "raw_edges",
+          "verified",
+          "splits",
+          "triangles_before",
+          "triangles_after",
+          "vertex_sha256",
+          "connectivity_sha256",
+          "remaining_edges",
+          "probes_unchanged"
+        ],
+        "properties": {
+          "remaining_edges": {
+            "const": 0
+          }
+        },
+        "not": {
+          "required": [
+            "error"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "error"
+        ]
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "if": {
+    "required": [
+      "exact_subdivision"
+    ]
+  },
+  "then": {
+    "properties": {
+      "boundary_or_nonmanifold_edges": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  }
+}

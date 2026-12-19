@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "minProperties": 1,
+  "patternProperties": {
+    "^SRC_[0-9_]+$": {
+      "type": "object",
+      "required": [
+        "diagnostics"
+      ],
+      "properties": {
+        "diagnostics": {
+          "type": "object",
+          "required": [
+            "codes"
+          ],
+          "properties": {
+            "codes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "surface_context": {
+          "type": "object",
+          "required": [
+            "builder",
+            "axis",
+            "closed"
+          ],
+          "properties": {
+            "builder": {
+              "const": "SurfaceContourBuilder"
+            },
+            "axis": {
+              "type": "string"
+            },
+            "closed": {
+              "const": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

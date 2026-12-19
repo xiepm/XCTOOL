@@ -1,0 +1,444 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ref": {
+      "type": "string",
+      "pattern": "^XC[0-9A-F]{16}$"
+    },
+    "before": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "required": [
+            "TlDiameterBuilder",
+            "TlFluteLnBuilder",
+            "TlHeightBuilder",
+            "TlShankDiaBuilder",
+            "TlNumberBuilder",
+            "TlAdjRegBuilder",
+            "TlNumFlutesBuilder"
+          ]
+        },
+        "holder": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 5,
+            "maxItems": 5
+          },
+          "minItems": 1
+        },
+        "offset": {
+          "const": 0
+        },
+        "ref": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            [
+              "0",
+              "1"
+            ],
+            [
+              "1",
+              "5"
+            ]
+          ]
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "name",
+        "tag",
+        "fields",
+        "holder",
+        "offset",
+        "ref",
+        "href",
+        "kind",
+        "ids"
+      ]
+    },
+    "after": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "required": [
+            "TlDiameterBuilder",
+            "TlFluteLnBuilder",
+            "TlHeightBuilder",
+            "TlShankDiaBuilder",
+            "TlNumberBuilder",
+            "TlAdjRegBuilder",
+            "TlNumFlutesBuilder"
+          ]
+        },
+        "holder": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 5,
+            "maxItems": 5
+          },
+          "minItems": 1
+        },
+        "offset": {
+          "const": 0
+        },
+        "ref": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            [
+              "0",
+              "1"
+            ],
+            [
+              "1",
+              "5"
+            ]
+          ]
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "name",
+        "tag",
+        "fields",
+        "holder",
+        "offset",
+        "ref",
+        "href",
+        "kind",
+        "ids"
+      ]
+    },
+    "production_release": {
+      "const": false
+    },
+    "export_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "pieces": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "box": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 6,
+              "maxItems": 6
+            },
+            "topology": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              "minItems": 1
+            },
+            "attrs": {
+              "const": [
+                "CUTTING"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "box",
+            "topology",
+            "attrs"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "box": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 6,
+              "maxItems": 6
+            },
+            "topology": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              "minItems": 1
+            },
+            "attrs": {
+              "const": []
+            }
+          },
+          "required": [
+            "name",
+            "box",
+            "topology",
+            "attrs"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "box": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 6,
+              "maxItems": 6
+            },
+            "topology": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              "minItems": 1
+            },
+            "attrs": {
+              "const": [
+                "HOLDER_BODY"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "box",
+            "topology",
+            "attrs"
+          ]
+        }
+      ]
+    },
+    "readback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "components": {
+          "const": {
+            "XC_TOOL": "Tool",
+            "CUTTING": "ToolCutting",
+            "NON_CUTTING": "ToolNonCutting"
+          }
+        },
+        "junctions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "SIM_TOOL_MOUNT": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "const": "ToolZero"
+                },
+                "origin": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "matrix": {
+                  "const": [
+                    1,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "role",
+                "origin",
+                "matrix"
+              ]
+            },
+            "SIM_TOOL_TIP": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "const": "ToolTip"
+                },
+                "origin": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "matrix": {
+                  "const": [
+                    1,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    0,
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "role",
+                "origin",
+                "matrix"
+              ]
+            }
+          },
+          "required": [
+            "SIM_TOOL_MOUNT",
+            "SIM_TOOL_TIP"
+          ]
+        }
+      },
+      "required": [
+        "components",
+        "junctions"
+      ]
+    },
+    "assembly_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "db_class": {
+      "enum": [
+        "TWIST_DRILL",
+        "END_MILL_NON_INDEXABLE"
+      ]
+    },
+    "row_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "source",
+    "ref",
+    "before",
+    "after",
+    "production_release",
+    "export_sha256",
+    "pieces",
+    "readback",
+    "assembly_sha256",
+    "db_class",
+    "row_sha256"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XC P4 native tool solid and KIM readback"
+}

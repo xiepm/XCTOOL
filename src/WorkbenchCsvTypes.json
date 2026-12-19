@@ -1,0 +1,786 @@
+{
+ "nx": "2412",
+ "receipt_sha256": "0a384bc95137cfe0a0e421c3e1e21a0d45424995af9ce9500c1ac2ea7e2ab057",
+ "entries": [
+  {
+   "template": "DK-45",
+   "subtype": "DRILL_CHAMFER",
+   "builder": "PointToPointBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "G81",
+   "builder": "PointToPointBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "G83",
+   "builder": "PointToPointBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "G85",
+   "builder": "PointToPointBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "HOLE_MILLING",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "PLANAR_CHAMFER",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "SPOT_DRILLING",
+   "builder": "PointToPointBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "外形半精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "外形开粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "外形精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔侧",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔侧E6",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔底",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔底E6",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔粗",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔粗D6",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔粗D6LX",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔铣",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-45",
+   "subtype": "孔铣-精",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "DRILL_CHAMFER",
+   "builder": "PointToPointBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "G81",
+   "builder": "PointToPointBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "G83",
+   "builder": "PointToPointBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "G84",
+   "builder": "PointToPointBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "G85",
+   "builder": "PointToPointBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "HOLE_MILLING",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "PLANAR_CHAMFER",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "SPOT_DRILLING",
+   "builder": "PointToPointBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "外形半精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "外形开粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "外形精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔侧",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔侧E6",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔底",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔底E6",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔粗",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔粗D6",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔粗D6LX",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔铣",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "孔铣-精",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "DK-6061",
+   "subtype": "底面精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "D2光顺清角",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "D4光顺清角",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "倒角",
+   "builder": "EdgeChamferBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "台阶粗",
+   "builder": "CavityMillingBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "外形半精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "外形半精E10",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "外形开粗D10",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "外形粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "外形精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "外形精E10",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "底侧精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "底面粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "底面精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "沉头槽粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "沉头槽精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "精孔槽粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-45",
+   "subtype": "精孔槽粗精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "934c84d156d76cd4feeb268ab1eb33bf60fc08d7f862df9e9cd877e6c144b221"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "3D混合等高爬面",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "3D自适应开粗",
+   "builder": "CavityMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "D2光顺清角",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "D4光顺清角",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "倒角",
+   "builder": "EdgeChamferBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "台阶光侧-IPW",
+   "builder": "CavityMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "台阶光底-IPW",
+   "builder": "CavityMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "台阶清角-IPW",
+   "builder": "CavityMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "台阶粗",
+   "builder": "CavityMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "台阶粗-IPW",
+   "builder": "CavityMillingBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "外形半精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "外形开粗D10",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "外形粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "外形精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "外形精E10",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "底侧精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "底面粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "底面精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "曲面区域铣",
+   "builder": "SurfaceContourBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "曲面区域铣平行",
+   "builder": "SurfaceContourBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "曲面区域铣螺旋",
+   "builder": "SurfaceContourBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "沉头槽粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "沉头槽精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "精孔槽粗",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "FBSJ-6061",
+   "subtype": "精孔槽粗精",
+   "builder": "VolumeBased25DMillingOperationBuilder",
+   "sha256": "6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "2D层切",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "CONVEX_TOP_SUR",
+   "builder": "SurfaceContourBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "PLANAR_CHAMFER",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "型腔封闭",
+   "builder": "CavityMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "型腔开放",
+   "builder": "CavityMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "等高外形",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "等高层切顺铣",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "等高开放往复",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "等高螺旋",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "面铣封闭",
+   "builder": "FaceMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "面铣开放",
+   "builder": "FaceMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_frame",
+   "subtype": "飞顶面",
+   "builder": "FaceMillingBuilder",
+   "sha256": "7879a0d9049da3efd1a699b0e517d930428320a9cf28f9bfefc9a1e7e18c38ce"
+  },
+  {
+   "template": "ms_cam_hole",
+   "subtype": "CAVITY_ROUGH",
+   "builder": "CavityMillingBuilder",
+   "sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+  },
+  {
+   "template": "ms_cam_hole",
+   "subtype": "DRILL_CHAMFER",
+   "builder": "PointToPointBuilder",
+   "sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+  },
+  {
+   "template": "ms_cam_hole",
+   "subtype": "FACEMILL_FLOOR",
+   "builder": "FaceMillingBuilder",
+   "sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+  },
+  {
+   "template": "ms_cam_hole",
+   "subtype": "PLANAR_CHAMFER",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+  },
+  {
+   "template": "ms_cam_hole",
+   "subtype": "PLANAR_FLOOR",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+  },
+  {
+   "template": "ms_cam_hole",
+   "subtype": "SPOT_DRILLING",
+   "builder": "PointToPointBuilder",
+   "sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "G73",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "G81",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "G83",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "G84",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "G85",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "HOLE_MILLING",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "M3F0.5",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "M4F0.7",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "M5F0.8",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "M6F1.0",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "M8F1.25",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "PLANAR_CHAMFER",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "PLANAR_MILL",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "孔铣",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "孔铣无退刀线",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "平面倒角",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "平面铣光侧",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "等高光侧-带刀补",
+   "builder": "ZLevelMillingBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole2",
+   "subtype": "钻倒角",
+   "builder": "PointToPointBuilder",
+   "sha256": "b54227467996cbb01e480e9f78fd4c4024c907a1182f159049b3f5523b987885"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "2D精加工",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "FACEMILL_FLOOR",
+   "builder": "FaceMillingBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "倒角-D10",
+   "builder": "PlanarMillingBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "孔口倒角",
+   "builder": "PointToPointBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "孔铣",
+   "builder": "CylinderMillingBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "攻牙",
+   "builder": "PointToPointBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "深钻孔",
+   "builder": "PointToPointBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "深钻孔-预钻孔",
+   "builder": "PointToPointBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "点孔",
+   "builder": "PointToPointBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "铣螺纹-2.5",
+   "builder": "ThreadMillingBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  },
+  {
+   "template": "ms_cam_hole9",
+   "subtype": "镗孔",
+   "builder": "PointToPointBuilder",
+   "sha256": "9778a7d6cf016e32447a08af707443636c9da5444286225bcb52ff54bed6bb00"
+  }
+ ]
+}

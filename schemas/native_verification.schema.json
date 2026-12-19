@@ -1,0 +1,243 @@
+{
+  "type": "object",
+  "required": [
+    "schema",
+    "time",
+    "part",
+    "gouge",
+    "material_removal",
+    "machine_collision",
+    "production_release"
+  ],
+  "properties": {
+    "schema": {
+      "const": "xcwb.native_verification/1.0"
+    },
+    "time": {
+      "type": "number"
+    },
+    "part": {
+      "type": "string"
+    },
+    "gouge": {
+      "type": "object",
+      "required": [
+        "status",
+        "operations",
+        "protected_stock_mm",
+        "holder_check_requested",
+        "holder_coverage"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "NOT_RUN",
+            "ERROR",
+            "INCOMPLETE",
+            "ISSUES",
+            "CHECKED_NO_GOUGES",
+            "REVIEW_REQUIRED"
+          ]
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "tag",
+              "status"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "OBSERVED",
+                  "ERROR",
+                  "SKIPPED_INVALID_PATH"
+                ]
+              },
+              "completed": {
+                "type": "boolean"
+              },
+              "native_status": {
+                "type": "string"
+              },
+              "gouges": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "holder_collisions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "diagnostics": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "codes",
+                  "execution_observed",
+                  "log_sha256"
+                ],
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "UNOBSERVED",
+                      "WARNINGS",
+                      "OBSERVED_NO_DIAGNOSTIC"
+                    ]
+                  },
+                  "codes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "execution_observed": {
+                    "type": "boolean"
+                  },
+                  "log_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "additionalProperties": true
+              },
+              "stock_policy": {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "reason",
+                  "native_type",
+                  "nonuniform_allowances_verified"
+                ],
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "operation_stock",
+                      "finished_part_zero_stock"
+                    ]
+                  },
+                  "reason": {
+                    "enum": [
+                      "existing_policy",
+                      "xc_native_stock",
+                      "negative_stock",
+                      "unequal_stock"
+                    ]
+                  },
+                  "native_type": {
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "type": "string"
+                  },
+                  "uf_stock_floor_mm": {
+                    "type": "number"
+                  },
+                  "uf_stock_part_mm": {
+                    "type": "number"
+                  },
+                  "nonuniform_allowances_verified": {
+                    "const": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "protected_stock_mm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Null when operation stock or unresolved operations prevent one common explicit value."
+        },
+        "holder_check_requested": {
+          "type": "boolean"
+        },
+        "holder_coverage": {
+          "enum": [
+            "MISSING_GEOMETRY",
+            "DEFINED_GEOMETRY_ONLY",
+            "UNKNOWN"
+          ]
+        },
+        "stock_modes": {
+          "type": "object",
+          "required": [
+            "operation_stock",
+            "finished_part_zero_stock",
+            "unobserved"
+          ],
+          "properties": {
+            "operation_stock": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "finished_part_zero_stock": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unobserved": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "nonuniform_allowances_verified": {
+          "const": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "material_removal": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "const": "NOT_RUN"
+        }
+      },
+      "additionalProperties": true
+    },
+    "machine_collision": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "NOT_RUN",
+            "BLOCKED",
+            "ERROR"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "production_release": {
+      "const": false
+    }
+  },
+  "additionalProperties": true,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Native NX check observations, not production approval"
+}

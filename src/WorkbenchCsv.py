@@ -1,0 +1,138 @@
+"""Bind original CSV lines to the exact referenced NX type and selected tool library.
+
+A form or operation can exist in NX before a feature-specific path is possible.
+Keep those states separate, including when the selected drill cannot reach.
+"""
+import hashlib,json,math,re
+from pathlib import Path
+
+MANIFEST_SHA='997527d58b66cf4c2faf96b748df9361dd6b185a1359df4e3885c0cf15bba644'
+
+def digest(buf):
+    return hashlib.sha256(buf).hexdigest()
+
+def validate_rows(meta,table,raw):
+    if digest(raw)!=meta['sha256']:raise ValueError('工艺文件已变化 '+meta['name'])
+    lines=raw.splitlines()
+    rows={}
+    for row in table['rows']:
+        q=row['source'];n=q['line']
+        if (type(n)!=int or n in rows or n<1 or n>len(lines) or q['sha256']!=meta['sha256']
+                or digest(lines[n-1])!=q['row_sha256']):
+            raise ValueError('原工序与文件行不符 '+meta['name']+' '+str(n))
+        rows[n]=row
+    return rows
+
+def native_map():
+    path=Path(__file__).with_name('WorkbenchCsvTypes.json')
+    raw=path.read_bytes()
+    if digest(raw)!=MANIFEST_SHA:raise ValueError('NX 模板工序目录已变化，需重新回读')
+    return {(p['template'],p['subtype']):p for p in json.loads(raw)['entries']}
+
+def inspect(index,native,names,selected):
+    db=native_map()
+    rows={}
+    for key,(meta,table) in index.items():
+        items=validate_rows(meta,table,Path(meta['path']).read_bytes())
+        rows[key]=items
+        counts=dict(nx_readback=0,missing_subtype=0,unverified_builder=0,automatic=0,unique=0,unresolved=0)
+        for v in items.values():
+            f=v['fields'];k=f['template'];sub=f['subtype']
+            p=db.get((k,sub))
+            if sub not in native.get(k,{}).get('subtypes',[]):counts['missing_subtype']+=1
+            elif not p or native[k]['sha256']!=p['sha256']:counts['unverified_builder']+=1
+            else:counts['nx_readback']+=1
+            if f['tool_name'].startswith('{自动'):counts['automatic']+=1
+            elif names.get(f['tool_name'],0)==1:counts['unique']+=1
+            else:counts['unresolved']+=1
+        counts['declared_library_matches']=not meta['library'] or meta['library']==Path(selected['path']).stem
+        meta['csv_preflight']=counts
+    return db,rows
+
+# The NX12 V1 hole table has no use filter or rule column. Its {自动}
+# drill gets an exact, unambiguous candidate only, never a diameter fallback.
+V1_NX12='0e548dd66b9f57b90ac4302abf423caf87e48bb0599c8820d0f19c6284cc9dfc'
+V1_DRILLS='597dc9242e7da194cc10382c2b99fc0e733ff660c04b9d34d7c45a8eacf99d11'
+
+def check_drill_label(t):
+    # A simple diameter label is only a consistency check. It can never supply geometry.
+    match=re.fullmatch(r'(?:ZT?|DR|D)([0-9]+(?:\.[0-9]+)?)',t['name'],re.I)
+    if match and not abs(float(match[1])-t['dimensions_mm']['D'])<.00001:
+        raise ValueError('钻头 %s 的名称与库内直径 %g mm 不一致，请核对原记录'%(t['name'],t['dimensions_mm']['D']))
+
+def legacy_drill(row,selected,diameter,depth):
+    import xc_hole_tools as holes
+    f=row['fields']
+    if (row['source']['sha256']!=V1_NX12 or selected['sha256']!=V1_DRILLS or
+            (f.get('template'),f.get('subtype'),f.get('tool_name'),f.get('hole_segment'),f.get('cut_type'))!=
+            ('ms_cam_hole2','G83','{自动}','0','{自动}')):
+        raise ValueError('此原表或刀库未验证无规则列选刀')
+    lib=holes.catalog(selected['path'])
+    if lib['sha256']!=selected['sha256']:raise ValueError('选刀期间刀库已变化')
+    matches=[t for t in lib['tools'] if t['family']=='drill' and abs(t['dimensions_mm']['D']-diameter)<.000001]
+    if len(matches)!=1:raise ValueError('指定库内没有唯一同径钻头，不使用邻近直径')
+    t=matches[0]
+    check_drill_label(t)
+    dim=t['dimensions_mm'];fl=dim['FL']
+    if (t['reasons'] or t['codes']!=[0,2,0] or not 0<fl<=dim['L']<math.inf or
+            dim['R']!=0. or t['fields']['230']['value']!=118.):
+        raise ValueError('旧表钻头刀型、刃长或角度未验证')
+    tip=diameter*.5/math.tan(math.radians(t['fields']['230']['value']*.5))
+    if abs(tip-t['fields']['240']['value'])>.00051:raise ValueError('钻尖长度与角度不符')
+    if depth+tip>fl:raise ValueError('同径钻头刃长不足以覆盖孔段和钻尖')
+    return dict(source_id=t['id'],name=t['name'],diameter_mm=diameter,
+                flute_mm=fl,segment_depth_mm=depth,below_segment_depth=False,
+                mode='xc_v1_unique_exact_diameter',reach_verified=False)
+
+def sized_drill(row,dim,selected,profile):
+    import ms_tool_library_reader as lib,xc_hole_tools as holes,xc_hole_auto_tool as rules
+    if digest(profile)!=selected['sha256']:raise ValueError('刀库哈希不一致')
+    f=row['fields']
+    if f['process_type']!='12' or f.get('hole_segment') not in ('0','1'):
+        raise ValueError('此版本自动选刀规则需单独验证')
+    seg,=dim['axial_segments']
+    length=float(seg['depth']);dia=float(seg['diameter'])
+    if not (0<length<math.inf and 0<dia<math.inf and
+            abs(dia-dim['diameter_mm'])<.00001 and abs(length-dim['depth_mm'])<.00001):
+        raise ValueError('圆柱孔段尺寸不一致')
+    if 'auto_tool_rule' not in f:return legacy_drill(row,selected,dia,length)
+    rec,trace=rules.select(row,dict(segments=[seg]),lib.parse_bytes(profile)['records'],dict(auto_create=dict(effective=False)))
+    source_id='%s:%d:%d'%(selected['sha256'],rec['index'],rec['offset'])
+    table=holes.catalog(selected['path'])
+    if table['sha256']!=selected['sha256']:raise ValueError('匹配时刀库版本变化')
+    t,=[x for x in table['tools'] if x['id']==source_id]
+    d=t['dimensions_mm'];fl=d['FL']
+    if (t['family']!='drill' or t['reasons'] or not 0<fl<=d['L']<math.inf or not abs(d['D']-dia)<.00001
+            or t['name']!=rec['name']['value'] or not trace['original_automatic_priority_verified']):
+        raise ValueError('未找到与孔径一致的可用钻头')
+    check_drill_label(t)
+    # A lower bound, not an assertion that the cutting length includes all offsets and the tip.
+    return dict(source_id=source_id,name=t['name'],diameter_mm=dia,flute_mm=fl,segment_depth_mm=length,
+                below_segment_depth=fl<length,mode=trace['mode'],reach_verified=False)
+
+def bind(stage,source,row,native,db,role,dimensions,selected,profile,flags):
+    f=row['fields'];meta=row['source']
+    if (meta['line']!=source['line'] or source.get('row_sha256',meta['row_sha256'])!=meta['row_sha256']
+        or any(f[k]!=source[name] for k,name in [('name','name'),('template','template'),('subtype','subtype'),('tool_name','tool')])):
+        raise ValueError('工序预览与原表不符，第 %s 行'%source['line'])
+    k=f['template'];p=db.get((k,f['subtype']))
+    verified=bool(stage['nx_subtype'] and p and p['sha256']==native[k]['sha256'])
+    stage.update(csv_sha256=meta['sha256'],row_sha256=meta['row_sha256'],process_type=f['process_type'],
+                 native_sha256=native.get(k,{}).get('sha256'),nx_builder=p['builder'] if verified else None,
+                 parameter_source=dict(f),parameters_applied=False)
+    if not verified:flags.append('第 %d 行未验证原生工序 %s / %s'%(meta['line'],k,f['subtype']))
+    if role=='hole' and f['tool_name'] in ('{自动}','{自动平钻}') and f['process_type']=='12':
+        try:
+            tool=stage['drill_candidate']=sized_drill(row,dimensions,selected,profile)
+            if tool['below_segment_depth']:
+                flags.append('第 %d 行 %s 刃长 %g mm 小于孔段 %g mm，禁止按该候选生成'%(
+                    meta['line'],tool['name'],tool['flute_mm'],tool['segment_depth_mm']))
+            else:flags.append('第 %d 行自动选刀候选 %s，待核对刀尖与装夹'%(meta['line'],tool['name']))
+        except (ValueError,KeyError,TypeError,IndexError,OSError) as e:
+            flags.append('第 %d 行未能解析钻头候选 %s'%(meta['line'],str(e)[:130]))
+
+def summary(inv):
+    q=[v['csv_preflight']for v in inv['sources']if 'csv_preflight' in v]
+    if not q:return ''
+    return 'NX 工序类型回读 %d / %d 行，%d 份表有未验证行。'%(
+        sum(a['nx_readback']for a in q),inv['rows'],sum(bool(a['missing_subtype'] or a['unverified_builder'])for a in q))

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Supplementary check of NX path after reopening",
+  "type": "object",
+  "properties": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "native_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "audit_code": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "clsf": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "unchanged": {
+      "type": "boolean"
+    },
+    "production_release": {
+      "const": false
+    },
+    "expected": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "source",
+          "passed",
+          "production_release"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "production_release": {
+            "const": false
+          },
+          "original_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gouge": {
+            "type": "object"
+          },
+          "source_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "verification_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "returned_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "complete",
+    "production_release",
+    "checks",
+    "native_sha256",
+    "sha256",
+    "code",
+    "audit_code"
+  ],
+  "if": {
+    "properties": {
+      "complete": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "unchanged",
+      "clsf",
+      "expected"
+    ]
+  }
+}

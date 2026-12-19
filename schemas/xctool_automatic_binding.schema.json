@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XC automatic request binding extension",
+  "type": "object",
+  "required": [
+    "automatic_sources"
+  ],
+  "properties": {
+    "automatic_sources": {
+      "type": "object",
+      "required": [
+        "tool_library",
+        "frame",
+        "hole"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool_library": {
+          "type": "object",
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "frame": {
+          "type": "object",
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "hole": {
+          "type": "object",
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "mcs_origin": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "fixture_offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    },
+    "tool_assemblies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "prefer_for_drilling": {
+            "const": true
+          },
+          "prefer_matching_mill": {
+            "enum": [
+              "rough",
+              "finish",
+              "rough_diameter",
+              "finish_diameter"
+            ]
+          }
+        },
+        "not": {
+          "required": [
+            "prefer_matching_mill",
+            "prefer_for_drilling"
+          ]
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,247 @@
+{
+  "type": "object",
+  "required": [
+    "contract",
+    "part_tag",
+    "mcs_tag",
+    "mcs_name",
+    "mcs_origin",
+    "fixture_offset",
+    "workpiece_tag",
+    "workpiece_name",
+    "body",
+    "blank",
+    "clearance"
+  ],
+  "properties": {
+    "contract": {
+      "const": "xc.nx_setup.v1"
+    },
+    "part_tag": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "mcs_tag": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "mcs_name": {
+      "type": "string"
+    },
+    "mcs_origin": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "fixture_offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    },
+    "workpiece_tag": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "workpiece_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "body": {
+      "type": "object",
+      "required": [
+        "tag",
+        "bounds",
+        "faces"
+      ],
+      "properties": {
+        "tag": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bounds": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "number"
+          }
+        },
+        "faces": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 8,
+            "maxItems": 8
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "blank": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "bounds",
+            "offsets"
+          ],
+          "properties": {
+            "kind": {
+              "const": "auto_block"
+            },
+            "bounds": {
+              "type": "array",
+              "minItems": 6,
+              "maxItems": 6,
+              "items": {
+                "type": "number"
+              }
+            },
+            "offsets": {
+              "type": "object",
+              "required": [
+                "NegativeX",
+                "PositiveX",
+                "NegativeY",
+                "PositiveY",
+                "NegativeZ",
+                "PositiveZ"
+              ],
+              "properties": {
+                "NegativeX": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "PositiveX": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "NegativeY": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "PositiveY": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "NegativeZ": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "PositiveZ": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "bounds",
+            "body"
+          ],
+          "properties": {
+            "kind": {
+              "const": "geometry"
+            },
+            "bounds": {
+              "type": "array",
+              "minItems": 6,
+              "maxItems": 6,
+              "items": {
+                "type": "number"
+              }
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "tag",
+                "bounds",
+                "faces"
+              ],
+              "properties": {
+                "tag": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "bounds": {
+                  "type": "array",
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "faces": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "array",
+                    "minItems": 8,
+                    "maxItems": 8
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "clearance": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "origin",
+            "normal"
+          ],
+          "properties": {
+            "origin": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "normal": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "xc.nx_setup.v1.schema.json",
+  "title": "Existing NX setup binding for the XCTOOL complex executor"
+}

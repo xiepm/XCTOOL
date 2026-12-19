@@ -1,0 +1,297 @@
+"""Batch-only comparison on a throwaway copy. No save, posting, or release."""
+from pathlib import Path
+import math,sys,os,subprocess,shutil,json,traceback,hashlib
+FORM_SHA256='0e656d9e7dabec0c89e1f55dc08eb50e5ddd526c5721df92a8c0289241e7fee4'
+def obj(p):return json.loads(p.read_bytes())
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def trial(d,dest,model):
+    import NXOpen as nx,NXOpen.CAM,NXOpen.UF,NXOpen.Features,NXOpen.Layer
+    if not __debug__:raise ValueError('Run the trial without -O')
+    import WorkbenchThreadForm as tf, complex_cam as cc
+    s=nx.Session.GetSession()
+    assert s.IsBatch and s.Parts.Work is None
+    src=d/'P4_TEST.prt';rec=obj(d/'review/receipt.json')
+    assert sha(src)==rec['sha256'] and sha(d/'stages.json')==rec['native_sha256']
+    local=dest/'TRIAL.prt';shutil.copyfile(src,local)
+    form=tf.read_form(model)
+    assert form.source_sha256==FORM_SHA256
+    import csv
+    uf=nx.UF.UFSession.GetUFSession()
+    design=d/'review/thread_study/THREAD_DESIGN.prt'
+    with design.with_name('sources.csv').open(encoding='utf-8-sig') as file:
+        proofs={Path(path):key for path,key in list(csv.reader(file))[1:]}
+    assert sha(design)==proofs[design] and sha(src)==proofs[src] and sha(d/'stages.json')==proofs[d/'stages.json']
+    parasolid=dest/'ref.x_t'
+    q,ls=s.Parts.OpenBaseDisplay(str(design));ls.Dispose()
+    try:
+        b,=[p for p in q.Bodies if p.IsSolidBody]
+        uf.Ps.ExportData([b.Tag],str(parasolid))
+    finally:q.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+    assert parasolid.is_file()
+    part,ls=s.Parts.OpenBaseDisplay(str(local));ls.Dispose()
+    def log(*args):
+        with (dest/'trace.txt').open('a',encoding='utf8')as f:print(*args,file=f)
+    try:
+        if not s.IsCamSessionInitialized():s.CreateCamSession()
+        cam=part.CAMSetup;g=cam.CAMGroupCollection;oc=cam.CAMOperationCollection
+        seq={o.Name:o for o in oc}
+        ops=[seq[k]for k in obj(d/'stages.json')['operations']]
+        thread=ops[-1]
+        root=cam.GetRoot(nx.CAM.CAMSetup.View.MachineTool)
+        assert part.PartUnits==nx.BasePart.Units.Millimeters
+        assert len(seq)==len(ops) and len(seq)==len(list(oc))
+        assert 89 not in cc._reserved_tool_numbers(cam,nx,uf)
+        assert len([f for f in obj(d/'stages.json')['cleanup']['motion']['operations'].values() if f.get('helix')])==1
+        t=g.CreateTool(root,'mill_contour','MILL_USER_DEFINED',nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,'TEST_882132')
+        cam.SetTemplateStatus([t],False,False)
+        def read(b):
+            a=b.Segments
+            return [a.Get(i)for i in range(a.NumberOfSections)],[(k,getattr(b,k).Value)for k in ['TlDiameterBuilder','TlFluteLnBuilder','TlHeightBuilder','TlShankDiaBuilder']if hasattr(b,k)]
+        with cc._core._builder(g.CreateMillFormToolBuilder(t)) as b:
+            a=b.Segments;log('old',read(b))
+            for i in reversed(range(a.NumberOfSections)):a.Delete(i)
+            for length,angle,r,sw in form.sections():
+                a.CreateWithParameter(length,angle,r,sw)
+            for k,v in [('TlDiameterBuilder',form.tip[0]*2),('TlFluteLnBuilder',form.points[3][1]),('TlNumFlutesBuilder',4),('TlNumberBuilder',89),('TlAdjRegBuilder',89)]:cc._core._value(b,k,v)
+            log('new',read(b));cc._core._commit(b)
+
+        import WorkbenchHolders as hh,xc_tool_assembly as assembly,xc_assembly_binding as ab
+        holder=next(x for x in hh.combinations() if x['label']=='BT40-28-L73')
+        dims=dict(D=2*form.tip[0],L=form.points[-1][1],R=0.,FL=form.points[3][1])
+        plan=assembly.prepare_assembly(tool_dimensions_mm=dims,directory=str(hh.SOURCE),
+                stickout_mm=32.,holder_offset_mm=0.,**holder['selection'])
+        holder_read=ab.apply(part,cam,t,{'builder':'CreateMillFormToolBuilder'},plan,cc)
+        assert holder_read['native_verified']
+        def check_tool():
+            with cc._core._builder(g.CreateMillFormToolBuilder(t)) as builder:
+                rows,dimensions=read(builder)
+                assert len(rows)==len(form.points)-1
+                assert all(math.dist(a,b)<1.e-7 for a,b in zip(rows,form.sections()))
+                assert int(builder.TlNumberBuilder.Value)==89 and int(builder.TlAdjRegBuilder.Value)==89
+                log('returned',rows,dimensions)
+        check_tool()
+        import WorkbenchGouge as gg,WorkbenchMaterial as mat,ctypes
+        h=obj(d/'stages.json')['cleanup']['motion']['operations'][thread.Name]['helix']
+        assert h['hand']=='right' and h['nominal_helix_verified']
+        outer=h['external'];x,y,top=h['center']
+        depth=h['depth_mm'];pitch=h['passes'][-1]['pitch_mm']
+        assert abs(depth-(12. if outer else 15.))<.0001 and abs(pitch-1.25)<.0002
+        assert len(h['passes'])==5 and all(abs(t['pitch_mm']-1.25)<.0002 for t in h['passes'])
+        assert abs(h['lower_radius_mm']-(3.3235 if outer else 3.4))<.00001
+        assert abs(h['upper_radius_mm']-(3.95 if outer else 4.))<.00001
+        pitch=1.25
+        shift=form.setup(depth,0. if outer else 2*h['lower_radius_mm'],outer)
+        body,=[b for b in part.Bodies if len(b.GetFaces())>6]
+        fixture,=[b for b in part.Bodies if b.Name=='XC_VIRTUAL_TEST_PLATE']
+        parents=[thread.GetParent(getattr(nx.CAM.CAMSetup.View,z)) for z in ('ProgramOrder','MachineMethod','MachineTool','Geometry')]
+        parents[2]=t
+        check=oc.Create(*parents,'mill_planar','PLANAR_PROFILING',nx.CAM.OperationCollection.UseDefaultName.FalseValue,'VERIFY_882132')
+        cam.SetTemplateStatus([check],False,False)
+        with cc._core._builder(oc.CreateBuilder(check)) as cfg:
+
+            assert not getattr(cfg,'PartGeometry',None)
+            if getattr(cfg,'CheckGeometry',None):cc._core._geometry_binding(cfg,'CheckGeometry',[fixture])
+            for k in ('PartStock','WallStock','FloorStock','CheckStock'):
+                if getattr(getattr(cfg,'CutParameters',None),k,None):cc._core._length_value(cfg.CutParameters,k,0.,nx.CAM)
+            cc._core._commit(cfg)
+        assert check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag==t.Tag
+        lines=['TOOL PATH/'+check.Name+',TOOL,'+t.Name,'TLDATA/MILL,6.0000,0.0000,50.0000,0.0000,0.0000','MSYS/0.0000,0.0000,0.0000,1.0000000,0.0000000,0.0000000,0.0000000,1.0000000,0.0000000','PAINT/PATH','LOAD/TOOL,89,ADJUST,89']
+        def point(phi,r,z):
+            lines.append('GOTO/%.6f,%.6f,%.6f,0.,0.,1.'%(x+r*math.cos(phi),y+r*math.sin(phi),z))
+        sense=-1 if outer else 1
+        # Experimental flank offsets for this DXF and these two nominal profiles only.
+        # Keeping a lead-out avoids crossing the end of the modeled groove.
+        # It does not establish full thread length or actual fit.
+        gap=(.148 if outer else .124)
+        for q,delta in [(q,0.) for q in h['passes']]+[(h['passes'][-1],dz) for dz in [sign*gap*i/3 for i in range(1,4) for sign in (-1,1)]]:
+            center=q['limit_mm']-sense*form.tip[0]
+            # Keep the axial reference at the tip, phase locked at the upper datum.
+            margin=.765 if outer else .8125
+            z=(top if outer else top-depth+margin)-shift
+            approach=8.75 if outer else 0.
+            angle=math.pi+math.tau*(delta+(0. if outer else margin))/pitch
+            lines.append('RAPID');point(angle,approach,top+11)
+            lines.append('FEDRAT/MMPM,150.0000');point(angle,approach,z)
+            point(angle,center,z)
+            n=math.ceil((160 if outer else 120)*(depth-margin)/pitch)
+            lines.append('FEDRAT/MMPM,600.0000')
+            for i in range(1,n+1):
+                dz=sense*(depth-margin)*i/n
+                phi=angle+math.tau*dz/pitch
+                point(phi,center,z+dz)
+            point(phi,approach,z+dz);lines.append('RAPID');point(phi,approach,top+11)
+        lines.extend(['PAINT/TOOL,NOMORE','END-OF-PATH'])
+        b=dest/'form.cls';b.write_text('\n'.join(lines)+'\n','ascii')
+        load=ctypes.CDLL('libufun_cam.dll').UF_CLSF_import
+        load.argtypes=(ctypes.c_uint,ctypes.c_char_p)
+        load.restype=ctypes.c_int
+        rc=load(part.Tag,str(b).encode('mbcs'))
+        assert not rc and check.AskPathExists()
+        assert check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag==t.Tag
+        assert check.GetParent(nx.CAM.CAMSetup.View.Geometry).Tag==parents[-1].Tag
+        mark=s.SetUndoMark(nx.Session.MarkVisibility.Invisible,'replace old envelope on disposable clone')
+        s.UpdateManager.AddToDeleteList(thread)
+        errors=s.UpdateManager.DoUpdate(mark)
+        assert errors==0
+        log('status',check.GetStatus(),check.AskPathExists(),check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Name)
+        assert not rc and check.AskPathExists() and check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag==t.Tag
+        cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'return.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
+        assert check.GetToolpathCuttingLength()>0
+        planned=tf.linear_motion(b.read_text('ascii'))
+        returned=tf.linear_motion((dest/'return.cls').read_text('ascii'))
+        # NX drops identical consecutive rapid positions at clearance in the pilot.
+        # Keep every feed move and every change of position or mode.
+        planned=[q for i,q in enumerate(planned) if i==0 or q[3] or q!=planned[i-1]]
+        assert len(returned)==len(planned)
+        assert all(math.dist(a[:3],p[:3])<.0001 and a[3]==p[3] for a,p in zip(returned,planned))
+        class FormCheck:
+            def GougeCheck(self,items,holder,parametric,user_stock,stock):
+                with cc._core._builder(oc.CreateBuilder(check)) as b:
+                    assert type(b).__name__=='PlanarMillingBuilder' and holder and parametric and stock==0.
+                    assert len(items)==1 and items[0].Tag==check.Tag
+                    cam.GougeCheck(items,holder,parametric,user_stock,stock)
+        import copy
+        previous=copy.deepcopy(mat.PROFILE)
+        try:
+            mat.PROFILE['ipw'].update(max_polygons=8000000,needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
+            mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
+            m=mat.run(part,cam,ops[:-1]+[check],nx,s,dest/'ipw')
+        finally:mat.PROFILE.update(previous)
+        assert m['status']=='MESH_GENERATED' and m['preferences']['restored'] and m['checkpoint_removed']
+        assert [e['name'] for e in m['operations']]==[op.Name for op in ops[:-1]]+[check.Name]
+        assert all(e['status']=='GENERATED' for e in m['operations'])
+        # Inspect the tooth against an independent detailed design in a separate verification group.
+        imported=uf.Ps.ImportData(str(parasolid))
+        log('imported',str(imported)[:100])
+        detailed,=[x for x in part.Bodies if x.Tag in imported]
+        assert len(detailed.GetFaces())>len(body.GetFaces())
+        mcs=parents[-1].GetParent()
+        wp=g.CreateGeometry(mcs,'mill_planar','WORKPIECE',nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,'CHECK_DESIGN')
+        cam.SetTemplateStatus([wp],False,False)
+        with cc._core._builder(g.CreateMillGeomBuilder(wp)) as b:
+            cc._core._geometry_binding(b,'PartGeometry',[detailed])
+            cc._core._geometry_binding(b,'CheckGeometry',[fixture])
+            cc._core._commit(b)
+        with cc._core._builder(g.CreateMillGeomBuilder(wp)) as b:
+            assert cc._core._tags(b.PartGeometry)==[detailed.Tag] and cc._core._tags(b.CheckGeometry)==[fixture.Tag]
+        cam.MoveObjects(nx.CAM.CAMSetup.View.Geometry,[check],wp,nx.CAM.CAMSetup.Paste.Inside)
+        assert check.AskPathExists() and check.GetToolpathCuttingLength()>0
+        check_tool()
+        cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'controlled.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
+        assert sha(dest/'controlled.cls')==sha(dest/'return.cls')
+        assert check.GetParent(nx.CAM.CAMSetup.View.Geometry).Tag==wp.Tag
+        assert check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag==t.Tag
+        rr=gg.check(FormCheck(),check,nx,holder=True,user_stock=True,stock=0.)
+        log('diagnostic',rr.get('gouges'),rr.get('holder_collisions'),str(rr['diagnostics']['codes'])[:190])
+        (dest/'native_check.json').write_text(json.dumps(rr,ensure_ascii=False),'utf8')
+        cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'checked.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
+        assert sha(dest/'checked.cls')==sha(dest/'controlled.cls')
+        log('DXF',form.source_sha256,'tip offset',shift,'terminal margin',margin,'mm')
+    finally:
+        part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+    assert sha(src)==rec['sha256'] and sha(design)==proofs[design] and sha(d/'stages.json')==rec['native_sha256']
+
+def compare(d,dest,model):
+    """Audit every original witness using both native IPW and swept tool geometry."""
+    import csv,numpy as np
+    import WorkbenchThreadForm as tf,WorkbenchP4Probe as probe
+    if not __debug__:raise ValueError('run without -O')
+    form=tf.read_form(model)
+    assert form.source_sha256==FORM_SHA256
+    motion=np.asarray(tf.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    assert sha(dest/'controlled.cls')==sha(dest/'return.cls')==sha(dest/'checked.cls')
+    g=obj(dest/'native_check.json')
+    clean=(g.get('completed') and g.get('native_status')in ('1','Checked')
+        and g.get('gouges')==g.get('holder_collisions')==0 and g['diagnostics']['execution_observed']
+        and not g['diagnostics']['codes'] and g['check_scope']['holder_requested'])
+    old=d/'review/sampling/uniform_after'
+    sample=d/'samples.json'
+    assert sha(sample)==sha(old.parent/'samples.json')
+    prior=obj(old/'comparison.json')
+    mesh=dest/'ipw/final_ipw.json'
+    info=obj(mesh.with_name('material.json'))
+    assert sha(mesh)==info['mesh']['file_sha256']
+    scan=probe.inspect(mesh,sample,prior['offset_mm'])
+    fine=probe.inspect(mesh,sample,obj(old/'fine.json')['offset_mm'])
+    for name,record in [('comparison',scan),('fine',fine)]:
+        mesh.with_name(name+'.json').write_text(json.dumps(record),'utf8')
+    def lost(q):
+        return {(face,i) for face,t in q['faces'].items() for i in t['missing']}
+    study=d/'review/thread_study'
+    with (study/'sources.csv').open(encoding='utf-8-sig')as file:
+        proofs={Path(path):digest for path,digest in list(csv.reader(file))[1:]}
+    for path in (study/'points.csv',study/'THREAD_DESIGN.prt',d/'P4_TEST.prt',old/'comparison.json',
+                 d/'stages.json',old.parent/'samples.json'):
+        assert sha(path)==proofs[path]
+    with (study/'points.csv').open(encoding='utf-8-sig')as file:
+        rows=list(csv.DictReader(file))
+    def key(row):return row['面号'],int(row['测点序号'])
+    assert len(rows)==len(lost(prior))==prior['missing'] and set(map(key,rows))==lost(prior)
+    actual=lost(scan)
+    material=groove=other=conflict=fast=ipw=0
+    with (dest/'witness.csv').open('w',encoding='utf-8-sig',newline='')as f:
+        w=csv.writer(f)
+        w.writerow(['面号','序号','X','Y','Z','详细设计','进给接触','快速接触','IPW无材料','扫掠一致','IPW一致'])
+        for row in rows:
+            xyz=[float(row[x]) for x in ('X','Y','Z')]
+            cut,rapid=tf.swept_at(form,motion,xyz)
+            label=row['详细实体对比']
+            known=label in ('参考牙槽内','参考实体内')
+            expected=label=='参考牙槽内'
+            groove+=expected
+            material+=label=='参考实体内'
+            other+=not known
+            conflict+=known and cut!=expected
+            fast+=rapid
+            ipw+=known and (key(row) in actual)!=expected
+            w.writerow([*key(row),*xyz,label,cut,rapid,key(row)in actual,known and cut==expected,known and (key(row)in actual)==expected])
+    summary=('M8 单牙刀独立试验，仅作诊断，原刀路及验收不变。NX 检查%s，过切 %s，刀柄碰撞 %s。'
+        '原疑点 %d，设计保留 %d，牙槽 %d，待核 %d。扫掠不符 %d，快速接触 %d，IPW 不符 %d，'
+        '新增缺料 %d，网格异常边 %d。需另核完整牙深、刀具实物与装夹。'%(
+        '已完成且无警告' if clean else '待复核',g.get('gouges','未知'),g.get('holder_collisions','未知'),len(rows),
+        material,groove,other,conflict,fast,ipw,len(actual-lost(prior)),scan['boundary_or_nonmanifold_edges']))
+    (dest/'summary.txt').write_text(summary,'utf8')
+    return summary
+
+def analyze(d,dest,model):
+    summary=compare(d,dest,model)
+    try:
+        import WorkbenchThreadMesh as mesh
+        out=mesh.reconstruct(d,dest,model,256,.010)
+        mesh.verify(d,dest,out)
+        summary+=' 独立重建对照见 '+str(out/'summary.txt')+'，不替代 NX 原始网格。'
+    except Exception:
+        (dest/'mesh_error.txt').write_text(traceback.format_exc(),'utf8')
+        summary+=' 独立重建未完成，原始检查保留。'
+    return summary
+
+def optional_study(folder):
+    """Only a local, pinned profile opts in. No changes to CAM acceptance state."""
+    root=Path(os.environ['LOCALAPPDATA'])/'XCtoolWorkbench/verification'
+    model=root/'Harvey_882132.dxf'
+    if not model.is_file():return ''
+    if sha(model)!=FORM_SHA256:return '本机单牙刀 DXF 与支持版本不符，未启动额外试验。'
+    study=folder/'review/thread_study'
+    if not (study/'sources.csv').is_file():return ''
+    dest=study/'form'
+    try:
+        dest.mkdir()
+        trial(folder,dest,model)
+        exe=root.parents[1]/'Programs/Python/Python311/python.exe'
+        env=os.environ.copy()
+        for key in ('PYTHONHOME','PYTHONPATH'):env.pop(key,None)
+        with (dest/'inspect.log').open('xb') as f:
+            subprocess.run([str(exe),'-X','utf8',str(Path(__file__).resolve()),str(folder),str(dest),str(model)],
+                cwd=dest,env=env,check=True,stdout=f,stderr=subprocess.STDOUT,creationflags=0x08000000)
+        return (dest/'analysis.txt').read_text('utf8')
+    except Exception:
+        (study/'form_error.txt').write_text(traceback.format_exc(),'utf8')
+        return '附加单牙刀试验未完成。原始报警保留，详情见 thread_study/form_error.txt。'
+
+if __name__=='__main__':
+    d,dest,model=[Path(arg).resolve()for arg in sys.argv[1:]]
+    if dest!=(d/'review/thread_study/form').resolve():raise ValueError('unexpected analysis folder')
+    sys.path.append('D:/XC_NXTOOLS')
+    sys.path.append(str(Path(os.environ['LOCALAPPDATA'])/'XCtoolWorkbench/verification/deps'))
+    (dest/'analysis.txt').write_text(analyze(d,dest,model),'utf8')

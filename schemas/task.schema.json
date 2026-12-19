@@ -1,0 +1,1289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCWB task state (not Manufacturing IR)",
+  "type": "object",
+  "required": [
+    "schema",
+    "preferred_provider",
+    "events",
+    "pending",
+    "production_release"
+  ],
+  "properties": {
+    "schema": {
+      "const": "xcwb.task/1.0"
+    },
+    "preferred_provider": {
+      "enum": [
+        "MOSHENG",
+        "XCTOOL"
+      ]
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "action_id"
+        ],
+        "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "requested_provider": {
+            "enum": [
+              "MOSHENG",
+              "XCTOOL"
+            ]
+          },
+          "actual_provider": {
+            "enum": [
+              "MOSHENG",
+              "XCTOOL",
+              "XINGKONG",
+              "NX",
+              "INTERNAL",
+              null
+            ]
+          },
+          "lifecycle_state": {
+            "type": "string"
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/snapshot"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/snapshot"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "time": {
+            "type": "number"
+          },
+          "target_mcs": {
+            "type": "object",
+            "required": [
+              "tag",
+              "name"
+            ],
+            "properties": {
+              "tag": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "completion_reason": {
+            "enum": [
+              "native_return",
+              "next_command",
+              "manual_refresh",
+              "manual_release"
+            ]
+          },
+          "readback_error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "pending": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "action_id"
+          ],
+          "properties": {
+            "action_id": {
+              "type": "string"
+            },
+            "requested_provider": {
+              "enum": [
+                "MOSHENG",
+                "XCTOOL"
+              ]
+            },
+            "actual_provider": {
+              "enum": [
+                "MOSHENG",
+                "XCTOOL",
+                "XINGKONG",
+                "NX",
+                "INTERNAL",
+                null
+              ]
+            },
+            "lifecycle_state": {
+              "type": "string"
+            },
+            "before": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/snapshot"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              ]
+            },
+            "after": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/snapshot"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              ]
+            },
+            "time": {
+              "type": "number"
+            },
+            "target_mcs": {
+              "type": "object",
+              "required": [
+                "tag",
+                "name"
+              ],
+              "properties": {
+                "tag": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": true
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "production_release": {
+      "const": false
+    },
+    "session_identity": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "draft": {
+      "type": "object"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 6,
+      "maxItems": 6
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "number_plan": {
+      "type": "object"
+    },
+    "post_binding": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "enum": [
+            "MOSHENG",
+            "XCTOOL"
+          ]
+        }
+      }
+    },
+    "native_verification": {
+      "$ref": "native_verification.schema.json"
+    },
+    "saved_part_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "package_index": {
+      "type": "string"
+    },
+    "confirmed_library": {
+      "type": "object",
+      "required": [
+        "name",
+        "sha256",
+        "version",
+        "record_count",
+        "confirmed_at"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "record_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "confirmed_at": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "xc_selection": {
+      "type": "object",
+      "properties": {
+        "tool_library": {
+          "type": "object",
+          "required": [
+            "name",
+            "sha256",
+            "version",
+            "confirmed_at"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "record_count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "confirmed_at": {
+              "type": "number"
+            },
+            "selection_key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "origin": {
+              "enum": [
+                "reference",
+                "installed",
+                "measured",
+                "pilotpack",
+                "dedicated"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "origin"
+                ],
+                "properties": {
+                  "origin": {
+                    "const": "measured"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "path",
+                  "selection_key",
+                  "record_count"
+                ],
+                "properties": {
+                  "selection_key": {
+                    "pattern": "^measured::[a-f0-9]{64}$"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "origin"
+                ],
+                "properties": {
+                  "origin": {
+                    "const": "pilotpack"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "path",
+                  "selection_key",
+                  "record_count"
+                ],
+                "properties": {
+                  "selection_key": {
+                    "enum": [
+                      "pilotpack::孔加工示范刀库",
+                      "pilotpack::零件加工示范刀库",
+                      "pilotpack::铝-自动钻孔刀库"
+                    ]
+                  },
+                  "version": {
+                    "const": 6
+                  }
+                },
+                "oneOf": [
+                  {
+                    "properties": {
+                      "name": {
+                        "const": "孔加工示范刀库"
+                      },
+                      "selection_key": {
+                        "const": "pilotpack::孔加工示范刀库"
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "const": "零件加工示范刀库"
+                      },
+                      "selection_key": {
+                        "const": "pilotpack::零件加工示范刀库"
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "const": "铝-自动钻孔刀库"
+                      },
+                      "selection_key": {
+                        "const": "pilotpack::铝-自动钻孔刀库"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "selection_key"
+                ],
+                "properties": {
+                  "selection_key": {
+                    "pattern": "^pilotpack::"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "origin"
+                ],
+                "properties": {
+                  "origin": {
+                    "const": "pilotpack"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "origin"
+                ],
+                "properties": {
+                  "origin": {
+                    "const": "dedicated"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "path",
+                  "selection_key",
+                  "record_count"
+                ],
+                "properties": {
+                  "selection_key": {
+                    "const": "dedicated::铝-自动钻孔刀库-2"
+                  },
+                  "name": {
+                    "const": "铝-自动钻孔刀库-2"
+                  },
+                  "version": {
+                    "const": 6
+                  },
+                  "record_count": {
+                    "const": 192
+                  },
+                  "sha256": {
+                    "const": "48f80fb301606ecf7896b531d8e6e303387122fe4404d025dd2de6ebbd417266"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "selection_key"
+                ],
+                "properties": {
+                  "selection_key": {
+                    "pattern": "^dedicated::"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "origin"
+                ],
+                "properties": {
+                  "origin": {
+                    "const": "dedicated"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "shape": {
+          "type": "object",
+          "required": [
+            "name",
+            "sha256",
+            "version",
+            "confirmed_at"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "record_count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "confirmed_at": {
+              "type": "number"
+            },
+            "selection_key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "origin": {
+              "enum": [
+                "reference",
+                "installed"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "frame": {
+          "type": "object",
+          "required": [
+            "name",
+            "sha256",
+            "version",
+            "confirmed_at"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "record_count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "confirmed_at": {
+              "type": "number"
+            },
+            "selection_key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "origin": {
+              "enum": [
+                "reference",
+                "installed",
+                "supplement"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required_tool_library": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "supplement"
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          },
+          "then": {
+            "required": [
+              "selection_key",
+              "path",
+              "required_tool_library"
+            ],
+            "properties": {
+              "selection_key": {
+                "pattern": "^supplement::.+$"
+              }
+            }
+          }
+        },
+        "hole": {
+          "type": "object",
+          "required": [
+            "name",
+            "sha256",
+            "version",
+            "confirmed_at"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "record_count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "confirmed_at": {
+              "type": "number"
+            },
+            "selection_key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "origin": {
+              "enum": [
+                "reference",
+                "installed",
+                "supplement"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required_tool_library": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "supplement"
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          },
+          "then": {
+            "required": [
+              "selection_key",
+              "path",
+              "required_tool_library"
+            ],
+            "properties": {
+              "selection_key": {
+                "pattern": "^supplement::.+$"
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "xc_last_execution": {
+      "type": "object",
+      "description": "Receipt from the existing XCTOOL executor, not simulation or release."
+    },
+    "xc_tool_assemblies": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+(:override:[0-9a-f]{64})?$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/holder_binding"
+      }
+    },
+    "holder_draft": {
+      "type": "object",
+      "description": "Transient selection bound to process, part tag and path; not an accepted assembly."
+    },
+    "holder_post_check": {
+      "type": "object",
+      "required": [
+        "status",
+        "tools",
+        "applicable",
+        "production_release"
+      ],
+      "properties": {
+        "production_release": {
+          "const": false
+        }
+      }
+    },
+    "material_binding": {
+      "type": "object",
+      "description": "Receipt and snapshot binding; package evidence independently verifies hash and body."
+    },
+    "xc_threads": {
+      "$ref": "thread_bindings.schema.json"
+    },
+    "thread_draft": {
+      "type": "object",
+      "description": "Transient live part/face/source selection; not confirmed thread intent."
+    },
+    "thread_post_check": {
+      "type": "object",
+      "description": "Native operation-chain identity check; not physical thread or machine acceptance."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "wcs": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 12,
+          "maxItems": 12,
+          "description": "NX absolute-frame origin XYZ followed by the X, Y, Z axis vectors; WCS is not CAM MCS. Optional for older records."
+        },
+        "auxiliary_geometry": {
+          "$ref": "#/$defs/auxiliary_geometry"
+        }
+      },
+      "additionalProperties": true
+    },
+    "holder_binding": {
+      "type": "object",
+      "required": [
+        "schema",
+        "tool",
+        "request",
+        "plan",
+        "reference",
+        "confirmed_at"
+      ],
+      "properties": {
+        "schema": {
+          "const": "xcwb.holder_binding/1.0"
+        },
+        "tool": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "kind",
+            "source",
+            "dimensions_mm"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+(:override:[0-9a-f]{64})?$"
+            },
+            "name": {
+              "type": "string"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kind": {
+              "enum": [
+                "flat",
+                "ball",
+                "bull_nose",
+                "drill",
+                "bore",
+                "ream",
+                "thread_mill",
+                "spot",
+                "tip",
+                "chamfer",
+                "tap",
+                "countersink"
+              ]
+            },
+            "source": {
+              "type": "object",
+              "required": [
+                "path",
+                "sha256"
+              ]
+            },
+            "dimensions_mm": {
+              "type": "object",
+              "required": [
+                "D",
+                "R",
+                "L",
+                "FL"
+              ],
+              "additionalProperties": {
+                "type": "number"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "tap"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+:override:[0-9a-f]{64}$"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "id": {
+                "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+$"
+              }
+            }
+          }
+        },
+        "request": {
+          "type": "object",
+          "required": [
+            "directory",
+            "stickout_mm",
+            "holder_offset_mm",
+            "gripper_id",
+            "extension_id",
+            "extension_length_mm"
+          ],
+          "properties": {
+            "directory": {
+              "type": "string",
+              "minLength": 1
+            },
+            "stickout_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "holder_offset_mm": {
+              "type": "number",
+              "minimum": 0
+            },
+            "gripper_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "extension_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "extension_length_mm": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "plan": {
+          "type": "object",
+          "required": [
+            "plan_sha256",
+            "holder_sections",
+            "shank_sections",
+            "native_verified"
+          ],
+          "properties": {
+            "plan_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "holder_sections": {
+              "type": "array",
+              "minItems": 1
+            },
+            "shank_sections": {
+              "type": "null"
+            },
+            "native_verified": {
+              "const": false
+            }
+          },
+          "additionalProperties": true
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirmed_at": {
+          "type": "number"
+        },
+        "prefer_for_drilling": {
+          "const": true
+        },
+        "prefer_matching_mill": {
+          "enum": [
+            "rough",
+            "finish",
+            "rough_diameter",
+            "finish_diameter"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "prefer_for_drilling"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tool": {
+                "properties": {
+                  "kind": {
+                    "const": "drill"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "prefer_matching_mill"
+            ],
+            "properties": {
+              "prefer_matching_mill": {
+                "enum": [
+                  "rough",
+                  "rough_diameter"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tool": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "flat",
+                      "bull_nose"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "prefer_matching_mill"
+            ],
+            "properties": {
+              "prefer_matching_mill": {
+                "enum": [
+                  "finish",
+                  "finish_diameter"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tool": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "flat",
+                      "ball"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "auxiliary_geometry": {
+      "type": "object",
+      "required": [
+        "schema",
+        "caps",
+        "operations"
+      ],
+      "properties": {
+        "schema": {
+          "const": "xcwb.auxiliary_geometry/1.0"
+        },
+        "caps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tag",
+              "role",
+              "operation",
+              "solid",
+              "faces"
+            ],
+            "properties": {
+              "tag": {
+                "type": "integer"
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "solid": {
+                "type": "boolean"
+              },
+              "faces": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "tag",
+                    "type",
+                    "point",
+                    "normal",
+                    "bounds",
+                    "radius",
+                    "radius2",
+                    "sense",
+                    "edges"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tag",
+              "name"
+            ],
+            "properties": {
+              "tag": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "cap_part_sets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "custom_stock",
+                    "initial_stock",
+                    "final_stock",
+                    "custom_offset",
+                    "offset"
+                  ]
+                }
+              },
+              "boundaries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "geometry",
+                    "material_side",
+                    "plane_type",
+                    "ignore_holes",
+                    "ignore_islands",
+                    "ignore_chamfers",
+                    "members"
+                  ],
+                  "properties": {
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "allOf": [
+                          {
+                            "if": {
+                              "required": [
+                                "kind"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "Arc"
+                                }
+                              }
+                            },
+                            "then": {
+                              "required": [
+                                "matrix"
+                              ],
+                              "properties": {
+                                "matrix": {
+                                  "type": "array",
+                                  "minItems": 9,
+                                  "maxItems": 9,
+                                  "items": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "pre_drill_solid": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "target_tag",
+                  "source_tag",
+                  "geometry_hash",
+                  "source_hash",
+                  "part_sets"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{32}$"
+                  },
+                  "target_tag": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "source_tag": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "geometry_hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "source_hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "part_sets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "items",
+                        "custom_stock",
+                        "initial_stock",
+                        "final_stock",
+                        "custom_offset",
+                        "offset"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 1
+                  }
+                }
+              },
+              "open_step": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "schema",
+                  "members",
+                  "coverage_verified"
+                ],
+                "properties": {
+                  "schema": {
+                    "const": "xc.open_step/1.0"
+                  },
+                  "coverage_verified": {
+                    "const": false
+                  },
+                  "members": {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "uniqueItems": true,
+                    "contains": {
+                      "properties": {
+                        "position": {
+                          "const": "Contact"
+                        }
+                      }
+                    },
+                    "minContains": 1,
+                    "maxContains": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "vertices",
+                        "position"
+                      ],
+                      "properties": {
+                        "position": {
+                          "enum": [
+                            "Contact",
+                            "On"
+                          ]
+                        },
+                        "vertices": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "array",
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Owned cap and XC boundary snapshot. Arc members include their complete 3x3 orientation matrix as well as center/radius/angles; pre-matrix snapshots cannot match current evidence."
+    }
+  }
+}

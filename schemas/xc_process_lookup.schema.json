@@ -1,0 +1,1262 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "inventory": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unique": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "enum": [
+                  "shape",
+                  "frame",
+                  "hole"
+                ]
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 0
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "screen": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "csv_preflight": {
+                "type": "object",
+                "required": [
+                  "nx_readback",
+                  "missing_subtype",
+                  "unverified_builder",
+                  "automatic",
+                  "unique",
+                  "unresolved",
+                  "declared_library_matches"
+                ]
+              }
+            },
+            "required": [
+              "role",
+              "sha256",
+              "aliases",
+              "path",
+              "screen",
+              "name"
+            ],
+            "additionalProperties": true
+          },
+          "minItems": 0
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "error"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "files",
+        "unique",
+        "rows",
+        "sources",
+        "skipped"
+      ],
+      "additionalProperties": false
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "P1": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "P2": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "P3": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "P4": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "P5": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "REF": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "REF"
+      ],
+      "additionalProperties": false
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "feature_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "face_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 1
+          },
+          "level": {
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4",
+              "P5",
+              "REF"
+            ]
+          },
+          "state": {
+            "enum": [
+              "csv",
+              "recipe",
+              "suggestion",
+              "reference"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "execution_ready": {
+            "const": false
+          },
+          "base_status": {
+            "type": "string",
+            "minLength": 1
+          },
+          "base_block": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_lines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 0
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "path",
+                  "sha256"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subtype": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "template": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "nx_subtype": {
+                  "type": "boolean"
+                },
+                "csv_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "row_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "process_type": {
+                  "type": "string"
+                },
+                "native_sha256": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "nx_builder": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "parameter_source": {
+                  "type": "object"
+                },
+                "parameters_applied": {
+                  "const": false
+                },
+                "drill_candidate": {
+                  "type": "object",
+                  "required": [
+                    "source_id",
+                    "name",
+                    "diameter_mm",
+                    "flute_mm",
+                    "segment_depth_mm",
+                    "below_segment_depth",
+                    "mode",
+                    "reach_verified"
+                  ],
+                  "properties": {
+                    "reach_verified": {
+                      "const": false
+                    },
+                    "below_segment_depth": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "cycle_library_sha256": {
+                  "enum": [
+                    "5f68456b2736bd422bbb526c0dd404e03a17f26bec5562f93490c62d4d8abde3",
+                    "48f80fb301606ecf7896b531d8e6e303387122fe4404d025dd2de6ebbd417266"
+                  ]
+                }
+              },
+              "required": [
+                "subtype",
+                "title",
+                "template",
+                "nx_subtype"
+              ],
+              "additionalProperties": true,
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "cycle_library_sha256"
+                    ]
+                  },
+                  "then": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "csv_sha256",
+                          "row_sha256",
+                          "process_type"
+                        ],
+                        "properties": {
+                          "csv_sha256": {
+                            "enum": [
+                              "4140ad4bc13a83984d0e9e67e6e5a67c71faeb3164339e5270ef8536f74646b6",
+                              "bbda19d65ef112fb3694b00629e3ba1b4718135b4b3ff1fb4db39f4f8c91ddaa"
+                            ]
+                          },
+                          "row_sha256": {
+                            "enum": [
+                              "019742e3a63e283eb78e9fd6fd4bd6195a40388e28367b90721b727ceb5c3fc6",
+                              "023f46b2a417f23eac6dbf84de97314ffeb2ea60210186c747e982467e6ee2d6",
+                              "0399073b9e07fe3d0e2039b34b74c4a3e2c489d7e1981ee40fa6ea3a11a4c55f",
+                              "043620629cabf5e294ade7997f929a775a3c4986a99e62c440d0e57af07b8573",
+                              "061da44e411f54d3ae5e35e15bab2e8b500ef0c9810646a818ebb6aa7876bfe5",
+                              "081cdcd7264281fd88692c3f16a7cc6703821e5758e009027a1fe302ccd3ed28",
+                              "092315a29890357488427cdbe151cfcebd4fe19d4ff3ee1484e280e7c7972335",
+                              "094b6347bc0d74fd08546387e460a268eed84597d484538e433919a89b59e7c4",
+                              "09e933cd48688c50adac3c339f50f5affe8b95a5bee38df698064e0e1f54c177",
+                              "0a206b40f784c63f7cee8d411c401c23e99d449d78270454ea6f942f60737de8",
+                              "0a6afa6bb0c9ab1c5858bfe33701bf34345a9da35704220d7cfde19a2147cd10",
+                              "0a9279d21e68967c6c62db63e8f536751263eefb8bc1b559ce6d00f5767d39e7",
+                              "0ad200e8914423b4e494ec7c2ea25057a4409243e2069251f378be027441d871",
+                              "0c4e560571b73deaf733dd382edcf037c9bf64d261b312e8461254dc633e1b58",
+                              "0c7a053ca8498d4e0a351950fdddf532f56310aecfe3fb39e4a7d2e3c78d01e9",
+                              "0cc99daf5e31e97e0f9028d54aa26cf15378ce0b21ed863418d8a211e855e15b",
+                              "0d94434898e88871b505e5907e27ed14fe37401420bfafae2337f846eef05d22",
+                              "0f2ec18e3634801511f85c4cc562525ca205b12b2384579a5e319158444617bf",
+                              "0fc17b9a96ef884d8950c904316a2d14e761e27b3fe04cb048644c6333965051",
+                              "10c1e0c5eaef462aea553701802baaa999e9a85c5b0120cdfd63567f94274966",
+                              "170ac8a25aabece34b186180211ab9b56551853ee1d7315f9bb0a4fa7555097f",
+                              "1a863007e8fba753c3764e8406c18e7fc0e9542612e49aa37f912c6a06c54e67",
+                              "1c0b094bde76f3bf850cbeb497bbc0c7dae16491bee7244c0584a5f0c581f879",
+                              "1e61bf23ef91e94b41694bceb0fcbb8d18f23c8dd9388461b0e670137ea0eb12",
+                              "1e9e13ad4d9622e53fc74809558b5178002c914fd4ea6a30b958bbb857a2b724",
+                              "223188264e127a2927c6d579ef2b4c36e20c95a4f92d693fedee3a7077f4b807",
+                              "22b4e81cbbfa4d27d0ab546ef2d09d0a73629eb40182320b034c8434e8ffbe19",
+                              "25663c6c445437e5a555f0062826fed9ddd3c35174069c15feceecbd4f89f014",
+                              "27483e2539b5fab415e0a70b2b0ffa39111d336ecaeae560b8abf79409919fe1",
+                              "2a9d01ce5e108ad7a3ff75da820c3da56603276ecb1ac49ef80a7cd24306709b",
+                              "2c876d397caa0194ca09a645315451077f71602a8a718936ad4ba4d124e14be3",
+                              "2d04f069966352663026c42519387fe10af3259c8ff512ece31fdabc97ad4d4b",
+                              "328bbea6183d39a7e9f3c69232464d6f25eaae61e3412a6ac5192d551af11d39",
+                              "33cf548867879caa320a5bdafda670bfcf86dc5f96fee574a797b6d933363fcc",
+                              "35396513f75e19c478b5c6d7a5bec3c3f806b843993d6274c561d8a8f6eabbf2",
+                              "354e940c7161a2c9795914df7fbe819a93c4774278147b694b5e56b22a77eccd",
+                              "37ccdadcaaea22c328b95369cfc418d39aa1d4d335c851990b6460485934fa71",
+                              "3a152972d1d83aebfe3ad3dabcd858ed6473b33d400f8b5926cc07f90ede39a2",
+                              "4604ae3faf25a03afc239c368f3fb842ec92cffed471e74c3f1e514aa7951f4c",
+                              "487c7783664feca7b46f960b595bf9bd53f54a65d3c893bc6061f0d38e7f37e9",
+                              "49d570afb7eec0b622dffb7404feb753cd85d2713c43ef10ed3cb582acdad761",
+                              "4b9d0f13a6dec83e56828484e91def51754597bf9349dab688f158b3bd4c233e",
+                              "4ece0e5fea4caf6b07eeaef6d7b320f50fdb79dd1bca9d46eea1542cd63e35d9",
+                              "4ef3cd5061acbb8cbfa6682702085e5bef35f3a805eccf3f048379afceae7437",
+                              "5672eb9cf08f513a191e0f8c797ff63e6bcc85f8fbf7cc71efee1523d59b6453",
+                              "5ad0958e8971368193e01989e16518f7a3daeeec6b19f7b820996ec73334dba8",
+                              "5af59ef92423faffc1c044c41d0b17f205428ed5d7b04c6cfd9dcb9e222f5335",
+                              "5c2d0b1052885cf86ab9c239b899943932117009b9f015114eb5ebf3d8d21a90",
+                              "5eea1165f0fdf45c0974a489e82127a13542ee084c733356fa78299ebceec918",
+                              "5fe7dc5bf8825e73527a809da876ee59defb9d19a0c503c98c108677ca8cdf32",
+                              "60527a259d460fae6a8eb5114e3bb7b7f955492cf1e52dbcfefd1b5e4cd58dce",
+                              "6054ed7a459c0f9edfb38b30f6df9d4359b937363e05bdedc659b4a26ea966ad",
+                              "60a6b846b5d8a9eff155842a41d32457cb13b2eccac027721c2a6d59ae51f121",
+                              "60dc58f2e2628c9796aded495c0d4b01ed03b20e51425fad121b70fa226e1b10",
+                              "61b9a865a4dac6acbf4593f1714682bbe187c0b0adf6b85ba3685fc6d553406d",
+                              "6737d191591f351e8c0c9885e7cab97bb7563f2a696ee3b2c748791816f90540",
+                              "6f0a6fe677d120b63b02e89a711f68d298fde65f41ba60953840462b90436bf1",
+                              "70c3d7e7a7603a7c6e9d4490ff756972c3876ca736a65ec0790809af51aa9277",
+                              "719d3dfa4c4a0b5ac0e1b8751368ae323559ad68fe2b0ec1ee0c22706afbc8d5",
+                              "78be55c1a128b7bc1e0058a8c0d2a9acb9e992517f886416811b75309c824928",
+                              "7a9f91584e9931daff8fcc3fe3b7a8dd1cbd0ebbe1bd12055e1d6ac3a0223fc9",
+                              "7e62985a9583e1053677d114daa64b34b294a4083f5938bf2651f5700bd9a770",
+                              "7e727ffc773cdcb9682fb4b81bec40398899f9d00981aa5d48c6ce75f3131e3c",
+                              "82ac114440fe1af2eda90fbdd3ed9808b92a2574c9dd9b5d582090db3b30c95b",
+                              "857a3578835b0f29bd73c4f7c97ec0afbbf9bffca6987e7ccd93dae01ad1708a",
+                              "88019911b2701d7b32301b407cad5e376c9212f41768ffb818e500bdec4468a7",
+                              "8d704cc7cd2eaef9fbbff76c2cd68c635e08fa209d85ec4f107ffbe7b707a54b",
+                              "924402660371129088958d284d4d4334e1769da28794bc13e6305bc5f9949238",
+                              "94279a9567d88010f51613c53aeb0a8dc32779a573ccd058f9d8d3cebf91b050",
+                              "95d65c21e82ab5022d8f19a590ee93d7d3a905005b33274d3c0d3e0273fa01b8",
+                              "a30bcfc94bb045ee6cde94c80a5704d2dee76962e619d8b634d345c31090cc46",
+                              "a41c2365e016bf62082d57a32ed346c1c324b5d1dac298ba4ae364ab4a154053",
+                              "a4454fab9f9ca94ab9baa2699b8bc8d82824d8efb12254b19a8a38cc30eb85d5",
+                              "a8c8145044d3d43d208c1ff82ad5a09fd26a34ea4d052d0f2acf7abedeb1f539",
+                              "aa4ca67d9c974f25c0cf85829a2e56be6479579998977b96923e955f479cd2a9",
+                              "acd0649207f898ac171234b75e0abc4b3af959ba9a42cf4732af5d8b91ede80c",
+                              "ae21aa3ad03a2877917dfe7ff0091584225a955a065c8364e95d79c64bfd95b6",
+                              "ae4e4c05f51fb5508cd011541315b39d048974b6c9ce2baa2ae6a955de575152",
+                              "afc0393f35a96e954abeb17abdbc37ea2fe5e0152a5c16cc5755494c57efb538",
+                              "b22926e553fabeb72e2a9da34d3e44175d5cf8f1799da9c4625ec7fa4eadff73",
+                              "b66ee962fc8cb248f46f443d9d531ef26e90156fe7292fd49f63f7f75256a13b",
+                              "b6aa5cf48c0cf047a8eb24bbb56276526644f41a3c27c6d2d80a13ec9a4ae522",
+                              "bb8730c1dbd23f1e8d61ae474e3da2563b4125051d90be5cce4c2dbc2663e002",
+                              "c24c7156661b9765f959303b9db5283484ca91058905bdf49c8d0dcd9fc3f1c3",
+                              "c5325c9e4a05c7fc063aea2279cfbe042dd6349c58af370022acb7106d8e3c65",
+                              "c92c9f4724aa900f97fc44aac314be497e91a5f78aefa157e219d771c917f5c3",
+                              "ca6e69d4dfc054a0d7767c0e3dc5431033d1a7d37e8394e8f8e762e0565c2206",
+                              "cb23a0ab5ed3bfdf079d96a22f12722e063248eb969b3c490c3a31fea1a3b277",
+                              "cd3cfab55e43445af1305ef90cc3497193404409bab0416cf3c7634ec370220c",
+                              "ce008f4cbedc3bd1a76298d71fbbf80e6ff41acaae328b0f2f0191ef452cc3d2",
+                              "cf03b67f31301d30ba2d02eecad7e0561771764d7c6aac0dcc95babd7c2d8f72",
+                              "d0c3037bffea5b035c1dce47bcecf5a68c2dada79393af464219e1d54d0ee785",
+                              "d1ee8f0debfbf4e6dd1db28c4a670bb6af4639827ba163ef5ccb37143d910abd",
+                              "d6c6d08f4669fbc9cf5173432b85947875a6c932d0c3cec52eadc48e384130b4",
+                              "dbc35a790d07235f64d32f690b3036c22b69130f8183804ba264ee92b4ef9f47",
+                              "dc6c5571ab073d593e52d013204bad5a30f7918660cc425d48e1c5b4f8545af6",
+                              "ddecdacce829cf9b4e56146adcacb60432bbbc1c6618cb6eb576489566ddc00a",
+                              "debf910c4d04a9d1f6a2385629197e150d79f16a0c6f6789d7b5b4be9d8931eb",
+                              "e0a88b43d738ab582c44a0564b1915fb9adb0656959436101dab923b86b3c6fa",
+                              "e3e548d77babd167a8ead97695dbdfe6d708ccfe34aff2263399c01e290ff1e2",
+                              "e579b3307a7651cbffa857b5fdb0627af00c1b36f6557beb00e10cd9ca20e151",
+                              "e5e010962864be9557d140209e3ee366e677087a07e683d27c98d6ee7da0f7ff",
+                              "e7d67e2febf030df406f43003c2962d3c3521cc90bc6a7d569f3fe754afdaf7f",
+                              "e7d6b0d98c1e94a2e0cca3467a51d2f7cd2036a84c10b2ab012c1a183ceaf91d",
+                              "e86c84426dd85f5f82b44f1481a7751570691ed87ca80911ad22404331fe85c4",
+                              "e9578e036ef0199d14fb479de4f3fc87e80e86eefbdc51a2086a6f8bb6dde1e2",
+                              "e9df0515e673efe40d7e1910def8d918903a0982e9a34417d8e1f12893ee8da0",
+                              "e9e6430648ea7b7357a3c22d95b37993d3dfbfbda1e5ddf5d68f83a5cc4c9c1c",
+                              "ea3bae29278381b9ebce9ad82c3feac83056e18a682ce03fb78566e5987adeff",
+                              "ebdbf1592f7b5b2b41f0e00a35ce542ce729c8523e76827e2548cb5bcddc347c",
+                              "ec6fced92081cddea66cf11ba5a5329ed81780b10ce825731c3096fac7915962",
+                              "f1bbe51e7723b04269f2316600baad17b8e15aadc082dbc8f37d43c296ffdeff",
+                              "f614186ee025678d5b4acc0d38b0a72da09d707edeb41b355a5ebe813f75be1e",
+                              "f8bc76c51019785b13234a102a6700751de00aa8ada3bb3cfd97baeedaa295c7",
+                              "f9165091ec33289cb259893f5c048cbcdd1ad4168188c0040da79d6d1c2c2da8",
+                              "f9c2992782ff5b3aaace91fbe4430eeb1abe63d1c3cf185fdfe30f1e6119758d"
+                            ]
+                          },
+                          "process_type": {
+                            "enum": [
+                              "11",
+                              "12",
+                              "17",
+                              "14"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "csv_sha256",
+                          "line",
+                          "process_type",
+                          "template",
+                          "subtype",
+                          "native_sha256",
+                          "row_sha256",
+                          "nx_builder",
+                          "unique_tool",
+                          "tool",
+                          "parameter_source",
+                          "nx_subtype",
+                          "cycle_library_sha256"
+                        ],
+                        "properties": {
+                          "csv_sha256": {
+                            "const": "4140ad4bc13a83984d0e9e67e6e5a67c71faeb3164339e5270ef8536f74646b6"
+                          },
+                          "line": {
+                            "const": 462
+                          },
+                          "process_type": {
+                            "const": "18"
+                          },
+                          "template": {
+                            "const": "ms_cam_hole"
+                          },
+                          "subtype": {
+                            "const": "PLANAR_CHAMFER"
+                          },
+                          "native_sha256": {
+                            "const": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19"
+                          },
+                          "row_sha256": {
+                            "const": "102c58e1353d31b203a7233b6adb9ff900ffb0b2742fdec6f16bf5ad55b86dba"
+                          },
+                          "nx_builder": {
+                            "const": "PlanarMillingBuilder"
+                          },
+                          "unique_tool": {
+                            "const": true
+                          },
+                          "tool": {
+                            "const": "DJ6_1"
+                          },
+                          "parameter_source": {
+                            "const": {
+                              "name": "铣倒角",
+                              "template": "ms_cam_hole",
+                              "subtype": "PLANAR_CHAMFER",
+                              "process_type": "18",
+                              "hole_segment": "0",
+                              "tool_name": "DJ6_1",
+                              "tool_use": "101",
+                              "auto_tool_rule": "",
+                              "tool_parameters": "{自动}",
+                              "start_type": "11",
+                              "depth_type": "11",
+                              "top_offset": "0",
+                              "specified_depth": "0",
+                              "bottom_offset": "1",
+                              "spindle_rpm": "6000",
+                              "cut_feed": "600",
+                              "depth_per_cut": "-2",
+                              "side_stock": "-0.3",
+                              "floor_stock": "0",
+                              "mill_tap_diameter": "0",
+                              "mill_major_diameter": "0",
+                              "mill_minor_diameter": "0"
+                            }
+                          },
+                          "nx_subtype": {
+                            "const": true
+                          },
+                          "cycle_library_sha256": {
+                            "const": "48f80fb301606ecf7896b531d8e6e303387122fe4404d025dd2de6ebbd417266"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "csv_sha256",
+                          "line",
+                          "process_type",
+                          "template",
+                          "subtype",
+                          "native_sha256",
+                          "row_sha256",
+                          "nx_builder",
+                          "unique_tool",
+                          "tool",
+                          "parameter_source",
+                          "nx_subtype",
+                          "cycle_library_sha256"
+                        ],
+                        "properties": {
+                          "csv_sha256": {
+                            "const": "4140ad4bc13a83984d0e9e67e6e5a67c71faeb3164339e5270ef8536f74646b6"
+                          },
+                          "line": {
+                            "const": 460
+                          },
+                          "process_type": {
+                            "const": "12"
+                          },
+                          "template": {
+                            "const": "DK-6061"
+                          },
+                          "subtype": {
+                            "const": "G83"
+                          },
+                          "native_sha256": {
+                            "const": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+                          },
+                          "row_sha256": {
+                            "const": "be1f5d9311d3f2fbc272c9f09f80e54a4da1b8d5d1fc04fbcea288b4c1993394"
+                          },
+                          "nx_builder": {
+                            "const": "PointToPointBuilder"
+                          },
+                          "unique_tool": {
+                            "const": true
+                          },
+                          "tool": {
+                            "const": "ZT9.8"
+                          },
+                          "parameter_source": {
+                            "const": {
+                              "name": "打孔",
+                              "template": "DK-6061",
+                              "subtype": "G83",
+                              "process_type": "12",
+                              "hole_segment": "0",
+                              "tool_name": "ZT9.8",
+                              "tool_use": "101",
+                              "auto_tool_rule": "",
+                              "tool_parameters": "{自动}",
+                              "start_type": "11",
+                              "depth_type": "11",
+                              "top_offset": "0",
+                              "specified_depth": "0",
+                              "bottom_offset": "1.5",
+                              "spindle_rpm": "2000",
+                              "cut_feed": "150",
+                              "depth_per_cut": "3",
+                              "side_stock": "0",
+                              "floor_stock": "0",
+                              "mill_tap_diameter": "0",
+                              "mill_major_diameter": "0",
+                              "mill_minor_diameter": "0"
+                            }
+                          },
+                          "nx_subtype": {
+                            "const": true
+                          },
+                          "cycle_library_sha256": {
+                            "const": "48f80fb301606ecf7896b531d8e6e303387122fe4404d025dd2de6ebbd417266"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "csv_sha256",
+                          "line",
+                          "process_type",
+                          "template",
+                          "subtype",
+                          "native_sha256",
+                          "row_sha256",
+                          "nx_builder",
+                          "unique_tool",
+                          "tool",
+                          "parameter_source",
+                          "nx_subtype",
+                          "cycle_library_sha256"
+                        ],
+                        "properties": {
+                          "csv_sha256": {
+                            "const": "4140ad4bc13a83984d0e9e67e6e5a67c71faeb3164339e5270ef8536f74646b6"
+                          },
+                          "line": {
+                            "const": 461
+                          },
+                          "process_type": {
+                            "const": "14"
+                          },
+                          "template": {
+                            "const": "DK-6061"
+                          },
+                          "subtype": {
+                            "const": "G85"
+                          },
+                          "native_sha256": {
+                            "const": "f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a"
+                          },
+                          "row_sha256": {
+                            "const": "0ed38a7a5dea2225e61b934171ac19ff05899d4349428da3f8a1321f14115247"
+                          },
+                          "nx_builder": {
+                            "const": "PointToPointBuilder"
+                          },
+                          "unique_tool": {
+                            "const": true
+                          },
+                          "tool": {
+                            "const": "D10铰刀"
+                          },
+                          "parameter_source": {
+                            "const": {
+                              "name": "铰孔",
+                              "template": "DK-6061",
+                              "subtype": "G85",
+                              "process_type": "14",
+                              "hole_segment": "0",
+                              "tool_name": "D10铰刀",
+                              "tool_use": "101",
+                              "auto_tool_rule": "",
+                              "tool_parameters": "{自动}",
+                              "start_type": "14",
+                              "depth_type": "11",
+                              "top_offset": "0",
+                              "specified_depth": "0",
+                              "bottom_offset": "1.5",
+                              "spindle_rpm": "500",
+                              "cut_feed": "100",
+                              "depth_per_cut": "0",
+                              "side_stock": "0",
+                              "floor_stock": "0",
+                              "mill_tap_diameter": "0",
+                              "mill_major_diameter": "0",
+                              "mill_minor_diameter": "0"
+                            }
+                          },
+                          "nx_subtype": {
+                            "const": true
+                          },
+                          "cycle_library_sha256": {
+                            "const": "48f80fb301606ecf7896b531d8e6e303387122fe4404d025dd2de6ebbd417266"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "minItems": 0
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "dimensions": {
+            "type": "object"
+          },
+          "thread_data": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "minItems": 0
+          },
+          "tool_candidates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "row_lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "minItems": 0
+                },
+                "table": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sha256",
+                "name",
+                "line",
+                "row_lines",
+                "table"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0
+          }
+        },
+        "required": [
+          "feature_id",
+          "label",
+          "kind",
+          "face_tags",
+          "level",
+          "state",
+          "name",
+          "execution_ready",
+          "base_status",
+          "base_block",
+          "base_lines",
+          "source",
+          "stages",
+          "limits",
+          "dimensions",
+          "thread_data",
+          "tool_candidates",
+          "alternatives"
+        ],
+        "additionalProperties": true,
+        "oneOf": [
+          {
+            "properties": {
+              "level": {
+                "enum": [
+                  "P1",
+                  "P2",
+                  "P3"
+                ]
+              },
+              "state": {
+                "const": "csv"
+              },
+              "source": {
+                "type": "object",
+                "required": [
+                  "line"
+                ]
+              },
+              "stages": {
+                "minItems": 1
+              }
+            },
+            "required": []
+          },
+          {
+            "properties": {
+              "level": {
+                "enum": [
+                  "P4"
+                ]
+              },
+              "state": {
+                "const": "recipe"
+              },
+              "source": {
+                "type": "object",
+                "required": [
+                  "rule"
+                ]
+              },
+              "stages": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "tool_class",
+              "setup"
+            ]
+          },
+          {
+            "properties": {
+              "level": {
+                "enum": [
+                  "P5"
+                ]
+              },
+              "state": {
+                "const": "suggestion"
+              },
+              "source": {
+                "type": "null"
+              },
+              "stages": {
+                "maxItems": 0
+              }
+            },
+            "required": [
+              "suggestions"
+            ]
+          },
+          {
+            "properties": {
+              "level": {
+                "enum": [
+                  "REF"
+                ]
+              },
+              "state": {
+                "const": "reference"
+              },
+              "source": {
+                "type": "null"
+              },
+              "stages": {
+                "maxItems": 0
+              }
+            },
+            "required": []
+          }
+        ]
+      },
+      "minItems": 0
+    },
+    "transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "face_tag": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "size_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trimmed": {
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "P4",
+              "P5"
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subtype": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "subtype",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0
+          },
+          "execution_ready": {
+            "const": false
+          }
+        },
+        "required": [
+          "face_tag",
+          "parent_ids",
+          "label",
+          "rule",
+          "size_mm",
+          "trimmed",
+          "level",
+          "stages",
+          "execution_ready"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "units": {
+      "const": "mm"
+    },
+    "tool_library": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "rules_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "scope": {
+      "const": "process_lookup_only"
+    },
+    "native_generated": {
+      "const": false
+    },
+    "context": {
+      "type": "object"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 0
+    },
+    "sequence_review": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "feature_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "level": {
+                "enum": [
+                  "P1",
+                  "P2",
+                  "P3",
+                  "P4",
+                  "P5",
+                  "REF"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "setup": {
+                "type": "string"
+              },
+              "parent_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "shared_with": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "template": {
+                      "type": "string"
+                    },
+                    "subtype": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "tool": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "template",
+                    "subtype",
+                    "line",
+                    "tool"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "alternatives": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "feature_id",
+              "kind",
+              "level",
+              "label",
+              "setup",
+              "parent_ids",
+              "shared_with",
+              "children",
+              "steps",
+              "alternatives",
+              "checks",
+              "issues"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 4,
+                "uniqueItems": true
+              },
+              "after": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 4,
+                "uniqueItems": true
+              },
+              "tool_changes": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "xy_centers_mm": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": [
+              "before",
+              "after",
+              "tool_changes",
+              "xy_centers_mm"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "ordering_note": {
+          "type": "string"
+        },
+        "references": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "without_steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "linked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "order_applied": {
+          "const": false
+        },
+        "production_release": {
+          "const": false
+        }
+      },
+      "required": [
+        "paths",
+        "criteria",
+        "proposals",
+        "ordering_note",
+        "references",
+        "without_steps",
+        "linked",
+        "order_applied",
+        "production_release"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "version",
+    "inventory",
+    "counts",
+    "items",
+    "transitions",
+    "units",
+    "tool_library",
+    "rules_sha256",
+    "scope",
+    "native_generated",
+    "context",
+    "checks"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

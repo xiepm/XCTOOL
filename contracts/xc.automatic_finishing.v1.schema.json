@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:xc:automatic-finishing-policy:1",
+  "title": "Automatic finishing region and visible maximum-step policy; no quality approval",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "kind",
+      "face_tags"
+    ],
+    "anyOf": [
+      {
+        "required": [
+          "finish_region"
+        ]
+      },
+      {
+        "required": [
+          "finishing_step_policy"
+        ]
+      }
+    ],
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "steep_finish",
+          "shallow_finish"
+        ]
+      },
+      "face_tags": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "finish_region": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "tool_family",
+          "policy"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "walls",
+              "curved_surfaces"
+            ]
+          },
+          "tool_family": {
+            "enum": [
+              "flat",
+              "ball"
+            ]
+          },
+          "policy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "passage_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "feature_id",
+                "seed_face_tags",
+                "width_mm",
+                "coverage_verified"
+              ],
+              "properties": {
+                "width_mm": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "coverage_verified": {
+                  "const": false
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "walls"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "tool_family": {
+                  "const": "flat"
+                }
+              },
+              "required": [
+                "passage_constraints"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "curved_surfaces"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "tool_family": {
+                  "const": "ball"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "finishing_step_policy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "requested_surface_stepover_mm",
+          "requested_finish_stepdown_mm",
+          "tool_diameter_fraction",
+          "actual_surface_stepover_mm",
+          "actual_finish_stepdown_mm",
+          "surface_tolerance_certified"
+        ],
+        "properties": {
+          "source": {
+            "const": "independent automatic ball finishing"
+          },
+          "requested_surface_stepover_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "requested_finish_stepdown_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "tool_diameter_fraction": {
+            "const": 0.05
+          },
+          "actual_surface_stepover_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "actual_finish_stepdown_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "surface_tolerance_certified": {
+            "const": false
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,2669 @@
+{
+  "type": "object",
+  "required": [
+    "operation",
+    "operation_tolerance_mm",
+    "width_mm",
+    "tolerance_mm",
+    "readback",
+    "prior_models_at_start",
+    "defaults_restored",
+    "transient"
+  ],
+  "properties": {
+    "operation": {
+      "type": "string"
+    },
+    "operation_tolerance_mm": {
+      "type": "number"
+    },
+    "width_mm": {
+      "type": "number"
+    },
+    "tolerance_mm": {
+      "type": "number"
+    },
+    "readback": {
+      "type": "boolean"
+    },
+    "prior_models_at_start": {
+      "const": []
+    },
+    "defaults_restored": {
+      "type": "boolean"
+    },
+    "transient": {
+      "type": "boolean"
+    },
+    "angle_rad": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 0.4
+    },
+    "curve_limit_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "analytic_interior": {
+      "const": true
+    },
+    "end_chord": {
+      "const": true
+    },
+    "conic": {
+      "const": true
+    },
+    "dense_chords": {
+      "const": true
+    },
+    "edge_grid": {
+      "const": true
+    },
+    "aligned_caps": {
+      "const": true
+    },
+    "mixed_pockets": {
+      "const": true
+    },
+    "axial_strips": {
+      "const": true
+    },
+    "split_seams": {
+      "const": true
+    },
+    "oblique": {
+      "const": true
+    },
+    "bore_strips": {
+      "const": true
+    },
+    "chamfer": {
+      "const": true
+    },
+    "tilted_caps": {
+      "const": true
+    },
+    "crossing": {
+      "const": true
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NX CAM planar refinement on a batch verification copy",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "readback",
+        "prior",
+        "input_mesh",
+        "checked_mesh",
+        "prior_mesh",
+        "params",
+        "n",
+        "proposal",
+        "codes",
+        "counts",
+        "same_mesh_count",
+        "cache",
+        "export_sha256",
+        "path_valid",
+        "same_clsf",
+        "after_restore",
+        "status_persisted",
+        "clsf_sha256"
+      ],
+      "properties": {
+        "readback": {
+          "const": true
+        },
+        "prior": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "input_mesh": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "checked_mesh": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "prior_mesh": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "model",
+              "type",
+              "count",
+              "params"
+            ],
+            "properties": {
+              "model": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "proposal": {
+          "type": "object",
+          "required": [
+            "changes",
+            "remaining",
+            "bad_before",
+            "worst"
+          ],
+          "properties": {
+            "changes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "old",
+                  "new",
+                  "fid",
+                  "local",
+                  "triangles",
+                  "before",
+                  "after"
+                ],
+                "properties": {
+                  "old": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "new": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "fid": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "local": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "triangles": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "before": {
+                    "type": "number"
+                  },
+                  "after": {
+                    "type": "number"
+                  }
+                },
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "owner",
+                      "normal",
+                      "double_area"
+                    ],
+                    "properties": {
+                      "owner": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "normal": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "double_area": {
+                        "type": "string"
+                      },
+                      "plane_point": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "plane_normal": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "axis_error_mm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1e-12
+                      }
+                    },
+                    "dependentRequired": {
+                      "plane_point": [
+                        "plane_normal",
+                        "axis_error_mm"
+                      ],
+                      "plane_normal": [
+                        "plane_point",
+                        "axis_error_mm"
+                      ],
+                      "axis_error_mm": [
+                        "plane_point",
+                        "plane_normal"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "owners",
+                      "axis",
+                      "ends",
+                      "double_area"
+                    ],
+                    "properties": {
+                      "owners": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "axis": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "ends": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "double_area": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "generator_axis": {
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ]
+                      },
+                      "generator_face": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "generator_radius_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "normal_error_rad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 0.01
+                      }
+                    },
+                    "dependentRequired": {
+                      "generator_axis": [
+                        "generator_face",
+                        "generator_radius_mm",
+                        "normal_error_rad"
+                      ],
+                      "generator_face": [
+                        "generator_axis",
+                        "generator_radius_mm",
+                        "normal_error_rad"
+                      ],
+                      "generator_radius_mm": [
+                        "generator_axis",
+                        "generator_face",
+                        "normal_error_rad"
+                      ],
+                      "normal_error_rad": [
+                        "generator_axis",
+                        "generator_face",
+                        "generator_radius_mm"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "owners",
+                      "ends",
+                      "double_area",
+                      "center",
+                      "chord_sag_mm",
+                      "radius_mm",
+                      "rim_deviation_mm",
+                      "shift_mm",
+                      "normal_error_rad",
+                      "max_line_error_mm"
+                    ],
+                    "properties": {
+                      "owners": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "ends": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "double_area": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "center": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "chord_sag_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "radius_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "rim_deviation_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "shift_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "normal_error_rad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 0.01
+                      },
+                      "max_line_error_mm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1e-12
+                      },
+                      "cone_half_angle_rad": {
+                        "oneOf": [
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "exclusiveMaximum": 0.7853981633974483
+                          },
+                          {
+                            "const": 0.7853981633974484
+                          }
+                        ]
+                      },
+                      "slope": {
+                        "type": "number"
+                      },
+                      "generator_height_mm": {
+                        "type": "number",
+                        "not": {
+                          "const": 0
+                        }
+                      },
+                      "other_chord_sag_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "radial_axis": {
+                        "enum": [
+                          0,
+                          1
+                        ]
+                      },
+                      "parent_chord": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "fixed_split": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "oblique": {
+                        "const": true
+                      },
+                      "inclined_axis": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "before_bounds": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "exclusiveMaximum": 0.0008587
+                          },
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "maximum": 0.028333
+                          }
+                        ]
+                      },
+                      "after_bounds": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "exclusiveMaximum": 0.0008587
+                          },
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "maximum": 0.028333
+                          }
+                        ]
+                      }
+                    },
+                    "dependentRequired": {
+                      "cone_half_angle_rad": [
+                        "slope",
+                        "generator_height_mm",
+                        "other_chord_sag_mm"
+                      ],
+                      "slope": [
+                        "cone_half_angle_rad",
+                        "generator_height_mm",
+                        "other_chord_sag_mm"
+                      ],
+                      "generator_height_mm": [
+                        "cone_half_angle_rad",
+                        "slope",
+                        "other_chord_sag_mm"
+                      ],
+                      "other_chord_sag_mm": [
+                        "cone_half_angle_rad",
+                        "slope",
+                        "generator_height_mm"
+                      ],
+                      "parent_chord": [
+                        "fixed_split"
+                      ],
+                      "fixed_split": [
+                        "parent_chord"
+                      ],
+                      "oblique": [
+                        "inclined_axis"
+                      ],
+                      "inclined_axis": [
+                        "oblique"
+                      ],
+                      "before_bounds": [
+                        "inclined_axis",
+                        "oblique",
+                        "after_bounds"
+                      ],
+                      "after_bounds": [
+                        "inclined_axis",
+                        "oblique",
+                        "before_bounds"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "owners": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "ends": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "double_area": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "oblique": {
+                        "const": true
+                      },
+                      "shift_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "max_line_error_mm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1e-12
+                      }
+                    },
+                    "required": [
+                      "owners",
+                      "ends",
+                      "double_area",
+                      "oblique",
+                      "shift_mm",
+                      "max_line_error_mm"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "owner"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "center"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "axis"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "inclined_axis"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "radius_mm"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "chord_sag_mm"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "crossing",
+                      "owners",
+                      "shift_mm",
+                      "normal_error_rad",
+                      "radial_bound_mm",
+                      "angular_bound_rad"
+                    ],
+                    "properties": {
+                      "crossing": {
+                        "const": true
+                      },
+                      "owners": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 2,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "shift_mm": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "maximum": 2.306331
+                      },
+                      "normal_error_rad": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "maximum": 0.01
+                      },
+                      "radial_bound_mm": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "exclusiveMaximum": 0.0009963
+                      },
+                      "angular_bound_rad": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "exclusiveMaximum": 0.048876
+                      },
+                      "intersection_chord": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        }
+                      }
+                    },
+                    "if": {
+                      "required": [
+                        "intersection_chord"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "owners": {
+                          "minItems": 2
+                        }
+                      }
+                    },
+                    "else": {
+                      "properties": {
+                        "owners": {
+                          "maxItems": 1
+                        }
+                      }
+                    }
+                  }
+                ],
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "radial_axis"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "chord_sag_mm"
+                      ],
+                      "not": {
+                        "required": [
+                          "slope"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "generator_axis"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "generator_face"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "generator_radius_mm"
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "axis"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "parent_chord"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "fixed_split"
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "chord_sag_mm",
+                        "fixed_split",
+                        "parent_chord"
+                      ],
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "radial_axis"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "oblique"
+                      ]
+                    },
+                    "then": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "axis"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "radial_axis"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slope"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "parent_chord"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "owner"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "inclined_axis"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "oblique",
+                        "chord_sag_mm",
+                        "center"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "intersection_chord"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "radial_bound_mm"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "angular_bound_rad"
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "crossing"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 384
+            },
+            "remaining": {
+              "const": []
+            },
+            "bad_before": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "worst": {
+              "type": "number"
+            }
+          }
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0
+        },
+        "counts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 0
+        },
+        "same_mesh_count": {
+          "type": "boolean"
+        },
+        "cache": {
+          "const": "retained_checked_batch_mesh"
+        },
+        "export_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "path_valid": {
+          "type": "boolean"
+        },
+        "same_clsf": {
+          "type": "boolean"
+        },
+        "after_restore": {
+          "type": "object",
+          "required": [
+            "status",
+            "gouges",
+            "holder_collisions"
+          ],
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "gouges": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "holder_collisions": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "status_persisted": {
+          "type": "boolean"
+        },
+        "clsf_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "transient": {
+          "const": false
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "not_applied",
+        "cache_restored",
+        "readback"
+      ],
+      "properties": {
+        "not_applied": {
+          "type": "string"
+        },
+        "cache_restored": {
+          "type": "boolean"
+        },
+        "readback": {
+          "const": false
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "readback",
+        "prior",
+        "input_mesh",
+        "checked_mesh",
+        "prior_mesh",
+        "params",
+        "n",
+        "proposal",
+        "codes",
+        "counts",
+        "same_mesh_count",
+        "cache",
+        "export_sha256",
+        "path_valid",
+        "same_clsf",
+        "after_restore",
+        "status_persisted",
+        "clsf_sha256",
+        "cache_restored"
+      ],
+      "properties": {
+        "readback": {
+          "const": true
+        },
+        "prior": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "input_mesh": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "checked_mesh": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "prior_mesh": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "model",
+              "type",
+              "count",
+              "params"
+            ],
+            "properties": {
+              "model": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "proposal": {
+          "type": "object",
+          "required": [
+            "changes",
+            "remaining",
+            "bad_before",
+            "worst"
+          ],
+          "properties": {
+            "changes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "old",
+                  "new",
+                  "fid",
+                  "local",
+                  "triangles",
+                  "before",
+                  "after"
+                ],
+                "properties": {
+                  "old": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "new": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "fid": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "local": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "triangles": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "before": {
+                    "type": "number"
+                  },
+                  "after": {
+                    "type": "number"
+                  }
+                },
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "owner",
+                      "normal",
+                      "double_area"
+                    ],
+                    "properties": {
+                      "owner": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "normal": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "double_area": {
+                        "type": "string"
+                      },
+                      "plane_point": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "plane_normal": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "axis_error_mm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1e-12
+                      }
+                    },
+                    "dependentRequired": {
+                      "plane_point": [
+                        "plane_normal",
+                        "axis_error_mm"
+                      ],
+                      "plane_normal": [
+                        "plane_point",
+                        "axis_error_mm"
+                      ],
+                      "axis_error_mm": [
+                        "plane_point",
+                        "plane_normal"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "owners",
+                      "axis",
+                      "ends",
+                      "double_area"
+                    ],
+                    "properties": {
+                      "owners": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "axis": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "ends": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "double_area": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "generator_axis": {
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ]
+                      },
+                      "generator_face": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "generator_radius_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "normal_error_rad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 0.01
+                      }
+                    },
+                    "dependentRequired": {
+                      "generator_axis": [
+                        "generator_face",
+                        "generator_radius_mm",
+                        "normal_error_rad"
+                      ],
+                      "generator_face": [
+                        "generator_axis",
+                        "generator_radius_mm",
+                        "normal_error_rad"
+                      ],
+                      "generator_radius_mm": [
+                        "generator_axis",
+                        "generator_face",
+                        "normal_error_rad"
+                      ],
+                      "normal_error_rad": [
+                        "generator_axis",
+                        "generator_face",
+                        "generator_radius_mm"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "owners",
+                      "ends",
+                      "double_area",
+                      "center",
+                      "chord_sag_mm",
+                      "radius_mm",
+                      "rim_deviation_mm",
+                      "shift_mm",
+                      "normal_error_rad",
+                      "max_line_error_mm"
+                    ],
+                    "properties": {
+                      "owners": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "ends": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "double_area": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "center": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "chord_sag_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "radius_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "rim_deviation_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "shift_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "normal_error_rad": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 0.01
+                      },
+                      "max_line_error_mm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1e-12
+                      },
+                      "cone_half_angle_rad": {
+                        "oneOf": [
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "exclusiveMaximum": 0.7853981633974483
+                          },
+                          {
+                            "const": 0.7853981633974484
+                          }
+                        ]
+                      },
+                      "slope": {
+                        "type": "number"
+                      },
+                      "generator_height_mm": {
+                        "type": "number",
+                        "not": {
+                          "const": 0
+                        }
+                      },
+                      "other_chord_sag_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "radial_axis": {
+                        "enum": [
+                          0,
+                          1
+                        ]
+                      },
+                      "parent_chord": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "fixed_split": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "oblique": {
+                        "const": true
+                      },
+                      "inclined_axis": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "before_bounds": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "exclusiveMaximum": 0.0008587
+                          },
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "maximum": 0.028333
+                          }
+                        ]
+                      },
+                      "after_bounds": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "exclusiveMaximum": 0.0008587
+                          },
+                          {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "maximum": 0.028333
+                          }
+                        ]
+                      }
+                    },
+                    "dependentRequired": {
+                      "cone_half_angle_rad": [
+                        "slope",
+                        "generator_height_mm",
+                        "other_chord_sag_mm"
+                      ],
+                      "slope": [
+                        "cone_half_angle_rad",
+                        "generator_height_mm",
+                        "other_chord_sag_mm"
+                      ],
+                      "generator_height_mm": [
+                        "cone_half_angle_rad",
+                        "slope",
+                        "other_chord_sag_mm"
+                      ],
+                      "other_chord_sag_mm": [
+                        "cone_half_angle_rad",
+                        "slope",
+                        "generator_height_mm"
+                      ],
+                      "parent_chord": [
+                        "fixed_split"
+                      ],
+                      "fixed_split": [
+                        "parent_chord"
+                      ],
+                      "oblique": [
+                        "inclined_axis"
+                      ],
+                      "inclined_axis": [
+                        "oblique"
+                      ],
+                      "before_bounds": [
+                        "inclined_axis",
+                        "oblique",
+                        "after_bounds"
+                      ],
+                      "after_bounds": [
+                        "inclined_axis",
+                        "oblique",
+                        "before_bounds"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "owners": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "ends": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "double_area": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "oblique": {
+                        "const": true
+                      },
+                      "shift_mm": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "max_line_error_mm": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1e-12
+                      }
+                    },
+                    "required": [
+                      "owners",
+                      "ends",
+                      "double_area",
+                      "oblique",
+                      "shift_mm",
+                      "max_line_error_mm"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "owner"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "center"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "axis"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "inclined_axis"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "radius_mm"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "chord_sag_mm"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "crossing",
+                      "owners",
+                      "shift_mm",
+                      "normal_error_rad",
+                      "radial_bound_mm",
+                      "angular_bound_rad"
+                    ],
+                    "properties": {
+                      "crossing": {
+                        "const": true
+                      },
+                      "owners": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 2,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "shift_mm": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "maximum": 2.306331
+                      },
+                      "normal_error_rad": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "maximum": 0.01
+                      },
+                      "radial_bound_mm": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "exclusiveMaximum": 0.0009963
+                      },
+                      "angular_bound_rad": {
+                        "type": "number",
+                        "minimum": 0.0,
+                        "exclusiveMaximum": 0.048876
+                      },
+                      "intersection_chord": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        }
+                      }
+                    },
+                    "if": {
+                      "required": [
+                        "intersection_chord"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "owners": {
+                          "minItems": 2
+                        }
+                      }
+                    },
+                    "else": {
+                      "properties": {
+                        "owners": {
+                          "maxItems": 1
+                        }
+                      }
+                    }
+                  }
+                ],
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "radial_axis"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "chord_sag_mm"
+                      ],
+                      "not": {
+                        "required": [
+                          "slope"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "generator_axis"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "generator_face"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "generator_radius_mm"
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "axis"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "parent_chord"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "fixed_split"
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "chord_sag_mm",
+                        "fixed_split",
+                        "parent_chord"
+                      ],
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "radial_axis"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "oblique"
+                      ]
+                    },
+                    "then": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "axis"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "radial_axis"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slope"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "parent_chord"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "owner"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "inclined_axis"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "oblique",
+                        "chord_sag_mm",
+                        "center"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "intersection_chord"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "radial_bound_mm"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "angular_bound_rad"
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "crossing"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 384
+            },
+            "remaining": {
+              "const": []
+            },
+            "bad_before": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "worst": {
+              "type": "number"
+            }
+          }
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0
+        },
+        "counts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 0
+        },
+        "same_mesh_count": {
+          "type": "boolean"
+        },
+        "cache": {
+          "const": "undo_before_generation"
+        },
+        "export_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "path_valid": {
+          "type": "boolean"
+        },
+        "same_clsf": {
+          "type": "boolean"
+        },
+        "after_restore": {
+          "type": "object",
+          "required": [
+            "status",
+            "gouges",
+            "holder_collisions"
+          ],
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "gouges": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "holder_collisions": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "status_persisted": {
+          "type": "boolean"
+        },
+        "clsf_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "transient": {
+          "const": true
+        },
+        "cache_restored": {
+          "const": true
+        }
+      }
+    }
+  ],
+  "dependentRequired": {
+    "angle_rad": [
+      "curve_limit_mm"
+    ],
+    "curve_limit_mm": [
+      "angle_rad"
+    ],
+    "analytic_interior": [
+      "angle_rad",
+      "curve_limit_mm"
+    ],
+    "end_chord": [
+      "angle_rad",
+      "curve_limit_mm"
+    ],
+    "conic": [
+      "end_chord",
+      "angle_rad",
+      "curve_limit_mm"
+    ],
+    "dense_chords": [
+      "end_chord",
+      "angle_rad",
+      "curve_limit_mm"
+    ],
+    "edge_grid": [
+      "dense_chords",
+      "angle_rad",
+      "curve_limit_mm",
+      "end_chord"
+    ],
+    "aligned_caps": [
+      "edge_grid",
+      "dense_chords",
+      "angle_rad",
+      "curve_limit_mm",
+      "end_chord"
+    ],
+    "mixed_pockets": [
+      "edge_grid",
+      "dense_chords",
+      "angle_rad",
+      "curve_limit_mm",
+      "end_chord"
+    ],
+    "axial_strips": [
+      "edge_grid",
+      "dense_chords",
+      "angle_rad",
+      "curve_limit_mm",
+      "end_chord"
+    ],
+    "split_seams": [
+      "axial_strips",
+      "aligned_caps"
+    ],
+    "oblique": [
+      "axial_strips",
+      "analytic_interior",
+      "dense_chords",
+      "edge_grid",
+      "end_chord"
+    ],
+    "bore_strips": [
+      "axial_strips",
+      "aligned_caps",
+      "split_seams",
+      "dense_chords",
+      "edge_grid",
+      "end_chord",
+      "angle_rad",
+      "curve_limit_mm",
+      "width_mm",
+      "n"
+    ],
+    "chamfer": [
+      "axial_strips",
+      "aligned_caps",
+      "split_seams",
+      "dense_chords",
+      "analytic_interior",
+      "conic",
+      "edge_grid",
+      "end_chord",
+      "angle_rad",
+      "curve_limit_mm",
+      "width_mm",
+      "n"
+    ],
+    "tilted_caps": [
+      "axial_strips",
+      "oblique",
+      "dense_chords",
+      "analytic_interior",
+      "edge_grid",
+      "end_chord",
+      "angle_rad",
+      "curve_limit_mm",
+      "width_mm",
+      "n",
+      "proposal"
+    ],
+    "crossing": [
+      "axial_strips",
+      "oblique",
+      "dense_chords",
+      "analytic_interior",
+      "edge_grid",
+      "end_chord",
+      "angle_rad",
+      "curve_limit_mm",
+      "width_mm",
+      "n",
+      "proposal"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "dense_chords"
+        ]
+      },
+      "then": {
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "edge_grid"
+              ]
+            },
+            "else": {
+              "properties": {
+                "n": {
+                  "maximum": 50000
+                },
+                "proposal": {
+                  "properties": {
+                    "bad_before": {
+                      "maximum": 320
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "if": {
+                "required": [
+                  "mixed_pockets"
+                ]
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "aligned_caps"
+                  ]
+                },
+                "properties": {
+                  "n": {
+                    "maximum": 145000
+                  },
+                  "proposal": {
+                    "properties": {
+                      "bad_before": {
+                        "maximum": 640
+                      }
+                    }
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "n": {
+                    "maximum": 145000
+                  },
+                  "proposal": {
+                    "properties": {
+                      "bad_before": {
+                        "maximum": 520
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "conic"
+              ]
+            },
+            "then": {
+              "if": {
+                "not": {
+                  "required": [
+                    "chamfer"
+                  ]
+                }
+              },
+              "then": {
+                "required": [
+                  "edge_grid"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "aligned_caps"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "mixed_pockets"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "axial_strips"
+              ]
+            },
+            "then": {
+              "properties": {
+                "tolerance_mm": {
+                  "maximum": 0.005
+                }
+              },
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "mixed_pockets"
+                    ]
+                  }
+                ]
+              },
+              "if": {
+                "required": [
+                  "aligned_caps"
+                ]
+              },
+              "then": {
+                "required": [
+                  "split_seams"
+                ],
+                "if": {
+                  "required": [
+                    "bore_strips"
+                  ]
+                },
+                "else": {
+                  "if": {
+                    "required": [
+                      "chamfer"
+                    ]
+                  },
+                  "else": {
+                    "properties": {
+                      "tolerance_mm": {
+                        "maximum": 0.001
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "tolerance_mm": {
+                        "const": 0.0048694
+                      },
+                      "width_mm": {
+                        "const": 5.505854
+                      },
+                      "angle_rad": {
+                        "const": 0.074902
+                      },
+                      "curve_limit_mm": {
+                        "const": 8.142696
+                      },
+                      "n": {
+                        "const": 41490
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "oblique"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "bore_strips"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "mixed_pockets"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "tolerance_mm": {
+                      "const": 0.0049912
+                    },
+                    "operation_tolerance_mm": {
+                      "const": 0.005
+                    },
+                    "width_mm": {
+                      "const": 4.436516000000001
+                    },
+                    "angle_rad": {
+                      "const": 0.074821
+                    },
+                    "curve_limit_mm": {
+                      "const": 5.67874
+                    },
+                    "n": {
+                      "const": 96944
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "oblique"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "conic"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "mixed_pockets"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "analytic_interior"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "tolerance_mm": {
+                  "maximum": 0.001
+                }
+              }
+            }
+          }
+        ]
+      },
+      "else": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "maxItems": 128
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "mixed_pockets"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "maxItems": 320
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "axial_strips"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "items": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "radial_axis"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "generator_axis"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "split_seams"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "items": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "parent_chord"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "fixed_split"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "oblique"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "aligned_caps"
+              ]
+            },
+            {
+              "required": [
+                "split_seams"
+              ]
+            },
+            {
+              "required": [
+                "mixed_pockets"
+              ]
+            },
+            {
+              "required": [
+                "conic"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "items": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "oblique"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "inclined_axis"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "conic",
+          "axial_strips"
+        ]
+      },
+      "then": {
+        "required": [
+          "chamfer"
+        ]
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "chamfer"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "items": {
+                  "properties": {
+                    "cone_half_angle_rad": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "exclusiveMaximum": 0.7853981633974483
+                    }
+                  },
+                  "not": {
+                    "required": [
+                      "slope",
+                      "parent_chord"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "tilted_caps"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tolerance_mm": {
+            "const": 0.0008587
+          },
+          "width_mm": {
+            "const": 3.548157
+          },
+          "angle_rad": {
+            "const": 0.028333
+          },
+          "curve_limit_mm": {
+            "const": 5.021192
+          },
+          "n": {
+            "const": 114184
+          },
+          "proposal": {
+            "properties": {
+              "bad_before": {
+                "const": 196
+              },
+              "changes": {
+                "contains": {
+                  "required": [
+                    "before_bounds",
+                    "after_bounds"
+                  ]
+                },
+                "minContains": 2,
+                "maxContains": 2,
+                "minItems": 115,
+                "maxItems": 115
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "items": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "before_bounds"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "after_bounds"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "crossing"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tolerance_mm": {
+            "const": 0.0009963
+          },
+          "width_mm": {
+            "const": 2.306331
+          },
+          "angle_rad": {
+            "const": 0.048876
+          },
+          "curve_limit_mm": {
+            "const": 3.228863
+          },
+          "n": {
+            "const": 140046
+          },
+          "proposal": {
+            "properties": {
+              "bad_before": {
+                "const": 174
+              },
+              "changes": {
+                "contains": {
+                  "required": [
+                    "crossing"
+                  ]
+                },
+                "minContains": 209,
+                "maxContains": 209,
+                "minItems": 264,
+                "maxItems": 264,
+                "allOf": [
+                  {
+                    "contains": {
+                      "required": [
+                        "intersection_chord"
+                      ]
+                    },
+                    "minContains": 21,
+                    "maxContains": 21
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "proposal": {
+            "properties": {
+              "changes": {
+                "items": {
+                  "not": {
+                    "required": [
+                      "crossing"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

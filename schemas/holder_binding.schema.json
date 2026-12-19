@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCWB explicit source holder binding; not a physical assembly certificate",
+  "type": "object",
+  "required": [
+    "schema",
+    "tool",
+    "request",
+    "plan",
+    "reference",
+    "confirmed_at"
+  ],
+  "properties": {
+    "schema": {
+      "const": "xcwb.holder_binding/1.0"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "source",
+        "dimensions_mm"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+(:override:[0-9a-f]{64})?$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "enum": [
+            "flat",
+            "ball",
+            "bull_nose",
+            "drill",
+            "bore",
+            "ream",
+            "thread_mill",
+            "spot",
+            "tip",
+            "chamfer",
+            "tap",
+            "countersink"
+          ]
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "path",
+            "sha256"
+          ]
+        },
+        "dimensions_mm": {
+          "type": "object",
+          "required": [
+            "D",
+            "R",
+            "L",
+            "FL"
+          ],
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "tap"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+:override:[0-9a-f]{64}$"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "id": {
+            "pattern": "^[0-9a-f]{64}:[0-9]+:[0-9]+$"
+          }
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "directory",
+        "stickout_mm",
+        "holder_offset_mm",
+        "gripper_id",
+        "extension_id",
+        "extension_length_mm"
+      ],
+      "properties": {
+        "directory": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stickout_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "holder_offset_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "gripper_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extension_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extension_length_mm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "plan": {
+      "type": "object",
+      "required": [
+        "plan_sha256",
+        "holder_sections",
+        "shank_sections",
+        "native_verified"
+      ],
+      "properties": {
+        "plan_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "holder_sections": {
+          "type": "array",
+          "minItems": 1
+        },
+        "shank_sections": {
+          "type": "null"
+        },
+        "native_verified": {
+          "const": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "reference": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confirmed_at": {
+      "type": "number"
+    },
+    "prefer_for_drilling": {
+      "const": true
+    },
+    "prefer_matching_mill": {
+      "enum": [
+        "rough",
+        "finish",
+        "rough_diameter",
+        "finish_diameter"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "prefer_for_drilling"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tool": {
+            "properties": {
+              "kind": {
+                "const": "drill"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "prefer_matching_mill"
+        ],
+        "properties": {
+          "prefer_matching_mill": {
+            "enum": [
+              "rough",
+              "rough_diameter"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tool": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "flat",
+                  "bull_nose"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "prefer_matching_mill"
+        ],
+        "properties": {
+          "prefer_matching_mill": {
+            "enum": [
+              "finish",
+              "finish_diameter"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tool": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "flat",
+                  "ball"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
