@@ -124,6 +124,7 @@ def status(folder,title,msg,active=False):
                    (folder/'review/thread_study/form/final_check/receipt.json','带槽工件全部工序的独立重开检查'),
                    (folder/'review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt','NX 修复小平面体副本 · 禁止生产'),
                    (folder/'review/thread_study/form/ipw_repair/roundtrip.txt','小平面体重开与坐标比对'),
+                   (folder/'review/thread_study/form/raw_validation.json','两档原始 IPW 检查与试验刀具截面'),
                    (folder/'review/thread_study/form/ipw_repair/summary.txt','网格修复副本复查'),
                    (folder/'review/thread_study/form/ipw_repair/audit.json','网格修复偏差与证据'),
                    (folder/'review/thread_study/form/ipw_repair/IPW_REPAIRED.ply','修复网格副本 · 保留 NX 原始结果'),
@@ -315,6 +316,8 @@ def worker(job):
             try:
                 replay=audit.repeat_material(nx,folder,target,receipt)+edge_note(folder)
                 import WorkbenchThreadReview
+                if whole and source.stem.upper().endswith('_XC_RELIEF_TEST'):
+                    status(folder,'正在生成独立试验的牙型并重开检查两档原始 IPW',source.name,True)
                 replay+=WorkbenchThreadReview.review(nx,folder,receipt,result)
                 if standalone(plan) and len(plan['analysis']['faces'])==6:
                     import WorkbenchCsvExterior as exterior

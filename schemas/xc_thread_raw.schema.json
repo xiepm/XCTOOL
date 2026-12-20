@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "scan": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "design_void": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "residual": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "boundary": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "irregular": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "points",
+        "offset",
+        "design_void",
+        "missing",
+        "residual",
+        "boundary",
+        "irregular",
+        "mesh_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "audit": {
+      "type": "object",
+      "required": [
+        "triangles",
+        "incidence_errors",
+        "opposite",
+        "zero_area_triangles",
+        "raw_sha256",
+        "material_sha256",
+        "comparison",
+        "comparison_sha256",
+        "fine",
+        "fine_sha256"
+      ],
+      "properties": {
+        "triangles": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "incidence_errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "opposite": {
+          "type": "boolean"
+        },
+        "zero_area_triangles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "raw_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "material_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "comparison": {
+          "$ref": "#/$defs/scan"
+        },
+        "comparison_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fine": {
+          "$ref": "#/$defs/scan"
+        },
+        "fine_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "title": "NX 原始 IPW 双档复核及试验刀具",
+  "type": "object",
+  "required": [
+    "schema",
+    "production_release",
+    "cutter",
+    "part_sha256",
+    "inputs",
+    "ipw",
+    "ipw_uniform"
+  ],
+  "properties": {
+    "schema": {
+      "const": "xc_thread_raw/1"
+    },
+    "production_release": {
+      "const": false
+    },
+    "cutter": {
+      "const": {
+        "operation": "XC_THREAD_FLAT016",
+        "tool": "XC_V60_FLAT016",
+        "virtual": true,
+        "diameter_mm": 6.0,
+        "land_mm": 0.16,
+        "included_angle_deg": 60.0,
+        "profile_sha256": "3faf48a6b4949c8aea9e51c0b85acd3d7e20bae0a45e16641ac5952cbbd9df78",
+        "section_mm": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.8,
+            0.0
+          ],
+          [
+            3.0,
+            0.6928203230275509
+          ],
+          [
+            3.0,
+            0.852820323027551
+          ],
+          [
+            1.8,
+            1.5456406460551018
+          ],
+          [
+            1.8,
+            19.3856406461
+          ],
+          [
+            3.0,
+            20.5856406461
+          ],
+          [
+            3.0,
+            50.0
+          ]
+        ]
+      }
+    },
+    "part_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "inputs": {
+      "type": "object",
+      "required": [
+        "targets.csv",
+        "surface.csv",
+        "control_grid.csv",
+        "boundary.csv",
+        "witness.csv",
+        "relief_points.csv",
+        "section_check.csv",
+        "land.csv",
+        "unmodified_grid.csv",
+        "form.cls",
+        "flank.csv",
+        "uniform_after.cls",
+        "prior_reopened.cls",
+        "reopened.cls",
+        "reopened_check.json",
+        "native_check.json"
+      ],
+      "properties": {
+        "targets.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "surface.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "control_grid.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "boundary.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "witness.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "relief_points.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "section_check.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "land.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unmodified_grid.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "form.cls": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "flank.csv": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "uniform_after.cls": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "prior_reopened.cls": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reopened.cls": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reopened_check.json": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "native_check.json": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ipw": {
+      "$ref": "#/$defs/audit"
+    },
+    "ipw_uniform": {
+      "$ref": "#/$defs/audit"
+    }
+  },
+  "additionalProperties": false
+}

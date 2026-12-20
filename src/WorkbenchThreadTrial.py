@@ -69,8 +69,8 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
     local=dest/('XC_WHOLE_RELIEF.prt' if relief else 'FORM_REVIEW_ONLY.prt' if review_copy else 'TRIAL.prt')
     with src.open('rb')as inp,local.open('xb')as out:shutil.copyfileobj(inp,out)
     assert sha(local)==rec['sha256']
-    form=tf.read_form(model)
-    assert form.source_sha256==FORM_SHA256
+    form=tf.trial_form(model,relief)
+    op_name,tool_name=form.identity
     import csv
     uf=nx.UF.UFSession.GetUFSession()
     design=d/'review/thread_study/THREAD_DESIGN.prt'
@@ -135,7 +135,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
         assert len(seq)==len(ops) and len(seq)==len(list(oc))
         assert 89 not in cc._reserved_tool_numbers(cam,nx,uf)
         assert len([f for f in obj(d/'stages.json')['cleanup']['motion']['operations'].values() if f.get('helix')])==1
-        t=g.CreateTool(root,'mill_contour','MILL_USER_DEFINED',nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,'TEST_882132')
+        t=g.CreateTool(root,'mill_contour','MILL_USER_DEFINED',nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,tool_name)
         cam.SetTemplateStatus([t],False,False)
         def read(b):
             a=b.Segments
@@ -145,12 +145,12 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
             for i in reversed(range(a.NumberOfSections)):a.Delete(i)
             for length,angle,r,sw in form.sections():
                 a.CreateWithParameter(length,angle,r,sw)
-            for k,v in [('TlDiameterBuilder',form.tip[0]*2),('TlFluteLnBuilder',form.points[3][1]),('TlNumFlutesBuilder',4),('TlNumberBuilder',89),('TlAdjRegBuilder',89)]:cc._core._value(b,k,v)
+            for k,v in [('TlDiameterBuilder',form.tip[0]*2),('TlFluteLnBuilder',form.edge[-1][1]),('TlNumFlutesBuilder',4),('TlNumberBuilder',89),('TlAdjRegBuilder',89)]:cc._core._value(b,k,v)
             log('new',read(b));cc._core._commit(b)
 
         import WorkbenchHolders as hh,xc_tool_assembly as assembly,xc_assembly_binding as ab
         holder=next(x for x in hh.combinations() if x['label']=='BT40-28-L73')
-        dims=dict(D=2*form.tip[0],L=form.points[-1][1],R=0.,FL=form.points[3][1])
+        dims=dict(D=2*form.tip[0],L=form.points[-1][1],R=0.,FL=form.edge[-1][1])
         plan=assembly.prepare_assembly(tool_dimensions_mm=dims,directory=str(hh.SOURCE),
                 stickout_mm=32.,holder_offset_mm=0.,**holder['selection'])
         holder_read=ab.apply(part,cam,t,{'builder':'CreateMillFormToolBuilder'},plan,cc)
@@ -178,7 +178,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
         fixture,=[b for b in part.Bodies if b.Name=='XC_VIRTUAL_TEST_PLATE']
         parents=[thread.GetParent(getattr(nx.CAM.CAMSetup.View,z)) for z in ('ProgramOrder','MachineMethod','MachineTool','Geometry')]
         parents[2]=t
-        check=oc.Create(*parents,'mill_planar','PLANAR_PROFILING',nx.CAM.OperationCollection.UseDefaultName.FalseValue,'VERIFY_882132')
+        check=oc.Create(*parents,'mill_planar','PLANAR_PROFILING',nx.CAM.OperationCollection.UseDefaultName.FalseValue,op_name)
         cam.SetTemplateStatus([check],False,False)
         with cc._core._builder(oc.CreateBuilder(check)) as cfg:
 
@@ -269,8 +269,8 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
         assert not rc and check.AskPathExists() and check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag==t.Tag
         cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'return.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
         assert check.GetToolpathCuttingLength()>0
-        planned=tf.linear_motion(b.read_text('ascii'))
-        returned=tf.linear_motion((dest/'return.cls').read_text('ascii'))
+        planned=tf.linear_motion(b.read_text('ascii'),form)
+        returned=tf.linear_motion((dest/'return.cls').read_text('ascii'),form)
         # NX drops identical consecutive rapid positions at clearance in the pilot.
         # Keep every feed move and every change of position or mode.
         planned=[q for i,q in enumerate(planned) if i==0 or q[3] or q!=planned[i-1]]
@@ -282,15 +282,16 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                     assert type(b).__name__=='PlanarMillingBuilder' and holder and parametric and stock==0.
                     assert len(items)==1 and items[0].Tag==check.Tag
                     cam.GougeCheck(items,holder,parametric,user_stock,stock)
-        def remove_material(ordered):
+        def remove_material(ordered,stage='ipw'):
             import copy
             previous=copy.deepcopy(mat.PROFILE)
             try:
                 mat.PROFILE['ipw'].update(max_polygons=8000000,needle_count=5200 if outer else 4000,chordal_tolerance_mm=.0004 if outer else .0008,model_refinement=False)
                 mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
                 if relief:
-                    mat.PROFILE['ipw'].update(needle_count=7470 if outer else 5600,model_refinement=True)
-                m=mat.run(part,cam,ordered,nx,s,dest/'ipw')
+                    from WorkbenchThreadRaw import settings
+                    mat.PROFILE['ipw'].update(settings(outer,stage=='ipw'))
+                m=mat.run(part,cam,ordered,nx,s,dest/stage)
             finally:mat.PROFILE.update(previous)
             assert m['status']=='MESH_GENERATED' and m['preferences']['restored'] and m['checkpoint_removed']
             assert [e['name'] for e in m['operations']]==[op.Name for op in ordered]
@@ -340,7 +341,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
         (dest/'native_check.json').write_text(json.dumps(rr,ensure_ascii=False),'utf8')
         cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'checked.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
         assert sha(dest/'checked.cls')==sha(dest/'controlled.cls')
-        log('catalog' if model is None else 'DXF',form.source_sha256,'tip offset',shift,'aligned lead',aligned_ends,'final pass margin',margin,'mm')
+        log('XC virtual flat .16' if relief else 'catalog' if model is None else 'DXF',form.source_sha256,'tip offset',shift,'aligned lead',aligned_ends,'final pass margin',margin,'mm')
         if review_copy:
             if not clean_check(rr):
                 raise ValueError('refusing to save an unchecked replacement')
@@ -349,7 +350,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                 shared_name=parents[-1].Name
             assert Path(part.FullPath).resolve()==local.resolve() and local.resolve()!=src.resolve()
             for owner in (part,check,t):
-                owner.SetUserAttribute('XC_REVIEW_ONLY',-1,'EXPERIMENT - NOT FOR NC - UNVERIFIED THREAD ENDS',nx.Update.Option.Now)
+                owner.SetUserAttribute('XC_REVIEW_ONLY',-1,'VIRTUAL TOOL - RELIEF TRIAL ONLY - NOT FOR NC' if relief else 'EXPERIMENT - NOT FOR NC - UNVERIFIED THREAD ENDS',nx.Update.Option.Now)
             saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
             try:
                 if saved.NumberUnsavedParts:raise ValueError('trial CAM save failed')
@@ -363,8 +364,8 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
             g=cam.CAMGroupCollection
             oc=cam.CAMOperationCollection
             names=[op.Name for op in cam.CAMOperationCollection]
-            assert len(names)==len(stages['operations']) and set(names)==set(stages['operations'][:-1]+['VERIFY_882132'])
-            check,=[op for op in cam.CAMOperationCollection if op.Name=='VERIFY_882132']
+            assert len(names)==len(stages['operations']) and set(names)==set(stages['operations'][:-1]+[op_name])
+            check,=[op for op in cam.CAMOperationCollection if op.Name==op_name]
             saved_ops={o.Name:o for o in oc}
             upstream=[saved_ops[k] for k in stages['operations'][:-1]]
             after=prior_paths(dest/'prior_reopened.cls',upstream)
@@ -374,7 +375,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
             elif after!=before:
                 raise ValueError('other operations changed on reopen')
             t=check.GetParent(nx.CAM.CAMSetup.View.MachineTool)
-            assert t.Name=='TEST_882132' and check.GetParent(nx.CAM.CAMSetup.View.Geometry).Name==(shared_name if relief else 'CHECK_DESIGN')
+            assert t.Name==tool_name and check.GetParent(nx.CAM.CAMSetup.View.Geometry).Name==(shared_name if relief else 'CHECK_DESIGN')
             assert check.AskPathExists() and check.GetToolpathCuttingLength()>0
             check_tool()
             cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'reopened.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
@@ -403,6 +404,12 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                 cam.OutputClsf(upstream+[check],'CLSF_ADVANCED',str(dest/'assembly.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
                 remove_material(upstream+[check])
                 prior_paths(dest/'prior_after_ipw.cls',upstream)
+                # A separate, cache-cleared native uniform replay of the same saved assembly.
+                remove_material(upstream+[check],'ipw_uniform')
+                prior_paths(dest/'uniform_after.cls',upstream+[check])
+                if relief_cam.command_blocks(dest/'uniform_after.cls')!=(
+                        relief_cam.command_blocks(dest/'prior_reopened.cls')+relief_cam.command_blocks(dest/'reopened.cls')):
+                    raise ValueError('commands changed in uniform material replay')
                 if sha(dest/'prior_after_ipw.cls')!=after:raise ValueError('upstream paths changed during IPW')
             cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'rechecked.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
             assert sha(dest/'rechecked.cls')==sha(dest/'reopened.cls')
@@ -422,9 +429,8 @@ def compare(d,dest,model):
     import csv,numpy as np
     import WorkbenchThreadForm as tf,WorkbenchP4Probe as probe
     if not __debug__:raise ValueError('run without -O')
-    form=tf.read_form(model)
-    assert form.source_sha256==FORM_SHA256
-    motion=np.asarray(tf.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    form=tf.trial_form(model,(dest/'RELIEF_DESIGN.prt').is_file())
+    motion=np.asarray(tf.linear_motion((dest/'controlled.cls').read_text('ascii'),form))
     assert sha(dest/'controlled.cls')==sha(dest/'return.cls')==sha(dest/'checked.cls')
     g=obj(dest/'native_check.json')
     clean=clean_check(g)

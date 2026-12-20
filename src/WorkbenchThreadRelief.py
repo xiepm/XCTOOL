@@ -1,5 +1,6 @@
 """Isolated M8 trial geometry and cutter paths. Never modify the source part."""
 import math,csv,hashlib,json
+from WorkbenchThreadForm import FLAT_WIDTH, RELIEF_FORM, RELIEF_OP, RELIEF_TOOL
 from pathlib import Path
 
 def groove(q,nx,uf,zone):
@@ -101,7 +102,7 @@ def reference_offsets(folder,zone,center,segments):
     return correction
 
 def passes(zone,folder,count=None):
-    """Cutter-centre moves relative to the axis. Heights refer to the V apex."""
+    """Cutter-centre moves relative to the axis. Heights refer to the middle of the flat cutting land."""
     import math
     outer=zone['external'];sense=-1 if outer else 1
     top=zone['center'][2];bottom=top-zone['depth_mm'];pitch=1.25
@@ -109,12 +110,15 @@ def passes(zone,folder,count=None):
     root=(3.19 if outer else 4.12)-sense*3.
     # Slight radial stock protects the part from the chord of an external cut.
     root-=sense*(.0007 if outer else .00015)
-    low=bottom-.47;high=bottom+1.07
+    # Contact occurs at the two ends of the land. Keep the designed groove
+    # ends and both flanks fixed by moving the centre inward by half its width.
+    low=bottom-.47+FLAT_WIDTH*.5
+    high=bottom+1.07-FLAT_WIDTH*.5
     phi=math.pi
     # Circular entry and exit contours define the two shoulders.
     # Traverse the intervening land with a fine helical step.
-    turns=math.ceil((high-low)/.030)
-    n=240 if outer else 160
+    turns=math.ceil((high-low)/(.75*FLAT_WIDTH))
+    n=200 if outer else 100
     total=turns*n
     start=high if outer else low
     stop=low if outer else high
@@ -129,14 +133,18 @@ def passes(zone,folder,count=None):
     hi=top+.35;lo=bottom+.30
     turns=(hi-lo)/pitch
     n=math.ceil(count*turns)
-    for stage,k,amount in [(q,0,0.) for q in zone['passes']]+[(zone['passes'][-1],k,m/5) for m in range(1,6) for k in (-1,1)]:
+    # A central cut plus one pass per flank overlaps across the thread root.
+    for stage,k in [(q,0) for q in zone['passes']]+[(zone['passes'][-1],k) for k in (-1,1)]:
         d=stage['limit_mm']-sense*3.-sense*.001
         path=[]
         # Continue the upper flank past the top face without changing helix phase.
         for j in range(-160 if outer else 0,n+1):
             z=lo+(hi-lo)*((n-j if outer else j)/n)
             angle=math.pi+math.tau*(z-top)/pitch
-            path.append((angle,d,z+(amount*adjust(z,k) if k else 0.)))
+            delta=adjust(z,k)-k*FLAT_WIDTH*.5 if k else 0.
+            if k and not 0.<k*delta<FLAT_WIDTH:
+                raise ValueError('flank pass would leave a gap or overcut the root')
+            path.append((angle,d,z+delta))
         yield path
 
 def create_design(q,nx,uf,zone,dest):
@@ -278,13 +286,13 @@ def measure_path(job,dest):
     data=json.loads((job/'stages.json').read_bytes())
     h=data['cleanup']['motion']['operations'][data['operations'][-1]]['helix']
     ext=h['external'];side=-1 if ext else 1
-    form=tf.read_form(None)
-    path=np.array(tf.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    form=RELIEF_FORM
+    path=np.array(tf.linear_motion((dest/'controlled.cls').read_text('ascii'),form))
     path[:,:2]-=h['center'][:2]
     def sweep(rows):
         a,i=np.unique(rows[:,0],return_inverse=True)
         z,j=np.unique(rows[:,1],return_inverse=True)
-        out=mesh.envelope(path,np.array(form.points[1:4]),ext,a,z)[i,j]
+        out=mesh.envelope(path,np.array(form.edge),ext,a,z)[i,j]
         return np.minimum(out,3.95) if ext else np.maximum(out,3.4)
     sur=np.loadtxt(dest/'surface.csv',skiprows=1,delimiter=',')
     if len(sur)!=24*(80+int(h['depth_mm']*16))+48*80 or not np.isfinite(sur).all() or not np.all(
@@ -348,13 +356,13 @@ def summarize(job,folder,out):
     adv=(folder/'assembly.cls').read_text('gb18030').splitlines()
     ops=obj(review/'spindle.json')['operations']
     if [p['name'] for p in ops]!=names or ops[-1]['rpm']!=3000:raise ValueError('reference speed changed')
-    ops[-1]['name']='VERIFY_882132'
-    tools=sp.tool_plan(stages,obj(review/'reopen.json'))[:-1]+[('VERIFY_882132','TEST_882132',89,89)]
+    ops[-1]['name']=RELIEF_OP
+    tools=sp.tool_plan(stages,obj(review/'reopen.json'))[:-1]+[(RELIEF_OP,RELIEF_TOOL,89,89)]
     if sp.compare(std,adv,ops)!=len(names) or sp.check_tools(std,adv,tools)!=len(names):
         raise ValueError('tool change or spindle mismatch')
     m=obj(folder/'ipw/material.json')
     if not (m['cache_reset']['paths_unchanged'] and m['checkpoint_removed'] and m['preferences']['restored'] and
-            [r['name'] for r in m['operations']]==names[:-1]+['VERIFY_882132'] and
+            [r['name'] for r in m['operations']]==names[:-1]+[RELIEF_OP] and
             all(r['status']=='GENERATED' for r in m['operations'])):
         raise ValueError('incomplete IPW')
     path=measure_path(job,folder)
@@ -383,9 +391,27 @@ def summarize(job,folder,out):
             lines.append('%s %.4g mm，%d 点，残料 %d，疑似缺料 %d，边界未决 %d，异常边 %d。'%(
                 source,result['offset'],result['points'],len(result['residual']),len(result['missing']),
                 len(result['boundary']),result['irregular']))
+    import WorkbenchThreadRaw as raw
+    detail=raw.capture(job,folder)
+    evidence['raw_validation_sha256']=tr.sha(folder/'raw_validation.json')
+    lines.append('刀具 %s 为虚拟 60° 单牙刀，刃顶宽 %.3f mm，独立试验专用。'%(RELIEF_TOOL,FLAT_WIDTH))
+    for stage in ('ipw','ipw_uniform'):
+        r=detail[stage]
+        pref=tr.obj(folder/stage/'material.json')['preferences']['native_readback']
+        label='%s %s 针，弦公差 %s mm'%(
+            '自动细化' if pref['VisualizeIpwModelRefinement']=='True' else '固定采样',
+            pref['IpwNeedleCountFine'],pref['VisualizeChordalTolerance'])
+        lines.append('NX 原始%s回放 · %d 个三角面，逐边关联异常 %d，退化三角面 %d，双向边一致 %s。'%(
+            label,r['triangles'],r['incidence_errors'],r['zero_area_triangles'],'是' if r['opposite'] else '否'))
+        if stage=='ipw_uniform':
+            for key in ['comparison','fine']:
+                scan=r[key]
+                lines.append('第二档 %.4g mm，%d 点，残料 %d，疑似缺料 %d，边界未决 %d，异常边 %d。'%(
+                    scan['offset'],scan['points'],len(scan['residual']),len(scan['missing']),len(scan['boundary']),scan['irregular']))
     import WorkbenchReliefRepair as repair
     try:
-        lines.append(repair.inspect(job,folder))
+        if detail['ipw']['incidence_errors'] or evidence['NX_comparison']['irregular']:
+            lines.append(repair.inspect(job,folder))
         repaired=folder/'ipw_repair/audit.json'
         if repaired.exists():evidence['repair_sha256']=tr.sha(repaired)
     except Exception:
@@ -401,7 +427,7 @@ def summarize(job,folder,out):
     if land['differences']:
         lines.append('差异点逐条复核，径向偏差含二分误差最大 %.5f mm，缺少对应实测 %d 点。'%(
             land['measured_max_mm'],land['unmeasured']))
-    lines.append('原生网格、修复副本与独立扫掠分别列示。原始网格有异常时整件仍须复核。')
+    lines.append('整件判定检查原始回放数据。独立扫掠和修复体单独保留。')
     (folder/'relief_evidence.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2),'utf8')
     (folder/'relief.txt').write_text('\n'.join(lines),'utf8')
     return ' '.join(lines)

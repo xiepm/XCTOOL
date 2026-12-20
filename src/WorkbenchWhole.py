@@ -151,8 +151,18 @@ def verdict(folder,plan,record,receipt):
         check(req['profile']==PROFILE and req['mode']=='original_templates' and
               req['whole_sha256']==fingerprint(plan)==fingerprint(route(load(folder/'full_plan.json'))) and
               json.loads(json.dumps(plan,allow_nan=False))==load(folder/'plan.json') and digest(Path(req['source']))==req['sha256'],'零件或整件计划变化')
-        check(receipt and json.loads(json.dumps(receipt,allow_nan=False))==load(review/'receipt.json') and audit.verified(receipt) and
-              set(receipt['checks'])==set(record['operations']),'存在未通过的全件过切、刀柄或夹具检查')
+        # Keep the original control receipt unchanged. Only a marked, independently
+        # rebuilt trial has its own final part, operation list and native IPWs.
+        marked=(review/'thread_study/relief.opt-in').is_file()
+        check(receipt and json.loads(json.dumps(receipt,allow_nan=False))==load(review/'receipt.json')
+              and set(receipt['checks'])==set(record['operations']),'缺少原工艺的独立复查')
+        if marked:
+            control=record['operations']
+            check(audit.verified(receipt) or audit.diagnostic_thread_replay(folder,receipt),'原工艺存在其他未解决的警告')
+            check(all(audit._verified_entry(n,receipt['checks'][n])for n in control[:-1]),
+                  '铣牙以外的原工序未通过检查')
+        else:
+            check(audit.verified(receipt),'存在未通过的全件过切、刀柄或夹具检查')
         check(digest(folder/'P4_TEST.prt')==receipt['sha256'] and digest(folder/'stages.json')==receipt['native_sha256']
               and load(folder/'stages.json')==json.loads(json.dumps(record,allow_nan=False)),'工件或工序记录变化')
         check(not list(review.rglob('*error.txt')),'复查存在错误记录')
@@ -166,14 +176,26 @@ def verdict(folder,plan,record,receipt):
         check(all(rest.valid(a)for a in kept) and len(kept)==record.get('retained_repair_count',0)
             and (info['status']=='retained')==bool(kept),'补加工记录不一致')
         check(clean(dict(record,operations=record['original_operations']),plan),'原表或补充工艺未完整执行')
-        check(not any(v['thread_data']for v in rest.groups(plan)),'螺纹牙型独立验收尚未通过')
-        check(record['operations']==record['original_operations']+[a['name']for a in kept],'保留工序或顺序不一致')
         base=review/'sampling';active=record['final_verification']
         check(digest(folder/(active+'.cls'))==digest(review/'reopened.cls')==receipt['clsf']
               and record[active]['motion']['unresolved']==[],'重开刀位不一致')
         probes=load(folder/'samples.json')
         check(digest(folder/'samples.json')==digest(base/'samples.json') and set(probes)==
              {str(f['tag'])for f in plan['analysis']['faces']} and all(probes.values()),'面或测点覆盖不完整')
+        if marked:
+            import WorkbenchReliefCheck as final
+            f=review/'thread_study/form'
+            threads=[t for v in rest.groups(plan) for t in v['thread_data']]
+            check(len(threads)==1 and active=='cleanup' and
+                  [n for n,r in record[active]['motion']['operations'].items()if r.get('helix')]==[control[-1]]
+                  and control[:-1]==record['original_operations']+[a['name']for a in kept],
+                  '带槽试验仅支持一处已核实的末道螺纹，前序加工必须完整')
+            count,points,edges=final.status(folder)
+            check(not edges and not (f/'ipw_repair').exists() and count==len(control)
+                  and points==sum(map(len,probes.values())),'原始材料去除或刀路复查未通过')
+            return True,'带槽整件试验副本在当前测点和虚拟装夹下复查通过'
+        check(not any(v['thread_data']for v in rest.groups(plan)),'螺纹牙型独立验收尚未通过')
+        check(record['operations']==record['original_operations']+[a['name']for a in kept],'保留工序或顺序不一致')
         last=rest.final_mesh(base)
         for home,stage in [(folder,active)]+[(base,k)for k in ('uniform_after',)+rest.DENSE[:rest.DENSE.index(last)+1]]:
             path=home/stage;primary=load(path/'comparison.json')
@@ -210,11 +232,11 @@ def report(folder,plan,record,receipt):
             trial_status=WorkbenchReliefCheck.summary(folder)
         except Exception as exc:
             trial_status='带槽试验复核未完成。'+str(exc)[:140]
-        title='整件待复核 · 原工艺与退刀槽试验分列'
+        if not ok:title+=' · 原工艺与退刀槽试验分列'
         detail=trial_status+' 原工艺记录 · '+detail
     body=['<!doctype html><meta charset="utf-8"><title>XC 整件复查</title><style>body{max-width:1050px;margin:42px auto;font:16px/1.7 Microsoft YaHei;color:#173553}table{border-collapse:collapse;width:100%}th,td{padding:7px;border-bottom:1px solid #cedaea;text-align:left}th{background:#eef6fb}b{color:#a53d00}small{font-size:14px}</style>',
           '<small>XC 工作台　/　NX 2412　/　整件试算</small><h1>'+esc(title)+'</h1>',esc(detail),
-          '<p>仅限单个模型与测试装夹。使用虚拟底板及测试刀具。没有机床仿真、实体牙型或生产放行结论。</p>']
+          '<p>仅限单个模型、测试刀具与虚拟装夹。本报告未验证真实刀具、机床运动或生产放行条件。</p>']
     if trial_status:
         body.append('<h2>退刀槽与单牙刀试验</h2>')
         note='试验未完成，查看详细记录。'
@@ -225,6 +247,16 @@ def report(folder,plan,record,receipt):
         body.append('<p>'+esc(note).replace('\n','<br>')+'</p>')
         if (trial/'ipw_repair/roundtrip.txt').is_file():
             body.append('<p><a href="review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt">查看修复的 NX 小平面体</a> · <a href="review/thread_study/form/final_check/receipt.json">带槽工件逐道复查</a></p>')
+        if (trial/'final_check/receipt.json').exists():
+            body.append('<p><a href="review/thread_study/form/final_check/receipt.json">试验件重开后各工序检查</a> · <a href="review/thread_study/form/raw_validation.json">原始 IPW 与刀具明细</a></p>')
+            body.append('<h2>带槽整件试验的工序检查</h2><table><tr><th>工序</th><th>刀具</th><th>检查</th><th>过切</th><th>刀柄碰撞</th></tr>')
+            items=load(trial/'final_check/receipt.json')
+            for name in items['expected']:
+                row=items['checks'].get(name,{})
+                g=row.get('gouge',{})
+                cells=[name,row.get('parents',['']*4)[2],'通过' if row.get('passed') else '待核',g.get('gouges','—'),g.get('holder_collisions','—')]
+                body.append('<tr>'+''.join('<td>'+esc(t)+'</td>' for t in cells)+'</tr>')
+            body.append('</table>')
         body.append('<h2>原工艺保留记录（替换铣牙前）</h2>')
         detail+=' 退刀槽试验 · '+note
     if pending:

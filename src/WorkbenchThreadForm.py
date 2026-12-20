@@ -13,8 +13,19 @@ class SingleForm:
     def tip(self):
         return self.points[2]
     @property
+    def edge(self):
+        return self.points[1:-3]
+    @property
+    def center_height(self):
+        return (self.edge[1][1]+self.edge[-2][1])*.5
+    @property
+    def identity(self):
+        if self==RELIEF_FORM:return (RELIEF_OP,RELIEF_TOOL)
+        if self==CATALOG_FORM:return ('VERIFY_882132','TEST_882132')
+        raise ValueError('unrecognized tool profile')
+    @property
     def reach(self):
-        return self.points[4][1]-self.tip[1]
+        return self.points[-3][1]-self.center_height
     def sections(self):
         # The NX section builder uses a line's length and angle from the radial direction.
         for (x,y),(u,v) in zip(self.points,self.points[1:]):
@@ -26,7 +37,7 @@ class SingleForm:
             if pilot!=0:raise ValueError('external thread with pilot')
         elif not math.isfinite(pilot) or pilot<=2*self.tip[0]:
             raise ValueError('cutter does not clear the pilot')
-        return self.tip[1]
+        return self.center_height
 
 # Nominal metric dimensions measured from the 882132 manufacturer drawing.
 # The digest identifies the source drawing, not a locally installed physical tool.
@@ -34,6 +45,29 @@ CATALOG_SHA256='0e656d9e7dabec0c89e1f55dc08eb50e5ddd526c5721df92a8c0289241e7fee4
 CATALOG_FORM=SingleForm(CATALOG_SHA256,(
     (0.,0.), (1.8,0.), (3.,.692820323), (1.8,1.3856406461),
     (1.8,19.3856406461), (3.,20.5856406461), (3.,50.)))
+
+# A virtual, truncated 60-degree tooth. No supplier or inventory claim.
+# Its two end points define the entire cylindrical land swept by the cutter.
+FLAT_WIDTH = .160
+RELIEF_TOOL = 'XC_V60_FLAT016'
+RELIEF_OP = 'XC_THREAD_FLAT016'
+def _flat_form():
+    h=1.2/math.sqrt(3.)
+    pts=((0.,0.), (1.8,0.), (3.,h), (3.,h+FLAT_WIDTH),
+         (1.8,2*h+FLAT_WIDTH), (1.8,19.3856406461), (3.,20.5856406461), (3.,50.))
+    import struct
+    digest=hashlib.sha256(b'XC virtual cutter mm v1'+b''.join(struct.pack('<dd',*p) for p in pts)).hexdigest()
+    return SingleForm(digest,pts)
+
+RELIEF_FORM=_flat_form()
+
+def trial_form(model, relief):
+    if relief:
+        if model is not None:raise ValueError('relief trial requires the virtual flat tool, not a DXF')
+        return RELIEF_FORM
+    form=read_form(model)
+    if form.source_sha256!=CATALOG_SHA256:raise ValueError('unrecognized tool profile')
+    return form
 
 def read_form(path):
     if path is None:return CATALOG_FORM
@@ -114,9 +148,9 @@ def external_clearance(points,center,angle,z0,advance,dz,n):
                 shifts[j]=max(shifts[j],shift*(1+math.cos(u*math.pi))*.5)
     return shifts
 
-def linear_motion(text):
+def linear_motion(text, cutter=CATALOG_FORM):
     """Read a single NX verification path. Only absolute, fixed-axis linear moves."""
-    if not text.startswith('TOOL PATH/VERIFY_882132,TOOL,TEST_882132\n'):
+    if not text.startswith('TOOL PATH/%s,TOOL,%s\n'%cutter.identity):
         raise ValueError('unrelated tool path')
     active=None
     path=[]
@@ -168,12 +202,12 @@ def swept_at(form,path,xyz):
         raise ValueError('invalid path or witness')
     low=np.minimum(p[:-1,:3],p[1:,:3])
     high=np.maximum(p[:-1,:3],p[1:,:3])
-    reach=np.array([form.tip[0],form.tip[0],form.points[3][1]])
+    reach=np.array([form.tip[0],form.tip[0],form.edge[-1][1]])
     mask=((q>=low-reach)&(q<=high+reach)).all(axis=1)
     d=q-p[:-1,:3][mask];v=p[1:,:3][mask]-p[:-1,:3][mask]
     feed=p[1:,3][mask].astype(bool)
     hit=np.zeros(len(d),dtype=bool)
-    for (r0,z0),(r1,z1) in zip(form.points[1:3],form.points[2:4]):
+    for (r0,z0),(r1,z1) in zip(form.edge,form.edge[1:]):
         dz=v[:,2]
         denom=np.where(dz==0,1.,dz)
         a=(d[:,2]-z0)/denom

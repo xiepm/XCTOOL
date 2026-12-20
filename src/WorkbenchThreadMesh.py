@@ -66,13 +66,13 @@ def envelope(motion, profile, outer, angles, zs):
             if not motion[i+1,3]:continue
             x,y,z=motion[i,:3]
             X,Y,Z=motion[i+1,:3]
-            if min(z,Z)>zs[-1] or max(z,Z)+profile[2,1]<zs[0]:continue
+            if min(z,Z)>zs[-1] or max(z,Z)+profile[-1,1]<zs[0]:continue
             u=co*x+si*y;v=co*y-si*x
             du=co*X+si*Y-u;dv=co*Y-si*X-v
             if outer and (max(u,u+du)<=0 or min(u,u+du)>4.1+profile[1,0]):continue
             if min(v,v+dv)>profile[1,0] or max(v,v+dv)<-profile[1,0]:continue
             dz=Z-z
-            for side in range(2):
+            for side in range(len(profile)-1):
                 r0,h0=profile[side]
                 r1,h1=profile[side+1]
                 slope=(r1-r0)/(h1-h0)
@@ -125,15 +125,15 @@ def reconstruct(job,dest,model,n,step):
     assert h['operations'][:-1]==[v['name'] for v in trial.obj(job/'after/material.json')['operations']]
     zone=h['cleanup']['motion']['operations'][h['operations'][-1]]['helix']
     x,y,top=zone['center'];outer=zone['external']
-    dxf=form.read_form(model)
-    assert dxf.source_sha256==trial.FORM_SHA256
+    dxf=form.trial_form(model,(dest/'RELIEF_DESIGN.prt').is_file())
+
     assert trial.sha(dest/'controlled.cls')==trial.sha(dest/'return.cls')==trial.sha(dest/'checked.cls')
-    path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii'),dxf))
     path[:,:2]-=[x,y]
     zmin=top-zone['depth_mm']-1.
     zs=np.linspace(zmin,top+.10,round((top+.10-zmin)/step)+1)
     theta=np.arange(n)*math.tau/n
-    r=envelope(path,np.array(dxf.points[1:4]),outer,theta,zs)
+    r=envelope(path,np.array(dxf.edge),outer,theta,zs)
     print('grid',r.shape,'radii',r.min(),r.max(),flush=True)
     base=job/'after/final_ipw.json'
     assert trial.sha(base)==trial.obj(base.with_name('comparison.json'))['mesh_sha256']
@@ -264,13 +264,13 @@ def section_check(job,dest,model):
     angles,heights=form.control_grid(zone)
     heights=np.array(heights)
     order=np.argsort(heights)
-    shape=form.read_form(model)
-    if shape.source_sha256!=trial.FORM_SHA256:raise ValueError('unknown profile')
+    shape=form.trial_form(model,(dest/'RELIEF_DESIGN.prt').is_file())
+
     if not trial.sha(dest/'controlled.cls')==trial.sha(dest/'checked.cls')==trial.sha(dest/'return.cls'):
         raise ValueError('tool path changed')
-    path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii'),shape))
     path[:,:2]-=[x,y]
-    radii=envelope(path,np.array(shape.points[1:4]),zone['external'],np.array(angles),heights[order])
+    radii=envelope(path,np.array(shape.edge),zone['external'],np.array(angles),heights[order])
     radii=radii[:,np.argsort(order)]
     with (dest/'control_grid.csv').open(encoding='ascii') as file:
         data=list(csv.DictReader(file))

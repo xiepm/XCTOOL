@@ -1,6 +1,7 @@
 """All paths in the final trial, reopened against the grooved CAD and test fixture."""
 from pathlib import Path
 import json
+from WorkbenchThreadForm import RELIEF_OP
 
 
 def recheck(folder):
@@ -23,7 +24,7 @@ def recheck(folder):
     if digest != (folder / 'review_copy.sha256').read_text('ascii').split()[0]:
         raise ValueError('trial assembly changed')
     rec = trial.obj(job / 'stages.json')
-    names = rec['operations'][:-1] + ['VERIFY_882132']
+    names = rec['operations'][:-1] + [RELIEF_OP]
     segments = {a['name']:a.get('segment') for row in rec['rows'] for st in row['native']
                 for a in st['attempts'] if a.get('retained')}
     segments.update({a['name']:a.get('segment') for a in rec.get('repair',[]) if a.get('retained')})
@@ -57,8 +58,8 @@ def recheck(folder):
                 raise ValueError('separate workpiece')
             seg = segments.get(name)
             guards = [fixture] if not seg or seg['axis'][2] > .999999 else None
-            proof = qc.check_import(part, nx, op, design, guards, dest, seg, form_tool=(name == 'VERIFY_882132'))
-            if name=='VERIFY_882132' and proof.get('source_sha256') != trial.sha(folder/'reopened.cls'):
+            proof = qc.check_import(part, nx, op, design, guards, dest, seg, form_tool=(name == RELIEF_OP))
+            if name==RELIEF_OP and proof.get('source_sha256') != trial.sha(folder/'reopened.cls'):
                 raise ValueError('wrong replacement commands')
             if any(b.Name == 'XC_TEMP_DIRECTION_CHECK' for b in part.Bodies):
                 raise ValueError('unreverted fixture')
@@ -80,7 +81,7 @@ def recheck(folder):
         raise ValueError('final assembly inspection failed')
 
 def status(job):
-    """Report final trial evidence without changing the original whole-part verdict."""
+    """Check the complete trial while retaining the original control receipt."""
     import math
     import WorkbenchP4Audit as audit
     import WorkbenchThreadTrial as tr
@@ -92,7 +93,7 @@ def status(job):
     record = tr.obj(job/'stages.json')
     evidence = tr.obj(f/'relief_evidence.json')
     operations = record['operations']
-    names = operations[:-1]+['VERIFY_882132']
+    names = operations[:-1]+[RELIEF_OP]
     receipt = tr.obj(final/'receipt.json')
     if not (req['profile']=='whole_v1' and Path(req['source']).stem.upper().endswith('_XC_RELIEF_TEST')
             and tr.sha(Path(req['source']))==req['sha256']==(f.parent/'relief.opt-in').read_text('ascii')
@@ -162,6 +163,9 @@ def status(job):
                    and q['irregular']==bad and q['residual']==q['missing']==q['boundary']==[]
                    for q,digest,bad in checks):
             raise ValueError('全件双尺度测点或网格拓扑未核实')
+    if not edges and derivative is None:
+        from WorkbenchThreadRaw import validate
+        validate(job,f,receipt,evidence)
     return len(names), count, edges if edges else (derivative or {}).get('raw_edges',0)
 
 def finish(job):
@@ -181,5 +185,5 @@ def summary(job):
     if edges:
         text+='NX 修复网格重开坐标一致，异常边 0。原始 IPW 仍有 %d 条异常边，整件待复核。'%edges
     else:
-        text+='原始 IPW 未发现异常边，原件的验收结果保持独立。'
+        text+='两档 NX 原始 IPW 异常边与退化面均为 0。仅适用于带槽试验设计。'
     return text
