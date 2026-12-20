@@ -1,5 +1,13 @@
 ﻿param([string]$NxRoot,[string]$Destination,[switch]$Isolated,[switch]$Uninstall)
 $ErrorActionPreference='Stop'
+function Get-XcPackageHash([string]$File) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {
+        $stream=[IO.File]::OpenRead($File)
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
 $source=Split-Path -Parent $PSScriptRoot
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
 if (-not $Destination) {
@@ -54,10 +62,10 @@ $old=$null
 if(Test-Path -LiteralPath $Destination){
     if(!(Test-Path -LiteralPath $receipt)){throw "目录已存在，请指定新的空路径 -Destination。$Destination"}
     $old=Get-Content -LiteralPath $receipt -Encoding UTF8 -Raw | ConvertFrom-Json
-    if(($old.Manifest -ne (Get-FileHash -LiteralPath $payload).Hash) -or ([bool]$old.Isolated -ne [bool]$Isolated)){throw '已有不同版本。为保留项目，请使用另一个安装目录。'}
+    if(($old.Manifest -ne (Get-XcPackageHash $payload)) -or ([bool]$old.Isolated -ne [bool]$Isolated)){throw '已有不同版本。为保留项目，请使用另一个安装目录。'}
 } else {
     $zip=Join-Path $source 'reproductions/win64/embed.zip'
-    if((Get-FileHash -LiteralPath $zip).Hash -ne '009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b'){throw 'Python archive checksum failed'}
+    if((Get-XcPackageHash $zip) -ne '009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b'){throw 'Python archive checksum failed'}
     Write-Host '正在校验安装包和展开离线环境…'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Split-Path -Parent $python))
@@ -95,6 +103,6 @@ if(!$Isolated){
     $link.WindowStyle=7
     $link.Save()
 }
-@{UserDir=$userDir; OwnVariable=$own; Shortcut=$shortcut; Isolated=[bool]$Isolated; Manifest=(Get-FileHash -LiteralPath $payload).Hash} |
+@{UserDir=$userDir; OwnVariable=$own; Shortcut=$shortcut; Isolated=[bool]$Isolated; Manifest=(Get-XcPackageHash $payload)} |
     ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding UTF8
 Write-Host '安装完成。重新启动 NX，打开 XC工作台 → XC工作台 → 打开教学示例。' -ForegroundColor Green
