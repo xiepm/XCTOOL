@@ -134,6 +134,10 @@ def linear_motion(text):
             rate=float(payload.removeprefix('MMPM,'))
             if not math.isfinite(rate) or rate<=0:raise ValueError('invalid feed')
             active=True
+        elif code=='SPINDL':
+            rpm=payload.split(',')
+            if path or rpm[0]!='RPM' or len(rpm)!=3 or float(rpm[1])!=3000. or rpm[-1].strip()!='CLW':
+                raise ValueError('unexpected spindle setting')
         elif code=='GOTO':
             xyz=list(map(float,payload.split(',')))
             if (msys!=1 or active is None or not all(map(math.isfinite,xyz)) or

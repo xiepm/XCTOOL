@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "scan": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "design_void": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "residual": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "boundary": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "irregular": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "points",
+        "offset",
+        "design_void",
+        "missing",
+        "residual",
+        "boundary",
+        "irregular",
+        "mesh_sha256"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "title": "Patched derivative of NX IPW - verification only",
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "added": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "loops": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "max_span_mm": {
+      "type": "number",
+      "minimum": 0
+    },
+    "probe_before_mm": {
+      "type": "number",
+      "minimum": 0
+    },
+    "probe_after_mm": {
+      "type": "number",
+      "minimum": 0
+    },
+    "raw_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "raw_edges": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "production_release": {
+      "const": false
+    },
+    "topology_edges": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "within_sample_limit": {
+      "type": "boolean"
+    },
+    "file_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "comparison": {
+      "$ref": "#/$defs/scan"
+    },
+    "fine": {
+      "$ref": "#/$defs/scan"
+    }
+  },
+  "required": [
+    "removed",
+    "added",
+    "loops",
+    "max_span_mm",
+    "probe_before_mm",
+    "probe_after_mm",
+    "raw_sha256",
+    "raw_edges",
+    "source",
+    "production_release",
+    "topology_edges",
+    "within_sample_limit",
+    "file_sha256",
+    "comparison",
+    "fine"
+  ],
+  "additionalProperties": false
+}

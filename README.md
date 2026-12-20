@@ -20,6 +20,33 @@ Windows x64，面向简体中文 NX 2412。需要已安装的 NX 加工模块、
 
 整件试算遇到已核对的 M8 几何时会额外运行标称单牙刀试验。试验副本不会替代 `P4_TEST.prt`。在任务页面查看「单牙刀副本复核摘要」「重开后成形刀过切和刀柄复查」和牙尾明细。遇到无法触达、网格异常或对照不符时保留原警告。无需在用户目录另放 DXF。
 
+## 使用带退刀槽的独立试验件
+
+安装包的 `examples` 含五个原始样件和两份带标记的试验输入。**请复制到新的短路径工作目录后打开**。把 `PROFILES_XC_RELIEF_TEST.prt` 用作外螺纹输入，`THREAD_XC_RELIEF_TEST.prt` 用作内螺纹输入。文件名应保留 `_XC_RELIEF_TEST.prt` 后缀。原始样件和普通用户工件不自动增加退刀槽。
+
+1. 进入 NX 加工环境，打开 **XC 工作台 → XCTOOL → 特征与工艺**。按下表确认刀库和工艺表，保存试验输入。
+2. 点 **XCTOOL 自动编程**，检查加工坐标系与工序预览，选择 **整件自动编程（副本）** 并运行。后台会保留旧工艺作为对照，在独立副本中建立详细牙型、加槽，使用标称单牙刀替换末道铣牙，再进行整件复核。等待整件报告生成。
+3. 在报告中打开 **整件铣牙试验副本**。在工序树最后查看 `VERIFY_882132` 和 `TEST_882132`。槽和牙型只出现在输出副本。重新确认加工时应从初始试验件的新副本开始。
+
+| 工件 | 刀库 | 外形表 | 框槽表 | 孔加工表 |
+|---|---|---|---|---|
+| PROFILES、SLOTS | FBSJ自动钻孔刀库_1 | 外形加工-示范配置-吸盘 | XC增补-V9吸盘框 | XC增补-V9吸盘孔 |
+| THREAD、FREEFORM | XCWB_V9_Complex | XCWB-V9复杂吸盘外形 | XC增补-V9复杂吸盘框 | XC增补-V9复杂吸盘孔 |
+| CONTROL | XCWB_V9_Complex | 外形加工-示范配置-吸盘 | XC增补-V9复杂吸盘框 | XC增补-V9复杂吸盘孔 |
+
+每次运行的报告位于安装目录下的 `runtime/xc/reports/P4/P4_*/whole_report.html`。以下路径均相对于该任务目录。
+
+| 文件 | 用途 |
+|---|---|
+| `P4_TEST.prt` | 原有工艺和原始警告，保留作对照 |
+| `review/thread_study/form/XC_WHOLE_RELIEF.prt` | 带槽的整件 CAM 试验工程，查看修订后的最终刀路 |
+| `review/thread_study/form/RELIEF_DESIGN.prt` | 对照用的带槽详细实体 |
+| `review/thread_study/form/final_check/receipt.json` | 重开后每道工序的过切、刀柄和虚拟夹具复查 |
+| `review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt` | 修复的 NX 小平面体，仅用于查看。原始回放网格单独保存在 `form/ipw` |
+| `review/thread_study/form/ipw_repair/roundtrip.txt` | 修复体重开后的三角形数量、开放边、坐标与文件校验值 |
+
+该路径只用于本包两件预先量测的 M8×1.25 右旋试验几何。检查文件标记、几何测点指纹和试验条件，单独改文件名无法启用。退刀槽会改变有效牙长，不能把结果套回无槽原件。原始 IPW 尚存在网格异常，所有试验输出均不得直接用于实机。
+
 ## 随包资源
 
 | 类别 | 可选条目 | 按文件内容去重 |

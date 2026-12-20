@@ -3,7 +3,10 @@ from pathlib import Path
 import math,sys,os,subprocess,shutil,json,traceback,hashlib
 from WorkbenchThreadForm import CATALOG_SHA256 as FORM_SHA256
 def obj(p):return json.loads(p.read_bytes())
-def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def sha(p):
+    # A high-resolution PROFILES IPW is over 1 GB. Stream even inside NX.
+    with p.open('rb') as file:
+        return hashlib.file_digest(file,'sha256').hexdigest()
 
 def collect_terminal_design(modeling,solid,h,reference,dest):
     """Direct NX containment of solid material near the abrupt terminal face."""
@@ -54,7 +57,7 @@ def audited_end_conditions(zone,grid):
     return (tuple(zone['center'])==expected and len(rows)==7680
             and hashlib.sha256(json.dumps(rows).encode('ascii')).hexdigest()==fingerprint)
 
-def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
+def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
     import NXOpen as nx,NXOpen.CAM,NXOpen.UF,NXOpen.Features,NXOpen.Layer
     if not __debug__:raise ValueError('Run the trial without -O')
     import WorkbenchThreadForm as tf, complex_cam as cc
@@ -62,7 +65,8 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
     assert s.IsBatch and s.Parts.Work is None
     src=d/'P4_TEST.prt';rec=obj(d/'review/receipt.json')
     assert sha(src)==rec['sha256'] and sha(d/'stages.json')==rec['native_sha256']
-    local=dest/('FORM_REVIEW_ONLY.prt' if review_copy else 'TRIAL.prt')
+    if relief and not (review_copy and aligned_ends):raise ValueError('relief requires a review-only copy')
+    local=dest/('XC_WHOLE_RELIEF.prt' if relief else 'FORM_REVIEW_ONLY.prt' if review_copy else 'TRIAL.prt')
     with src.open('rb')as inp,local.open('xb')as out:shutil.copyfileobj(inp,out)
     assert sha(local)==rec['sha256']
     form=tf.read_form(model)
@@ -74,16 +78,21 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
         proofs={Path(path):key for path,key in list(csv.reader(file))[1:]}
     assert sha(design)==proofs[design] and sha(src)==proofs[src] and sha(d/'stages.json')==proofs[d/'stages.json']
     parasolid=dest/'ref.x_t'
-    q,ls=s.Parts.OpenBaseDisplay(str(design));ls.Dispose()
+    import WorkbenchThreadRelief as relief_cam
+    if relief:
+        revised=dest/'RELIEF_DESIGN.prt'
+        with design.open('rb')as f,revised.open('xb')as out:shutil.copyfileobj(f,out)
+        if sha(revised)!=proofs[design]:raise ValueError('reference copy failed')
+    q,ls=s.Parts.OpenBaseDisplay(str(revised if relief else design));ls.Dispose()
     try:
         b,=[p for p in q.Bodies if p.IsSolidBody]
-        uf.Ps.ExportData([b.Tag],str(parasolid))
         stages=obj(d/'stages.json')
         zone=stages['cleanup']['motion']['operations'][stages['operations'][-1]]['helix']
         x,y,_=zone['center']
         mid=(zone['lower_radius_mm']+zone['upper_radius_mm'])/2
         angles,heights=tf.control_grid(zone)
-        with (dest/'control_grid.csv').open('x',encoding='ascii',newline='') as out:
+        baseline=dest/('unmodified_grid.csv' if relief else 'control_grid.csv')
+        with baseline.open('x',encoding='ascii',newline='') as out:
             writer=csv.writer(out)
             writer.writerow(['theta','z','radius','code','reference'])
             for angle in angles:
@@ -91,9 +100,21 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
                     code=int(uf.Modeling.AskPointContainment([x+mid*math.cos(angle),y+mid*math.sin(angle),height],b.Tag))
                     if code not in (1,2,3):raise ValueError('invalid design response')
                     writer.writerow([angle,height,mid,code,proofs[design]])
-        if aligned_ends:
+        if relief:
+            if not audited_end_conditions(zone,baseline):raise ValueError('unverified trial geometry')
+            relief_cam.create_design(q,nx,uf,zone,dest)
+            q.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+            q=None
+            q,ls=s.Parts.OpenBaseDisplay(str(revised));ls.Dispose()
+            b,=[p for p in q.Bodies if p.IsSolidBody]
+            relief_cam.measure(q,uf,b,zone,dest,revised)
+            relief_cam.measure_witnesses(d,dest,uf,b,zone)
+            relief_cam.exact_probes(d,dest,uf,b,zone)
+        elif aligned_ends:
             collect_terminal_design(uf.Modeling,b,zone,proofs[design],dest)
-    finally:q.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+        uf.Ps.ExportData([b.Tag],str(parasolid))
+    finally:
+        if q is not None:q.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
     assert parasolid.is_file()
     part,ls=s.Parts.OpenBaseDisplay(str(local));ls.Dispose()
     def log(*args):
@@ -161,6 +182,9 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
         cam.SetTemplateStatus([check],False,False)
         with cc._core._builder(oc.CreateBuilder(check)) as cfg:
 
+            if relief:
+                cfg.FeedsBuilder.SpindleRpmToggle=1
+                cc._core._value(cfg.FeedsBuilder,'SpindleRpmBuilder',3000.)
             assert not getattr(cfg,'PartGeometry',None)
             if getattr(cfg,'CheckGeometry',None):cc._core._geometry_binding(cfg,'CheckGeometry',[fixture])
             for k in ('PartStock','WallStock','FloorStock','CheckStock'):
@@ -179,7 +203,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
         # The tool nose can extend below the thread. Restrict this comparison
         # to the two measured reference solids, never arbitrary parts.
         if aligned_ends:
-            if not audited_end_conditions(h,dest/'control_grid.csv'):
+            if not audited_end_conditions(h,baseline):
                 raise ValueError('terminal clearance not evaluated for this design')
             radius=(h['upper_radius_mm']+.08 if outer else h['lower_radius_mm']-.08)
             for i in range(72):
@@ -190,39 +214,44 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
                         raise ValueError('obstruction below thread')
             gap=.14735 if outer else .1228
         protected=[]
-        if aligned_ends and outer:
+        if aligned_ends and outer and not relief:
             with (dest/'terminal_solid.csv').open(encoding='ascii')as stream:
                 for row in csv.DictReader(stream):
                     if row['ref']!=proofs[design] or row['code']!='1':
                         raise ValueError('unverified terminal face')
                     protected.append((float(row['x'])-x,float(row['y'])-y,float(row['z'])))
             if not protected:raise ValueError('missing solid controls')
-        for q,delta in [(q,0.) for q in h['passes']]+[(h['passes'][-1],dz) for dz in [sign*(.1498 if aligned_ends and outer and sign<0 else gap)*i/3 for i in range(1,4) for sign in (-1,1)]]:
-            center=q['limit_mm']-sense*form.tip[0]+(.001 if outer and aligned_ends else 0.)
-            # Keep the axial reference at the tip, phase locked at the upper datum.
-            margin=.765 if outer else .8125
-            if aligned_ends:margin=(.59 if outer else .715)-delta
-            # Continue the helical cutting edge across the upper face before radial travel.
-            lead=.25 if aligned_ends else 0.
-            z=(top+lead if outer else top-depth+margin)-shift
-            approach=8.75 if outer else 0.
-            angle=math.pi+math.tau*(delta+(lead if outer else margin))/pitch
-            lines.append('RAPID');point(angle,approach,top+11)
-            lines.append('FEDRAT/MMPM,150.0000');point(angle,approach,z)
-            count=(224 if outer else 160) if aligned_ends else (160 if outer else 120)
-            n=math.ceil(count*(depth+lead-margin)/pitch)
-            shifts=[0.]*(n+1)
-            if protected:
-                advance=sense*(depth+lead-margin)/n
-                shifts=tf.external_clearance(protected,center,angle,z+shift,math.tau*advance/pitch,advance,n)
-                log('external radial protection mm',max(shifts),'moves',sum(s>0 for s in shifts))
-            point(angle,center+shifts[0],z)
-            lines.append('FEDRAT/MMPM,600.0000')
-            for i in range(1,n+1):
-                dz=sense*(depth+lead-margin)*i/n
-                phi=angle+math.tau*dz/pitch
-                point(phi,center+shifts[i],z+dz)
-            point(phi,approach,z+dz);lines.append('RAPID');point(phi,approach,top+11)
+        if relief:
+            margin=.30
+            lines.append('SPINDL/RPM,3000,CLW')
+            relief_cam.emit(lines,h,dest,shift,point)
+        else:
+            for q,delta in [(q,0.) for q in h['passes']]+[(h['passes'][-1],dz) for dz in [sign*(.1498 if aligned_ends and outer and sign<0 else gap)*i/3 for i in range(1,4) for sign in (-1,1)]]:
+                center=q['limit_mm']-sense*form.tip[0]+(.001 if outer and aligned_ends else 0.)
+                # Keep the axial reference at the tip, phase locked at the upper datum.
+                margin=.765 if outer else .8125
+                if aligned_ends:margin=(.59 if outer else .715)-delta
+                # Continue the helical cutting edge across the upper face before radial travel.
+                lead=.25 if aligned_ends else 0.
+                z=(top+lead if outer else top-depth+margin)-shift
+                approach=8.75 if outer else 0.
+                angle=math.pi+math.tau*(delta+(lead if outer else margin))/pitch
+                lines.append('RAPID');point(angle,approach,top+11)
+                lines.append('FEDRAT/MMPM,150.0000');point(angle,approach,z)
+                count=(224 if outer else 160) if aligned_ends else (160 if outer else 120)
+                n=math.ceil(count*(depth+lead-margin)/pitch)
+                shifts=[0.]*(n+1)
+                if protected:
+                    advance=sense*(depth+lead-margin)/n
+                    shifts=tf.external_clearance(protected,center,angle,z+shift,math.tau*advance/pitch,advance,n)
+                    log('external radial protection mm',max(shifts),'moves',sum(s>0 for s in shifts))
+                point(angle,center+shifts[0],z)
+                lines.append('FEDRAT/MMPM,600.0000')
+                for i in range(1,n+1):
+                    dz=sense*(depth+lead-margin)*i/n
+                    phi=angle+math.tau*dz/pitch
+                    point(phi,center+shifts[i],z+dz)
+                point(phi,approach,z+dz);lines.append('RAPID');point(phi,approach,top+11)
         lines.extend(['PAINT/TOOL,NOMORE','END-OF-PATH'])
         b=dest/'form.cls';b.write_text('\n'.join(lines)+'\n','ascii')
         load=ctypes.CDLL('libufun_cam.dll').UF_CLSF_import
@@ -253,16 +282,20 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
                     assert type(b).__name__=='PlanarMillingBuilder' and holder and parametric and stock==0.
                     assert len(items)==1 and items[0].Tag==check.Tag
                     cam.GougeCheck(items,holder,parametric,user_stock,stock)
-        import copy
-        previous=copy.deepcopy(mat.PROFILE)
-        try:
-            mat.PROFILE['ipw'].update(max_polygons=8000000,needle_count=5200 if outer else 4000,chordal_tolerance_mm=.0004 if outer else .0008,model_refinement=False)
-            mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
-            m=mat.run(part,cam,ops[:-1]+[check],nx,s,dest/'ipw')
-        finally:mat.PROFILE.update(previous)
-        assert m['status']=='MESH_GENERATED' and m['preferences']['restored'] and m['checkpoint_removed']
-        assert [e['name'] for e in m['operations']]==[op.Name for op in ops[:-1]]+[check.Name]
-        assert all(e['status']=='GENERATED' for e in m['operations'])
+        def remove_material(ordered):
+            import copy
+            previous=copy.deepcopy(mat.PROFILE)
+            try:
+                mat.PROFILE['ipw'].update(max_polygons=8000000,needle_count=5200 if outer else 4000,chordal_tolerance_mm=.0004 if outer else .0008,model_refinement=False)
+                mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
+                if relief:
+                    mat.PROFILE['ipw'].update(needle_count=7470 if outer else 5600,model_refinement=True)
+                m=mat.run(part,cam,ordered,nx,s,dest/'ipw')
+            finally:mat.PROFILE.update(previous)
+            assert m['status']=='MESH_GENERATED' and m['preferences']['restored'] and m['checkpoint_removed']
+            assert [e['name'] for e in m['operations']]==[op.Name for op in ordered]
+            assert all(e['status']=='GENERATED' for e in m['operations'])
+        if not relief:remove_material(ops[:-1]+[check])
         # Inspect the tooth against an independent detailed design in a separate verification group.
         imported=uf.Ps.ImportData(str(parasolid))
         log('imported',str(imported)[:100])
@@ -272,8 +305,25 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
         mcs=parents[-1].GetParent()
         wp=g.CreateGeometry(mcs,'mill_planar','WORKPIECE',nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,'CHECK_DESIGN')
         cam.SetTemplateStatus([wp],False,False)
+        if relief:
+            with cc._core._builder(g.CreateMillGeomBuilder(parents[-1])) as master:
+                geom=master.BlankGeometry
+                blank_type=geom.BlankDefinitionType
+                offsets={k:getattr(geom,k) for k in dir(geom) if k.startswith('AutoBlockOffset')}
+                source_blank=cc._core._tags(geom)
+                log('blank',blank_type,offsets,source_blank)
         with cc._core._builder(g.CreateMillGeomBuilder(wp)) as b:
             cc._core._geometry_binding(b,'PartGeometry',[detailed])
+            if relief:
+                b.BlankGeometry.BlankDefinitionType=blank_type
+                if blank_type==nx.CAM.GeometryGroup.BlankDefinitionTypes.AutoBlock:
+                    assert len(offsets)==6
+                    for k,v in offsets.items():setattr(b.BlankGeometry,k,v)
+                else:
+                    assert blank_type==nx.CAM.GeometryGroup.BlankDefinitionTypes.FromGeometry
+                    geom=[x for x in part.Bodies if x.Tag in source_blank]
+                    assert len(geom)==1
+                    cc._core._geometry_binding(b,'BlankGeometry',geom)
             cc._core._geometry_binding(b,'CheckGeometry',[fixture])
             cc._core._commit(b)
         with cc._core._builder(g.CreateMillGeomBuilder(wp)) as b:
@@ -294,11 +344,16 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
         if review_copy:
             if not clean_check(rr):
                 raise ValueError('refusing to save an unchecked replacement')
+            if relief:
+                relief_cam.join_workpiece(nx,cam,part,ops[:-1],check,parents[-1],detailed,fixture,dest)
+                shared_name=parents[-1].Name
             assert Path(part.FullPath).resolve()==local.resolve() and local.resolve()!=src.resolve()
             for owner in (part,check,t):
                 owner.SetUserAttribute('XC_REVIEW_ONLY',-1,'EXPERIMENT - NOT FOR NC - UNVERIFIED THREAD ENDS',nx.Update.Option.Now)
             saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
-            saved.Dispose()
+            try:
+                if saved.NumberUnsavedParts:raise ValueError('trial CAM save failed')
+            finally:saved.Dispose()
     finally:
         part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
     if review_copy:
@@ -312,10 +367,14 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
             check,=[op for op in cam.CAMOperationCollection if op.Name=='VERIFY_882132']
             saved_ops={o.Name:o for o in oc}
             upstream=[saved_ops[k] for k in stages['operations'][:-1]]
-            if prior_paths(dest/'prior_reopened.cls',upstream)!=before:
+            after=prior_paths(dest/'prior_reopened.cls',upstream)
+            if relief:
+                if relief_cam.command_blocks(dest/'prior_reopened.cls')!=relief_cam.command_blocks(dest/'prior.cls'):
+                    raise ValueError('prior operations changed in trial')
+            elif after!=before:
                 raise ValueError('other operations changed on reopen')
             t=check.GetParent(nx.CAM.CAMSetup.View.MachineTool)
-            assert t.Name=='TEST_882132' and check.GetParent(nx.CAM.CAMSetup.View.Geometry).Name=='CHECK_DESIGN'
+            assert t.Name=='TEST_882132' and check.GetParent(nx.CAM.CAMSetup.View.Geometry).Name==(shared_name if relief else 'CHECK_DESIGN')
             assert check.AskPathExists() and check.GetToolpathCuttingLength()>0
             check_tool()
             cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'reopened.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
@@ -324,6 +383,12 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
             fixture,=[b for b in part.Bodies if b.Name=='XC_VIRTUAL_TEST_PLATE']
             with cc._core._builder(g.CreateMillGeomBuilder(wp)) as builder:
                 assert cc._core._tags(builder.CheckGeometry)==[fixture.Tag]
+                if relief:
+                    geo=builder.BlankGeometry
+                    assert geo.BlankDefinitionType==blank_type
+                    if blank_type==nx.CAM.GeometryGroup.BlankDefinitionTypes.AutoBlock:
+                        assert all(abs(getattr(geo,k)-v)<1.e-6 for k,v in offsets.items())
+                    else:assert cc._core._tags(geo)==source_blank
                 ref,=cc._core._tags(builder.PartGeometry)
                 detailed,=[b for b in part.Bodies if b.Tag==ref and b.IsSolidBody]
                 assert len(detailed.GetFaces())==design_faces
@@ -331,6 +396,14 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False):
             (dest/'reopened_check.json').write_text(json.dumps(again,ensure_ascii=False),'utf8')
             if not clean_check(again):
                 raise ValueError('reopened thread check failed')
+            if relief:
+                assert all(z.GetParent(nx.CAM.CAMSetup.View.Geometry).Tag==wp.Tag for z in upstream)
+                group=check.GetParent(nx.CAM.CAMSetup.View.ProgramOrder)
+                assert [z.Tag for z in group.GetMembers()]==[z.Tag for z in upstream+[check]]
+                cam.OutputClsf(upstream+[check],'CLSF_ADVANCED',str(dest/'assembly.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
+                remove_material(upstream+[check])
+                prior_paths(dest/'prior_after_ipw.cls',upstream)
+                if sha(dest/'prior_after_ipw.cls')!=after:raise ValueError('upstream paths changed during IPW')
             cam.OutputClsf([check],'CLSF_STANDARD',str(dest/'rechecked.cls'),nx.CAM.CAMSetup.OutputUnits.Metric)
             assert sha(dest/'rechecked.cls')==sha(dest/'reopened.cls')
         finally:
@@ -374,7 +447,8 @@ def compare(d,dest,model):
     for path in (study/'points.csv',study/'THREAD_DESIGN.prt',d/'P4_TEST.prt',old/'comparison.json',
                  d/'stages.json',old.parent/'samples.json'):
         assert sha(path)==proofs[path]
-    with (study/'points.csv').open(encoding='utf-8-sig')as file:
+    points=dest/'relief_points.csv' if (dest/'RELIEF_DESIGN.prt').exists() else study/'points.csv'
+    with points.open(encoding='utf-8-sig')as file:
         rows=list(csv.DictReader(file))
     def key(row):return row['面号'],int(row['测点序号'])
     assert len(rows)==len(lost(prior))==prior['missing'] and set(map(key,rows))==lost(prior)
@@ -401,6 +475,9 @@ def compare(d,dest,model):
         '新增缺料 %d，网格异常边 %d。需另核完整牙深、刀具实物与装夹。'%(
         '已完成且无警告' if clean else '待复核',g.get('gouges','未知'),g.get('holder_collisions','未知'),len(rows),
         material,groove,other,conflict,fast,ipw,len(actual-lost(prior)),scan['boundary_or_nonmanifold_edges']))
+    if (dest/'RELIEF_DESIGN.prt').is_file():
+        summary=('原有 %d 个疑点按带槽设计复核，扫掠不符 %d，快速接触 %d，NX 回放不符 %d。'
+                 '相对原符号圆柱另有 %d 个空位，按新实体双侧重新核对。'%(len(rows),conflict,fast,ipw,len(actual-lost(prior))))
     (dest/'summary.txt').write_text(summary,'utf8')
     return summary
 
@@ -409,10 +486,16 @@ def analyze(d,dest,model):
     if (dest/'review_copy.sha256').is_file():
         check=obj(dest/'reopened_check.json')
         original=sha(dest/'prior.cls')
+        if (dest/'RELIEF_DESIGN.prt').is_file():
+            from WorkbenchThreadRelief import command_blocks
+            if command_blocks(dest/'prior_reopened.cls')!=command_blocks(dest/'prior.cls'):
+                raise ValueError('prior operation words changed')
+            original=sha(dest/'prior_joined.cls')
         if not (sha(dest/'rechecked.cls')==sha(dest/'checked.cls')==sha(dest/'reopened.cls')
                 and sha(dest/'prior_reopened.cls')==original and clean_check(check)):
             raise ValueError('reopened CAM verification failed')
-        summary+=' 重开后铣牙过切与刀柄碰撞均为 0，前序及铣牙刀位逐字节一致。'
+        summary+=' 重开后铣牙过切与刀柄碰撞均为 0，前序加工指令与铣牙刀位一致。'
+    out=None
     try:
         import WorkbenchThreadMesh as mesh
         out=mesh.reconstruct(d,dest,model,256,.010)
@@ -423,10 +506,15 @@ def analyze(d,dest,model):
         summary+=' 独立重建未完成，原始检查保留。'
     try:
         import WorkbenchThreadMesh as mesh
-        summary+=mesh.section_check(d,dest,model)
+        section=mesh.section_check(d,dest,model)
+        if not (dest/'RELIEF_DESIGN.prt').exists():summary+=section
     except Exception:
         (dest/'section_error.txt').write_text(traceback.format_exc(),'utf8')
         summary+=' 附加截面未完成，不能判断完整牙长。'
+    if (dest/'RELIEF_DESIGN.prt').is_file():
+        import WorkbenchThreadRelief as relief
+        if out is None:raise ValueError('missing independent mesh')
+        summary=relief.summarize(d,dest,out)+' 原始符号牙疑点对照 · '+summary
     (dest/'analysis.txt').write_text(summary,'utf8')
     return summary
 
@@ -438,14 +526,24 @@ def optional_study(folder):
     dest=study/'form'
     try:
         dest.mkdir()
-        trial(folder,dest,model,review_copy=True,aligned_ends=True)
+        opt=study/'relief.opt-in'
+        relief=opt.is_file()
+        if relief:
+            req=obj(folder/'request.json')
+            if req.get('profile')!='whole_v1' or sha(Path(req['source']))!=opt.read_text('ascii') or req['sha256']!=opt.read_text('ascii'):
+                raise ValueError('relief trial source changed')
+        trial(folder,dest,model,review_copy=True,aligned_ends=True,relief=relief)
         from WorkbenchPaths import PYTHON as exe
         env=os.environ.copy()
         for key in ('PYTHONHOME','PYTHONPATH'):env.pop(key,None)
         with (dest/'inspect.log').open('xb') as f:
             subprocess.run([str(exe),'-X','utf8',str(Path(__file__).resolve()),str(folder),str(dest),str(model) if model else 'catalog'],
                 cwd=dest,env=env,check=True,stdout=f,stderr=subprocess.STDOUT,creationflags=0x08000000)
-        return (dest/'analysis.txt').read_text('utf8')
+        note=(dest/'analysis.txt').read_text('utf8')
+        if relief:
+            import WorkbenchReliefCheck
+            note=WorkbenchReliefCheck.finish(folder)+' '+note
+        return note
     except Exception:
         (study/'form_error.txt').write_text(traceback.format_exc(),'utf8')
         return '单牙刀试验未完成或超出已核对的两种 M8 端部几何。保留原始报警，详情见 thread_study/form_error.txt。'

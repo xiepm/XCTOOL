@@ -171,6 +171,12 @@ def verify(job,dest,out):
     wording='Independent radial sweep on pre-thread IPW, NOT an NX IPW'
     r=probe.inspect_vertices(arr,pts,q['offset_mm'],trial.sha(data),method=wording)
     missing={(tag,i)for tag,row in r['faces'].items() for i in row['missing']}
+    if (dest/'RELIEF_DESIGN.prt').is_file():
+        import WorkbenchThreadRelief as relief
+        rel=relief.corrected(job,dest,r,'comparison')
+        if rel['boundary'] or r['stock']:raise ValueError('unexpected stock or indeterminate comparison')
+        with (dest/'targets.csv').open('r',encoding='ascii')as stream:
+            expected={(t['face'],int(t['index']))for t in csv.DictReader(stream) if t['source']=='comparison' and t['in']=='2'}
     report=(f"{wording}\nTriangles {r['triangles']}, edges {r['boundary_or_nonmanifold_edges']}, "
             f"samples {r['sample_count']}, stock {r['stock']}, missing relative to symbolic shape {r['missing']}, "
             f"unexpected loss {len(missing-expected)}, residual at design grooves {len(expected-missing)}")
@@ -179,7 +185,7 @@ def verify(job,dest,out):
     print(report,flush=True)
     return report
 
-def export_ply(raw,path):
+def export_ply(raw,path,caption='XC independent sweep mm - not native IPW - no release'):
     """Preserve the checked double coordinates and exact connectivity on disk."""
     points,indices=np.unique(raw.reshape(-1,3),axis=0,return_inverse=True)
     if len(points)>=2**31:raise ValueError('index limit')
@@ -188,7 +194,7 @@ def export_ply(raw,path):
     faces['n']=3
     faces['v']=indices.reshape(-1,3)
     header=('ply\nformat binary_little_endian 1.0\n'
-        'comment XC independent sweep mm - not native IPW - no release\n'
+        f'comment {caption}\n'
         f'element vertex {len(points)}\nproperty double x\nproperty double y\nproperty double z\n'
         f'element face {len(faces)}\nproperty list uchar int vertex_indices\nend_header\n').encode('ascii')
     with path.open('xb')as stream:
@@ -268,7 +274,7 @@ def section_check(job,dest,model):
     radii=radii[:,np.argsort(order)]
     with (dest/'control_grid.csv').open(encoding='ascii') as file:
         data=list(csv.DictReader(file))
-    expected=trial.sha(job/'review/thread_study/THREAD_DESIGN.prt')
+    expected=trial.sha(dest/'RELIEF_DESIGN.prt' if (dest/'RELIEF_DESIGN.prt').is_file() else job/'review/thread_study/THREAD_DESIGN.prt')
     if len(data)!=len(heights)*len(angles):raise ValueError('incomplete controls')
     counts={key:dict(missing=0,residual=0,match=0,boundary=0)for key in ('bottom','center','top')}
     with (dest/'section_check.csv').open('w',encoding='ascii',newline='') as f:

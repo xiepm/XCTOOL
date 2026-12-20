@@ -115,7 +115,7 @@ def direction_guard(part,nx,body,axis):
         return plate
     finally:builder.Destroy()
 
-def check_import(part,nx,op,body,fixtures,folder,segment=None):
+def check_import(part,nx,op,body,fixtures,folder,segment=None,*,form_tool=False):
     """Use a transient 3D verification operation in the same setup, with original tool and parents."""
     import complex_cam as cc,WorkbenchGouge as gg
     setup=part.CAMSetup
@@ -143,16 +143,31 @@ def check_import(part,nx,op,body,fixtures,folder,segment=None):
             if not info or tuple(info['axis'])!=tuple(segment['axis']):
                 raise ValueError('drilling direction not verified')
             fixtures=[direction_guard(part,nx,body,info['axis'])]
-        check=oc.Create(*original,'mill_contour','CAVITY_MILL',nx.CAM.OperationCollection.UseDefaultName.FalseValue,'QC_'+op.Name)
+        if form_tool:
+            # CAVITY_MILL silently drops a MILL_USER_DEFINED parent on import.
+            if (op.Name!='VERIFY_882132' or original[2].Name!='TEST_882132' or len(fixtures)!=1 or segment):
+                raise ValueError('unexpected profile tool')
+            template=('mill_planar','PLANAR_PROFILING')
+        else:
+            template=('mill_contour','CAVITY_MILL')
+        check=oc.Create(*original,*template,nx.CAM.OperationCollection.UseDefaultName.FalseValue,'QC_'+op.Name)
         setup.SetTemplateStatus([check],False,False)
         with cc._core._builder(oc.CreateBuilder(check)) as cfg:
-            cc._core._geometry_binding(cfg,'PartGeometry',[body])
-            if fixtures:
+            if form_tool:
+                if type(cfg).__name__!='PlanarMillingBuilder' or getattr(cfg,'PartGeometry',None):
+                    raise ValueError('profile geometry must be inherited')
+                cfg.FeedsBuilder.SpindleRpmToggle=1
+                cc._core._value(cfg.FeedsBuilder,'SpindleRpmBuilder',3000.)
+            else:
+                cc._core._geometry_binding(cfg,'PartGeometry',[body])
+            if fixtures and (not form_tool or getattr(cfg,'CheckGeometry',None)):
                 # A new operation can inherit the parent's entire check set.
                 # Reuse only an exact match. Recheck all tags after CLSF import.
                 cc._core._geometry_binding(cfg,'CheckGeometry',fixtures)
+            if not form_tool and getattr(cfg,'CutParameters',None) is None:
+                raise ValueError('missing verification allowances')
             for k in ('PartStock','FloorStock','WallStock','CheckStock'):
-                if getattr(cfg.CutParameters,k,None):cc._core._length_value(cfg.CutParameters,k,0.,nx.CAM)
+                if getattr(getattr(cfg,'CutParameters',None),k,None):cc._core._length_value(cfg.CutParameters,k,0.,nx.CAM)
             cc._core._commit(cfg)
         text=text.replace('TOOL PATH/'+op.Name+',','TOOL PATH/'+check.Name+',',1)
         b.write_bytes(text.replace('\n','\r\n').encode('gb18030'))
@@ -166,19 +181,30 @@ def check_import(part,nx,op,body,fixtures,folder,segment=None):
         # NX assigns the temporary program and milling method when importing CLSF.
         # Tool, geometry, absolute path, and all four allowances must round-trip.
         if [p.Tag for p in parents(check)[2:]]!=[p.Tag for p in original[2:]]:raise ValueError('tool or MCS changed')
+        if form_tool:
+            with cc._core._builder(setup.CAMGroupCollection.CreateMillGeomBuilder(original[3])) as master:
+                tags=cc._core._tags(master.PartGeometry)
+                inherited=cc._core._tags(master.CheckGeometry)
+                if inherited!=[x.Tag for x in fixtures]:
+                    raise ValueError('inherited guard changed')
         with cc._core._builder(oc.CreateBuilder(check)) as cfg:
-            tags=cc._core._tags(cfg.PartGeometry)
-            guard=cc._core._tags(cfg.CheckGeometry)
+            if not form_tool:tags=cc._core._tags(cfg.PartGeometry)
+            guard=(inherited if form_tool and not getattr(cfg,'CheckGeometry',None)
+                   else cc._core._tags(cfg.CheckGeometry))
             out['part_tags']=list(tags);out['guard_tags']=list(guard)
             if set(tags)!={body.Tag} or set(guard)!={x.Tag for x in fixtures}:raise ValueError('geometry changed')
-            out['allowances']={k:getattr(cfg.CutParameters,k).Value for k in ('PartStock','FloorStock','WallStock','CheckStock') if getattr(cfg.CutParameters,k,None)}
+            out['allowances']={k:getattr(cfg.CutParameters,k).Value for k in ('PartStock','FloorStock','WallStock','CheckStock') if getattr(getattr(cfg,'CutParameters',None),k,None)}
             if any(v!=0 for v in out['allowances'].values()):raise ValueError('nonzero check allowance')
         back=export(check,c)
         out['returned_sha256']=sha(c)
         out['motions']=sum(l.startswith('GOTO/') for l in text.splitlines())
         out['matched']=canonical(text)==canonical(back) and out['motions']>=2
         out['cut_length']=check.GetToolpathCuttingLength()
-        result=gg.checked_operation(setup,check,nx,holder=True,legacy_user_stock=False)
+        if form_tool:
+            with cc._core._builder(oc.CreateBuilder(check)) as cfg:
+                result=gg.check(setup,check,nx,holder=True,user_stock=True,stock=0.)
+        else:
+            result=gg.checked_operation(setup,check,nx,holder=True,legacy_user_stock=False)
         out['gouge']=result
         out['passed']=bool(out['matched'] and out['cut_length']>0 and result.get('completed') and
             result.get('native_status')in ('1','Checked') and result.get('gouges')==result.get('holder_collisions')==0 and

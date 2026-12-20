@@ -181,6 +181,9 @@ def run(nx,folder,receipt):
         p.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
     p=opened()
     try:
+        import WorkbenchThreadRelief as relief
+        if req.get('profile')=='whole_v1' and relief.allow(source,p):
+            (study/'relief.opt-in').write_text(req['sha256'],'ascii')
         details=describe(nx,p,uf,zones)
         need(all(i==1 for i in classify(uf,p,pts)),'原模型的材料侧测点不在实体内')
         facecount=rebuild(nx,session,p,uf,details,pts)

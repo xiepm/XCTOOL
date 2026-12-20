@@ -202,9 +202,31 @@ def report(folder,plan,record,receipt):
     ops=record['operations']
     kept=[x for x in record.get('repair',[])if x.get('retained')]
     detail='保留 %d 道，其中补加工 %d 道。重开独立检查 %d / %d 道通过。'%(len(ops),len(kept),sum(bool(x.get('passed'))for x in checks.values()),len(ops))
+    trial=review/'thread_study/form'
+    trial_status=''
+    if (trial.parent/'relief.opt-in').is_file():
+        try:
+            import WorkbenchReliefCheck
+            trial_status=WorkbenchReliefCheck.summary(folder)
+        except Exception as exc:
+            trial_status='带槽试验复核未完成。'+str(exc)[:140]
+        title='整件待复核 · 原工艺与退刀槽试验分列'
+        detail=trial_status+' 原工艺记录 · '+detail
     body=['<!doctype html><meta charset="utf-8"><title>XC 整件复查</title><style>body{max-width:1050px;margin:42px auto;font:16px/1.7 Microsoft YaHei;color:#173553}table{border-collapse:collapse;width:100%}th,td{padding:7px;border-bottom:1px solid #cedaea;text-align:left}th{background:#eef6fb}b{color:#a53d00}small{font-size:14px}</style>',
           '<small>XC 工作台　/　NX 2412　/　整件试算</small><h1>'+esc(title)+'</h1>',esc(detail),
           '<p>仅限单个模型与测试装夹。使用虚拟底板及测试刀具。没有机床仿真、实体牙型或生产放行结论。</p>']
+    if trial_status:
+        body.append('<h2>退刀槽与单牙刀试验</h2>')
+        note='试验未完成，查看详细记录。'
+        if (trial/'relief.txt').exists() and (trial/'relief_evidence.json').exists():
+            note=(trial/'relief.txt').read_text('utf8')
+        if (trial/'XC_WHOLE_RELIEF.prt').is_file() and (trial/'review_copy.sha256').is_file():
+            body.append('<a href="review/thread_study/form/XC_WHOLE_RELIEF.prt">下载整件铣牙试验副本</a>')
+        body.append('<p>'+esc(note).replace('\n','<br>')+'</p>')
+        if (trial/'ipw_repair/roundtrip.txt').is_file():
+            body.append('<p><a href="review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt">查看修复的 NX 小平面体</a> · <a href="review/thread_study/form/final_check/receipt.json">带槽工件逐道复查</a></p>')
+        body.append('<h2>原工艺保留记录（替换铣牙前）</h2>')
+        detail+=' 退刀槽试验 · '+note
     if pending:
         body.append('<h2>原表暂缓与替代</h2>')
         for v in pending:

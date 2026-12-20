@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "scan": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "design_void": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "residual": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "boundary": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "enum": [
+                  "in",
+                  "out"
+                ]
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "irregular": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "points",
+        "offset",
+        "design_void",
+        "missing",
+        "residual",
+        "boundary",
+        "irregular",
+        "mesh_sha256"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "title": "Isolated M8 relief trial - verification only",
+  "type": "object",
+  "properties": {
+    "verified_operations": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "upstream": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "replaced": {
+      "type": "string",
+      "minLength": 1
+    },
+    "path": {
+      "type": "object",
+      "properties": {
+        "surfaces": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stock_mm": {
+          "type": "number"
+        },
+        "loss_mm": {
+          "type": "number"
+        },
+        "over_limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "radial_limit_mm": {
+          "const": 0.06
+        },
+        "bisection_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "control_grid": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "unresolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bracketed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "differences": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 6,
+                "maxItems": 6,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "required": [
+            "count",
+            "unresolved",
+            "bracketed",
+            "differences"
+          ],
+          "additionalProperties": false
+        },
+        "land": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "unresolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bracketed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "differences": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 6,
+                "maxItems": 6,
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "unmeasured": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "measured_max_mm": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "count",
+            "unresolved",
+            "bracketed",
+            "differences",
+            "unmeasured",
+            "measured_max_mm"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "surfaces",
+        "stock_mm",
+        "loss_mm",
+        "over_limit",
+        "radial_limit_mm",
+        "bisection_mm",
+        "control_grid",
+        "land"
+      ],
+      "additionalProperties": false
+    },
+    "part_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "clsf_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "advanced_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "design_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "production_release": {
+      "const": false
+    },
+    "witnesses": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "witness_errors": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ipw_conflicts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "NX_comparison": {
+      "$ref": "#/$defs/scan"
+    },
+    "NX_fine": {
+      "$ref": "#/$defs/scan"
+    },
+    "reconstruction_comparison": {
+      "$ref": "#/$defs/scan"
+    },
+    "reconstruction_fine": {
+      "$ref": "#/$defs/scan"
+    },
+    "repair_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "verified_operations",
+    "upstream",
+    "replaced",
+    "path",
+    "part_sha256",
+    "clsf_sha256",
+    "advanced_sha256",
+    "design_sha256",
+    "production_release",
+    "witnesses",
+    "witness_errors",
+    "ipw_conflicts",
+    "NX_comparison",
+    "NX_fine",
+    "reconstruction_comparison",
+    "reconstruction_fine"
+  ],
+  "additionalProperties": false
+}

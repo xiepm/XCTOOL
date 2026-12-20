@@ -1,0 +1,35 @@
+{
+  "removed": 2079,
+  "added": 1445,
+  "loops": 423,
+  "max_span_mm": 0.30977462297569475,
+  "probe_before_mm": 0.024112964031223157,
+  "probe_after_mm": 0.02228202774308682,
+  "raw_sha256": "bba76a4197d0ac3589cc08184c638ac2d539b461a2a5fcde920e14b295a7628e",
+  "raw_edges": 1074,
+  "source": "NX IPW with local patches, not a raw NX mesh",
+  "production_release": false,
+  "topology_edges": 0,
+  "within_sample_limit": true,
+  "file_sha256": "edb9851501f3bcccb0159c3ade48b0c583a18194cbd1f5071e40d638fb9f8757",
+  "comparison": {
+    "points": 8299,
+    "offset": 0.56,
+    "design_void": 109,
+    "missing": [],
+    "residual": [],
+    "boundary": [],
+    "irregular": 0,
+    "mesh_sha256": "edb9851501f3bcccb0159c3ade48b0c583a18194cbd1f5071e40d638fb9f8757"
+  },
+  "fine": {
+    "points": 8299,
+    "offset": 0.06,
+    "design_void": 176,
+    "missing": [],
+    "residual": [],
+    "boundary": [],
+    "irregular": 0,
+    "mesh_sha256": "edb9851501f3bcccb0159c3ade48b0c583a18194cbd1f5071e40d638fb9f8757"
+  }
+}
