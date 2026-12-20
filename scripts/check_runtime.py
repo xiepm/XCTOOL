@@ -19,7 +19,17 @@ def require(ok, msg):
 
 
 def check():
+    from WorkbenchThreadForm import read_form
+    from WorkbenchThreadMesh import exclude_882132
+    import numpy as np
     root = paths.ROOT
+    shape = read_form(None)
+    require(shape.tip == (3., .692820323) and len(list(shape.sections())) == 6
+            and shape.setup(15., 6.8, False) == shape.setup(12., 0., True),
+            'Built-in single form profile')
+    # Empty evidence cannot prove interference. Exercise the embedded JIT offline.
+    require(exclude_882132(np.empty((0, 3)), 100, .0004)[0] == 0,
+            'Thread access control')
     require(Path(sys.executable).resolve() == paths.PYTHON, 'Expected private Python')
     for line in (root / 'payload.sha256').read_text('utf8').splitlines():
         digest, name = line.split('  ', 1)

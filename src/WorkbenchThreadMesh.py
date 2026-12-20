@@ -12,6 +12,46 @@ import WorkbenchThreadTrial as trial
 import WorkbenchP4Probe as probe
 
 @njit
+def exclude_882132(obs,limit,precision):
+    box=np.zeros((100,6))
+    box[0,3:]=[3.0001,3.0001,.69283]
+    count=1;n=0;free=0;eliminated=0
+    while count>0:
+        count-=1
+        x,y,h,u,v,w=box[count]
+        n+=1
+        if n>limit:return 0,n,free,eliminated
+        # Enlarge the possible contact zone relative to the vendor DXF.
+        r=3.00011-1.730*max(0.,abs(h)-w)
+        if max(0.,abs(x)-u)**2+max(0.,abs(y)-v)**2>r*r:
+            free+=1
+            continue
+        # Require a single protected design point to be strictly inside
+        # even the smallest cutter cross-section everywhere in this box.
+        covered=False
+        for i in range(len(obs)):
+            xx,yy,zz=obs[i]
+            depth=abs(zz-h)+w
+            if depth>=.68270:continue
+            small=2.98990-1.733*(depth+.010)
+            if (abs(x-xx)+u)**2+(abs(y-yy)+v)**2<small*small:
+                covered=True
+                break
+        if covered:
+            eliminated+=1
+            continue
+        longest=max(u,v,1.73*w)
+        if longest<precision:return 0,n,free,eliminated
+        j=0 if longest==u else 1 if longest==v else 2
+        if count+1>=len(box):return 0,n,free,eliminated
+        box[count,j+3]*=.5
+        box[count+1]=box[count]
+        box[count,j]-=box[count,j+3]
+        box[count+1,j]+=box[count,j+3]
+        count+=2
+    return 1,n,free,eliminated
+
+@njit
 def envelope(motion, profile, outer, angles, zs):
     # On a radial ray, each affine flank spans u +/- sqrt(r^2-v^2).
     # Maximise sign*u + sqrt(A*t^2+2*B*t+C) over clipped segment t.
@@ -163,6 +203,52 @@ def export_ply(raw,path):
                 not np.array_equal(vertices[cells['v']],raw)):
             raise ValueError('PLY geometry mismatch')
 
+def terminal_access(dest,zone,reference):
+    """Prove exclusion where possible. Failure to prove never implies a safe path."""
+    with (dest/'terminal_solid.csv').open(encoding='ascii') as f:
+        protected=list(csv.DictReader(f))
+    if not protected or any(r['ref']!=reference or r['code']!='1' for r in protected):
+        raise ValueError('unbound terminal controls')
+    material=np.asarray([[float(row[key]) for key in ('x','y','z')] for row in protected])
+    if not np.isfinite(material).all():raise ValueError('invalid terminal controls')
+    x,y,_=zone['center']
+    # Independently test the entire linear sweep against *all* NX protected points.
+    radial=np.array([float(r['r']) for r in protected])
+    ang,ai=np.unique([float(r['a']) for r in protected],return_inverse=True)
+    z,zi=np.unique(material[:,2],return_inverse=True)
+    expected=np.column_stack((x+radial*np.cos(ang[ai]),y+radial*np.sin(ang[ai])))
+    if not np.allclose(expected,material[:,:2],rtol=0.,atol=1.e-8):
+        raise ValueError('terminal guard coordinates changed')
+    path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii')))
+    path[:,:2]-=[x,y]
+    outer=zone['external']
+    mesh=envelope(path,np.array(form.CATALOG_FORM.points[1:4]),outer,ang,z)
+    penetration=(mesh[ai,zi]-radial)*(-1 if outer else 1)
+    affected=np.flatnonzero(penetration>=0.)
+    with (dest/'terminal_contact.csv').open('x',encoding='ascii',newline='') as f:
+        writer=csv.writer(f)
+        writer.writerow(['x_mm','y_mm','z_mm','radial_difference_mm'])
+        for i in affected:writer.writerow([*material[i],penetration[i]])
+    worst=max(0.,float(np.max(penetration)))
+    detail=f'牙尾保护点 {len(material)}，刀刃触及 {len(affected)}，最大径向偏差 {worst:.6f} mm。'
+    with (dest/'section_check.csv').open(encoding='ascii') as f:
+        rows=[r for r in csv.DictReader(f) if r['region']=='bottom' and r['check']=='residual']
+    excluded=0
+    with (dest/'terminal_access.csv').open('x',encoding='ascii',newline='') as f:
+        writer=csv.writer(f)
+        writer.writerow(['angle_rad','z_mm','x_mm','y_mm','excluded','boxes','free','interfering'])
+        for row in rows:
+            a,r,z=map(float,(row['angle_rad'],row['mid_radius_mm'],row['z_mm']))
+            point=np.array([x+r*math.cos(a),y+r*math.sin(a),z])
+            relative=material-point
+            relative=relative[abs(relative[:,2])<=1.386]
+            order=np.argsort(np.sum(relative**2,axis=1))
+            status,n,free,blocked=exclude_882132(relative[order],120000,.0004)
+            if status and n!=2*(free+blocked)-1:raise ValueError('incomplete box cover')
+            writer.writerow([a,z,*point[:2],status,n,free,blocked])
+            excluded+=status
+    return detail+f'下端残料 {len(rows)} 点，其中 {excluded} 点用该单牙刀沿固定 +Z 轴无法在保留参考实体的同时切到，其余点可达性未定。'
+
 def section_check(job,dest,model):
     """Classify all midpoint probes, including those outside the original IPW sample."""
     h=trial.obj(job/'stages.json')
@@ -200,5 +286,7 @@ def section_check(job,dest,model):
             w.writerow([region,angles[j],heights[i],mid,row['code'],r,state])
     missing,residual,boundary=[sum(r[key]for r in counts.values()) for key in ('missing','residual','boundary')]
     note=f'附加截面 {len(data)} 点，疑似缺料 {missing}、残料 {residual}、边界待核 {boundary}。'
+    if (dest/'terminal_solid.csv').is_file():
+        note+=terminal_access(dest,zone,expected)
     (dest/'section_summary.txt').write_text(note+'\n'+str(counts),'utf8')
     return note+'未核实螺纹公差，禁止按此放行。'

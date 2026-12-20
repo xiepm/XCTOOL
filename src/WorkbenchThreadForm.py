@@ -28,7 +28,15 @@ class SingleForm:
             raise ValueError('cutter does not clear the pilot')
         return self.tip[1]
 
+# Nominal metric dimensions measured from the 882132 manufacturer drawing.
+# The digest identifies the source drawing, not a locally installed physical tool.
+CATALOG_SHA256='0e656d9e7dabec0c89e1f55dc08eb50e5ddd526c5721df92a8c0289241e7fee4'
+CATALOG_FORM=SingleForm(CATALOG_SHA256,(
+    (0.,0.), (1.8,0.), (3.,.692820323), (1.8,1.3856406461),
+    (1.8,19.3856406461), (3.,20.5856406461), (3.,50.)))
+
 def read_form(path):
+    if path is None:return CATALOG_FORM
     data=Path(path).read_bytes()
     if len(data)>1024*1024:raise ValueError('oversize DXF')
     lines=data.decode('ascii').splitlines()
@@ -65,6 +73,46 @@ def read_form(path):
             and abs(z*2-h)<1e-7 and abs(math.atan2(z,R-r)-math.pi/6)<1e-7):
         raise ValueError('expected a symmetric 60 degree single tooth')
     return SingleForm(hashlib.sha256(data).hexdigest(),tuple(points[:-1]))
+
+def external_clearance(points,center,angle,z0,advance,dz,n):
+    """Offset the outer helix locally to keep protected material clear of the V.
+    Arguments use cutting-tip heights. Validate again on the rounded returned path.
+    """
+    if n<1 or center<=3.:raise ValueError('invalid external pass')
+    shifts=[0.]*(n+1)
+    # Maximise interference along each linear segment with an affine V flank.
+    # Both |z| sides are convex distance functions. Their unconstrained
+    # minimiser follows from the derivative of |p + t*v| + sqrt(3)*|z|.
+    slope=math.sqrt(3.)
+    for px,py,pz in points:
+        if abs(math.hypot(px,py)-center)>3.001:continue
+        start=(pz-z0)/dz
+        span=.692821/abs(dz)
+        first=max(0,math.floor(start-span))
+        last=min(n,math.ceil(start+span))
+        for i in range(first,last):
+            a=angle+i*advance
+            x,y=center*math.cos(a),center*math.sin(a)
+            dx,dy=center*math.cos(a+advance)-x,center*math.sin(a+advance)-y
+            x-=px;y-=py
+            if abs(x)>3.25 or abs(y)>3.25:continue
+            ll=dx*dx+dy*dy
+            d=z0+i*dz-pz
+            tmin=-(dx*x+dy*y)/ll
+            den=ll-3*dz*dz
+            if den<=0:raise ValueError('steep local approach')
+            offset=abs((x*dy-y*dx)/ll)*slope*abs(dz)/math.sqrt(den)
+            t=max(0.,min(1.,max(tmin-offset,min(-d/dz,tmin+offset))))
+            penetration=3.00025-math.hypot(x+t*dx,y+t*dy)-slope*abs(d+t*dz)
+            if penetration<=0:continue
+            if penetration>.009:raise ValueError('large interference near terminal face')
+            # Both vertices move radially outward. Feather the neighbouring
+            # moves, then independently verify against the exact returned CLS.
+            shift=penetration*1.35
+            for j in range(max(0,i-4),min(n+1,i+6)):
+                u=max(i-j,j-i-1,0)/5.
+                shifts[j]=max(shifts[j],shift*(1+math.cos(u*math.pi))*.5)
+    return shifts
 
 def linear_motion(text):
     """Read a single NX verification path. Only absolute, fixed-axis linear moves."""

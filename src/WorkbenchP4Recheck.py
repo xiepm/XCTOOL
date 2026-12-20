@@ -81,6 +81,40 @@ def cycle_motion(text,segment):
     if deep or auto_deep:details.update(peck_mm=step if deep else None,scope='coaxial_swept_volume_only',machine_cycle_verified=False)
     return '\n'.join(lines[:start]+expanded+lines[end+1:])+'\n',details
 
+def backing_box(bounds,axis):
+    """Same 10 mm backing plate and 6 mm lift as the nominal +Z setup."""
+    if (len(bounds)!=6 or len(axis)!=3 or not all(map(math.isfinite,[*bounds,*axis]))
+            or any(bounds[i]>=bounds[i+3] for i in range(3))):
+        raise ValueError('invalid part bounds or direction')
+    dim=max(range(3),key=lambda i:abs(axis[i]))
+    if abs(abs(axis[dim])-1)>1.e-7 or any(abs(axis[i])>1.e-7 for i in range(3) if i!=dim):
+        raise ValueError('no verified backing plate for an oblique approach')
+    lo=[b-10. for b in bounds[:3]]
+    size=[bounds[i+3]-bounds[i]+20. for i in range(3)]
+    lo[dim]=bounds[dim]-16. if axis[dim]>0 else bounds[dim+3]+6.
+    size[dim]=10.
+    return lo,size
+
+def direction_guard(part,nx,body,axis):
+    import NXOpen.Features,NXOpen.UF
+    box=nx.UF.UFSession.GetUFSession().ModlGeneral.AskBoundingBox
+    lo,size=backing_box(list(box(body.Tag)),axis)
+    builder=part.Features.CreateBlockFeatureBuilder(nx.Features.Feature.Null)
+    try:
+        builder.Type=nx.Features.BlockFeatureBuilder.Types.OriginAndEdgeLengths
+        builder.SetOriginAndLengths(nx.Point3d(*lo),*[str(x) for x in size])
+        builder.SetBooleanOperationAndTarget(nx.Features.Feature.BooleanType.Create,nx.Body.Null)
+        feature=builder.CommitFeature()
+        plate,=feature.GetBodies()
+        plate.SetName('XC_TEMP_DIRECTION_CHECK')
+        plate.Blank()
+        actual=list(box(plate.Tag))
+        expected=lo+[a+b for a,b in zip(lo,size)]
+        if not plate.IsSolidBody or math.dist(expected,actual)>.001:
+            raise ValueError('directional backing plate readback failed')
+        return plate
+    finally:builder.Destroy()
+
 def check_import(part,nx,op,body,fixtures,folder,segment=None):
     """Use a transient 3D verification operation in the same setup, with original tool and parents."""
     import complex_cam as cc,WorkbenchGouge as gg
@@ -105,6 +139,10 @@ def check_import(part,nx,op,body,fixtures,folder,segment=None):
         if not source.startswith('TOOL PATH/'+op.Name+',TOOL,'):raise ValueError('CLSF source mismatch')
         text,info=cycle_motion(source,segment)
         out['cycle']=info
+        if fixtures is None:
+            if not info or tuple(info['axis'])!=tuple(segment['axis']):
+                raise ValueError('drilling direction not verified')
+            fixtures=[direction_guard(part,nx,body,info['axis'])]
         check=oc.Create(*original,'mill_contour','CAVITY_MILL',nx.CAM.OperationCollection.UseDefaultName.FalseValue,'QC_'+op.Name)
         setup.SetTemplateStatus([check],False,False)
         with cc._core._builder(oc.CreateBuilder(check)) as cfg:

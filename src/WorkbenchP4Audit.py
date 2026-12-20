@@ -158,8 +158,12 @@ def audit(nx,folder,path,dest):
                 import WorkbenchPlanarCheck as planar
                 planar.verify_evidence(folder,a)
             seg=a.get('segment')
-            guards=[plate] if not seg or seg['axis'][2]>.999999 else []
+            guards=[plate] if not seg or seg['axis'][2]>.999999 else None
             proof=qc.check_import(part,nx,op,body,guards,dest,seg)
+            if guards is None and len(proof.get('guard_tags',[]))!=1:
+                proof['passed']=False
+            if any(b.Name=='XC_TEMP_DIRECTION_CHECK' for b in part.Bodies):
+                raise ValueError('directional check fixture survived rollback')
             proof['original_codes']=a['gouge']['diagnostics']['codes']
             proof['original_clsf']=a.get('clsf_sha256')
             if proof['original_clsf'] and proof['original_clsf']!=proof.get('source_sha256'):proof['passed']=False;proof['identity_error']=True
@@ -197,6 +201,7 @@ def _verified_entry(name,item):
         g.get('gouges')==g.get('holder_collisions')==0 and g['diagnostics']['execution_observed']
         and not g['diagnostics']['codes'] and g['check_scope']['holder_requested'] and
         g['check_scope']['parametric_tool'] and item['part_tags'] and
+        item.get('guard_tags') and not set(item['guard_tags']).intersection(item['part_tags']) and
         (not item.get('original_clsf') or item['original_clsf']==item['source_sha256']))
 
 def verified(out):

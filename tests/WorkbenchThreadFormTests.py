@@ -22,6 +22,41 @@ class TestForm(unittest.TestCase):
             file.write_text(text,'ascii')
             return read_form(file)
 
+    def test_standalone_catalog_form(self):
+        from WorkbenchThreadTrial import FORM_SHA256
+        profile=read_form(None)
+        self.assertEqual(profile.source_sha256,FORM_SHA256)
+        self.assertEqual(profile.tip,(3.,.692820323))
+        self.assertEqual(len(list(profile.sections())),6)
+        self.assertAlmostEqual(profile.setup(15,6.8,False),profile.tip[1])
+        self.assertAlmostEqual(profile.setup(12,0,True),profile.tip[1])
+        with self.assertRaises(ValueError):profile.setup(15,6.,False)
+        with self.assertRaises(FileNotFoundError):read_form(Path('invalid_vendor.dxf'))
+
+    def test_protects_segment_interior_without_blanket_offset(self):
+        from WorkbenchThreadForm import external_clearance
+        angle=.01
+        center=6.33
+        guard=[(center*math.cos(angle)-2.998,0.,4.)]
+        shifts=external_clearance(guard,center,-angle,4.002,angle*2,-.004,20)
+        self.assertGreater(shifts[0],.002)
+        self.assertEqual(shifts[0],shifts[1])
+        self.assertEqual(shifts[-1],0.)
+        self.assertLess(shifts[2],shifts[1])
+        with self.assertRaises(ValueError):
+            external_clearance([(3.4,0,4.)],center,-angle,4.002,angle*2,-.004,20)
+        self.assertEqual(external_clearance([(3.,0,1.)],center,-angle,4.002,angle*2,-.004,3),[0.]*4)
+
+    def test_reopen_requires_all_native_checks(self):
+        from WorkbenchThreadTrial import clean_check
+        native=dict(completed=True,native_status='Checked',gouges=0,holder_collisions=0,
+                    diagnostics=dict(execution_observed=True,codes=[]),check_scope=dict(holder_requested=True))
+        self.assertTrue(clean_check(native))
+        for change in [dict(gouges=1),dict(holder_collisions=1),dict(completed=False),
+                       dict(diagnostics=dict(execution_observed=False,codes=[])),
+                       dict(check_scope=dict(holder_requested=False)),dict(native_status=None)]:
+            self.assertFalse(clean_check(dict(native,**change)))
+
     def test_unordered_reversed(self):
         form=self.load(dxf([(b,a) for a,b in reversed(outline())]))
         self.assertAlmostEqual(form.setup(10,4.5,False),1/math.sqrt(3))
