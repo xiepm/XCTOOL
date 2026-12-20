@@ -353,7 +353,7 @@ def mill(ctx,nx,row,t,a):
         else:
             cc._configure_contour(b,spec,selected,ctx['body'],nx,c,direction,plane(top+c['clearance']),plane(top))
         if getattr(b,'CheckGeometry',None) is not None:
-            cg=b.CheckGeometry;gs=cg.CreateGeometrySet();gs.Selection.Add(ctx['fixtures']);cg.GeometryList.Append(gs)
+            cc._core._geometry_binding(b,'CheckGeometry',ctx['fixtures'])
             if getattr(b.CutParameters,'CheckStock',None):b.CutParameters.CheckStock.InheritanceStatus=False;b.CutParameters.CheckStock.Value=0.
         if planar and slot and slot.get('ring'):ring_entry(b,nx,slot)
         cc._core._commit(b)
@@ -862,11 +862,14 @@ def run(part,nx,r,folder,*,csv_frames=False,planar_only=False,whole=False):
         if frame_rows:rows=result['rows']=frame.order_features(rows,r)
     import WorkbenchCsvCycles as cycles
     cycle=csv_frames and bool(frame_rows) and all(q['source']['sha256'] in cycles.PAIRS or cycles.drills.group(q)for q in frame_rows)
+    mixed=[r0 for r0 in frame_rows if cycles.drills.ream.mixed_row(r0)] if csv_frames and not cycle else []
+    if mixed and (not whole or len(mixed)!=1):raise ValueError('混合孔表仅用于整件单孔复查')
+    cycle_sources={cycles.drills.uid(a) for r0 in mixed for a in r0['stages']}
     extra=prepare(r,rows)
     result['stock_targets']=p4.extra_regions(r)
     if csv_frames:
         if not cycle:
-            extra=extra+[dict(kind='tool',tools=[t]) for t in sources.values() if not t.get('chamfer')]
+            extra=extra+[dict(kind='tool',tools=[t]) for t in sources.values() if not t.get('chamfer') and t['selected_id'] not in cycle_sources]
         else:
             # One optional residual region per aperture; never borrow a
             # neighbouring hole or admit a replacement source operation.
@@ -923,6 +926,7 @@ def run(part,nx,r,folder,*,csv_frames=False,planar_only=False,whole=False):
     planar.record_at_start(ctx,nx,rows)
     ctx['fixtures']=[p4.virtual_base(part,nx,ctx['bounds'])]
     if cycle:cycles.prepare(ctx,nx,r,frame_rows,sources,folder)
+    if mixed:cycles.prepare(ctx,nx,r,mixed,{k:v for k,v in sources.items() if k in cycle_sources},folder)
     result.update(fixture=dict(model='virtual_test_plate',gap_mm=6.),tools=ctx['tool_readback'],unavailable=ctx.get('unavailable',{}))
     def flush():
         dest=folder/'stages.json'

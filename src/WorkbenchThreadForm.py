@@ -21,6 +21,7 @@ class SingleForm:
     @property
     def identity(self):
         if self==RELIEF_FORM:return (RELIEF_OP,RELIEF_TOOL)
+        if self==PLAIN_FORM:return (RELIEF_OP,'XC_V60_D4_FLAT016')
         if self==CATALOG_FORM:return ('VERIFY_882132','TEST_882132')
         raise ValueError('unrecognized tool profile')
     @property
@@ -60,6 +61,17 @@ def _flat_form():
     return SingleForm(digest,pts)
 
 RELIEF_FORM=_flat_form()
+
+def _plain_form():
+    # Virtual tool, 4 mm cutter, 2.30 mm relieved neck, 4 mm shank.
+    import struct
+    height=.85/math.sqrt(3.)
+    pts=((0.,0.),(1.15,0.),(2.,height),(2.,height+FLAT_WIDTH),
+         (1.15,2*height+FLAT_WIDTH),(1.15,18.5),(2.,19.35),(2.,50.))
+    digest=hashlib.sha256(b'XC virtual cutter mm v1'+b''.join(struct.pack('<dd',*p) for p in pts)).hexdigest()
+    return SingleForm(digest,pts)
+
+PLAIN_FORM=_plain_form()
 
 def trial_form(model, relief):
     if relief:

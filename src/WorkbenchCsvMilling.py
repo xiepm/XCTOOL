@@ -267,7 +267,7 @@ def make(ctx,nx,r,a,ev):
                 item.DepartureMethod=cam.NcmTransferBuilder.AppDepMethodTypes.ToolAxisClearance
         else:raise ValueError('unknown kind')
         if kind!='13':
-            cg=b.CheckGeometry;gs=cg.CreateGeometrySet();gs.Selection.Add(ctx['fixtures']);cg.GeometryList.Append(gs)
+            cc._core._geometry_binding(b,'CheckGeometry',ctx['fixtures'])
         if not inherit:
             b.FeedsBuilder.SpindleRpmToggle=1
             b.FeedsBuilder.FeedCutBuilder.Unit=cam.FeedRateUnit.PerMinute

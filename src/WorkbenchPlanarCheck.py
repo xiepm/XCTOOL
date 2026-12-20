@@ -736,6 +736,26 @@ def verify_owner(ctx,nx,record,plan):
     cache['on_reopen']=actual
     ctx['reopened_floor']=cache
 
+def _mesh_count(note,op_type):
+    # In the mixed ream job NX includes the inherited six-face guard in
+    # planar checks too. Bind the count to that specific, verified geometry.
+    guard=note.get('inherited_plate_facets',0)
+    if guard and not (guard==12 and note.get('chamfer') and note.get('angle_rad')==.022768
+                      and note['n']==66640):
+        raise ValueError('unverified fixture scope')
+    return note['n']+(12 if op_type=='SurfaceContour' else guard)
+
+def _inherited_plate(ctx,nx,op):
+    import complex_cam as cc
+    wp=op.GetParent(nx.CAM.CAMSetup.View.Geometry)
+    with cc._core._builder(ctx['setup'].CAMGroupCollection.CreateMillGeomBuilder(wp)) as b:
+        tag,=cc._core._tags(b.CheckGeometry)
+    plate,=[v for v in ctx['part'].Bodies if v.Tag==tag and v.IsSolidBody and v.Name=='XC_VIRTUAL_TEST_PLATE']
+    faces=list(plate.GetFaces())
+    if len(faces)!=6 or any(f.SolidFaceType!=nx.Face.FaceType.Planar or len(f.GetEdges())!=4 for f in faces):
+        raise ValueError('fixture is not a rectangular plate')
+    return sum(len(f.GetEdges())-2 for f in faces)
+
 @contextmanager
 def prepared(ctx,nx,row,ev,op,folder,*,transient=False):
     resume=bool(not transient and ctx.get('reopened_floor') and ctx.get('axial_set')and axial_match(row,ev['stage']))
@@ -777,6 +797,9 @@ def prepared(ctx,nx,row,ev,op,folder,*,transient=False):
                  end_chord=True,dense_chords=True,edge_grid=True)
         if row['kind'] in _ISLAND_STAGES or row['kind'] in _MULTI_STAGES:
             t.update(width_mm=2.749605,angle_rad=.02435,curve_limit_mm=3.931935,aligned_caps=True)
+            if ctx.get('cycle_segments') or ctx.get('mixed_finish'):
+                t['inherited_plate_facets']=_inherited_plate(ctx,nx,op)
+                t.update(angle_rad=.022768,axial_strips=True,split_seams=True,analytic_interior=True,conic=True,chamfer=True)
     if ctx.get('mixed_set')and mixed_match(row,ev['stage']):
         t.update(tolerance_mm=.0009874,width_mm=3.125118,angle_rad=.02387,curve_limit_mm=4.468919,mixed_pockets=True,
                  end_chord=True,dense_chords=True,edge_grid=True)
@@ -845,7 +868,7 @@ def prepared(ctx,nx,row,ev,op,folder,*,transient=False):
                 g=ev['gouge']
                 t['codes']=g['diagnostics']['codes']
                 t['counts']=[int(a)for a in re.findall(r'(\d+) (?:total number of triangles|degenerated triangles)',g['diagnostics']['raw_text'])]
-                t['same_mesh_count']=len(t['counts'])==2 and t['counts'][0]==t['n']+(12 if type(op).__name__=='SurfaceContour' else 0)
+                t['same_mesh_count']=len(t['counts'])==2 and t['counts'][0]==_mesh_count(t,type(op).__name__)
                 assert fac.IsModelUpToDate(tag) and fac.AskSolidOfModel(tag)==body.Tag
                 assert fac.AskNFacetsInModel(tag)==t['n']
                 assert t['checked_mesh']==fingerprint(fac,tag)
@@ -930,7 +953,7 @@ def verify_evidence(folder,a,*,trial=False):
         not all(note.get(key) is True for key in ('readback','defaults_restored','same_mesh_count','path_valid','same_clsf')) or
         note.get('transient') is not trial or note['prior_models_at_start']!=[] or note['cache']!=expected_cache or
         note['operation']!=k or note['export_sha256']!=a['clsf_sha256'] or note['clsf_sha256']!=a['clsf_sha256'] or
-        note['proposal']['remaining'] or not note['proposal']['changes'] or len(counts)!=2 or note['n']+(12 if a.get('nx_type')=='SurfaceContour' else 0)!=counts[0] or
+        note['proposal']['remaining'] or not note['proposal']['changes'] or len(counts)!=2 or _mesh_count(note,a.get('nx_type'))!=counts[0] or
         note['counts']!=counts or note['codes']!=g['diagnostics']['codes']):
         raise ValueError('平面网格或原工序回读未核实')
     return note
@@ -961,7 +984,7 @@ def _same_recipe_counts(a,ev1,b,ev2):
     def checked(note,ev):
         cls=ev.get('nx_type')
         if cls not in ('PlanarMilling','SurfaceContour'):return False
-        count=note['n']+(12 if cls=='SurfaceContour' else 0)
+        count=_mesh_count(note,cls)
         return (note['counts']==[count,0]and note.get('same_mesh_count')is True
                 and note['codes']==[]and note['n']>0)
     return a['n']==b['n']and checked(a,ev1) and checked(b,ev2)
@@ -1021,6 +1044,8 @@ def persist(nx,folder,path,record,plan):
                max(abs(x-y)for x,y in zip(uf.ModlGeneral.AskBoundingBox(b.Tag),bounds))<.001]
         ctx=dict(body=body,part=part,setup=setup,cfg=plan['config'])
         ctx['part_families']=entire
+        from WorkbenchCsvReam import mixed_row
+        ctx['mixed_finish']=any(mixed_row(item) for item in plan['process_lookup']['items'])
         record_at_start(ctx,nx,record['rows'])
         verify_owner(ctx,nx,record,plan)
         lead,first=jobs[0]

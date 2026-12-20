@@ -1,4 +1,4 @@
-"""Recheck a saved XC test receipt and the raw relief IPWs, without starting NX."""
+"""Recheck a saved XC test receipt and both original thread IPWs, without starting NX."""
 from pathlib import Path
 import argparse
 import sys
@@ -12,15 +12,24 @@ def verify(job):
     record = whole.load(job / 'stages.json')
     ok, note = whole.verdict(job, whole.load(job / 'plan.json'), record, receipt)
     print(job.name, note, flush=True)
-    if not ok:
-        raise ValueError('整件复核未通过')
     study = review / 'thread_study'
     output = job / 'P4_TEST.prt'
-    if (study / 'relief.opt-in').is_file():
+    if (study / 'relief.opt-in').is_file() or (study / 'plain.opt-in').is_file():
         form = study / 'form'
         receipt = whole.load(form / 'final_check/receipt.json')
-        output = form / 'XC_WHOLE_RELIEF.prt'
-        proof = whole.load(form / 'raw_validation.json')
+        from WorkbenchThreadPlain import cam,plain
+        from WorkbenchThreadRelief import measure_path
+        output = cam(form)
+        evidence=whole.load(form / 'relief_evidence.json')
+        proof=raw.validate(job,form,receipt,evidence)
+        if plain(form):
+            if whole.digest(form/'reopened.cls')!=whole.digest(form/'controlled.cls'):
+                raise ValueError('重开铣牙刀位与试算输入不一致')
+            path=measure_path(job,form,write=False)
+            if path!=evidence['path']:
+                raise ValueError('原件牙型交叉检查记录与刀位重算不符')
+            print('无槽原件径向超限 %d / %d。最大余量 %.5f mm，最大缺料 %.5f mm。'%(
+                path['over_limit'],path['surfaces'],path['stock_mm'],path['loss_mm']),flush=True)
         for kind in ('ipw', 'ipw_uniform'):
             path = form / kind / 'final_ipw.json'
             result = raw.raw_topology(path)
@@ -37,6 +46,8 @@ def verify(job):
         len(receipt['checks']), sum(1 for op in record.get('repair', []) if op.get('retained')),
         sum(map(len, whole.load(job / 'samples.json').values()))))
     print(output, flush=True)
+    if not ok:
+        raise ValueError('整件复核未通过')
 
 def main():
     if not __debug__:

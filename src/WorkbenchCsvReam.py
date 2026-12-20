@@ -8,6 +8,73 @@ DIM={**DIM,**{(al.SPECIAL,name):value for (lib,name),value in DIM.items() if lib
 TITLE='XC_HOLE_FINISH'
 NOTICE='已核对圆柱面 XC_HOLE_FINISH=REAM、钻前直径与原铰刀。只验证名义几何，不代表实际公差放行。'
 
+# Opt in on the supplied SLOTS sample only. The production model has a sharp
+# edge and no ream tolerance. The template supplies a separate nominal target.
+SLOTS_INPUT='d1be2aa467bff56aacdb16af92de721ce9f182a484d40782d53bf82a3b5ae9f3'
+SLOTS_NOMINAL='0cd3f738547237acf076d9814823bc40656e6027f72122e78be3ac831307ba2e'
+SLOTS_NOTE='SLOTS 教学副本 · 按原表第 443–446 行打点、钻 Ø7.8、入口 C0.3、铰 Ø8。原模型入口为锐边，公差未指定。只核对副本名义尺寸。'
+
+def sample_finish(source,plan):
+    import WorkbenchWhole as piece
+    return (source.stem.upper() in ('SLOTS','XC630_SLOTS') and piece.fingerprint(plan)==SLOTS_INPUT
+            and any(v.get('base_block')=='精孔D8.0穿' and v['base_lines']==[443,444,445,446] and
+                v.get('source',{}).get('line')==435 and not v.get('thread_data') for v in plan['process_lookup']['items']))
+
+def apply_sample_finish(nx,p,plan,folder):
+    """Build the nominal C0.3 reference only on a fresh P4_TEST part in NX batch."""
+    from pathlib import Path
+    import WorkbenchHoleReview as review
+    require(nx.Session.GetSession().IsBatch and Path(p.FullPath).resolve()==folder.resolve()/'P4_TEST.prt',
+            '孔口试算只允许用于独立副本')
+    info,=[v for v in plan['process_lookup']['items'] if v['kind']=='through_bore']
+    seg,=info['dimensions']['axial_segments']
+    require(review.entry(plan['analysis'],seg) and close(seg['diameter'],8.) and close(seg['depth'],20.)
+            and float(info['stages'][2]['parameter_source']['side_stock'])==.3
+            and not plan['original_hole_matches'][info['feature_id']]['feature']['segments'][0]['attributes'],
+            '需要完整的未标注直孔及原表 0.3 mm 孔口')
+    f,=[f for b in p.Bodies if b.IsSolidBody for f in b.GetFaces() if f.Tag==seg['face_tag']]
+    edge,=[e for e in f.GetEdges() if close(e.GetVertices()[0].Z,seg['top_z'])]
+    import ctypes as C
+    ufmod=C.WinDLL("libufun.dll")
+    def checked(code):
+        if code:raise ValueError('UF failed '+str(code))
+    edges=C.c_void_p()
+    checked(ufmod.UF_MODL_create_list(C.byref(edges)))
+    try:
+        checked(ufmod.UF_MODL_put_list_item(edges,C.c_uint(edge.Tag)))
+        ch=C.c_uint()
+        checked(ufmod.UF_MODL_create_chamfer(1,b'0.3',b'0.3',b'45',edges,C.byref(ch)))
+        if not ch.value:raise ValueError('missing chamfer')
+    finally:checked(ufmod.UF_MODL_delete_list(C.byref(edges)))
+    f.SetUserAttribute(TITLE,-1,'REAM',nx.Update.Option.Now)
+    p.SetUserAttribute('XC_REVIEW_ONLY',-1,'SLOTS NOMINAL C0.3 REAM D8 / NOT FOR NC',nx.Update.Option.Now)
+
+def mixed(p,item):
+    """Verify an explicitly marked single front ream beside other milling features."""
+    d=item.get('descriptor',{})
+    ref=item.get('source') or {}
+    return (item.get('kind')=='countersunk_through_bore' and item.get('role')=='hole'
+        and ref.get('sha256')=='5bfae99e239e9554b54f68ef9b40c43e5aa0e487f21a4f5c03044b4e0bf94f38'
+        and d.get('segments')==1 and close(d.get('diameter_mm',0.),8.)
+        and requested(p,item) and len(p['analysis']['bodies'])==1
+        and any(m['kind']=='through_slot' for m in p['template_matches'])
+        and sum(requested(p,m) for m in p['template_matches'])==1)
+
+def mixed_row(r):
+    return (r['kind']=='countersunk_through_bore' and r.get('state')=='csv'
+        and (r.get('source') or {}).get('line')==435
+        and r['source']['sha256']=='5bfae99e239e9554b54f68ef9b40c43e5aa0e487f21a4f5c03044b4e0bf94f38'
+        and NOTICE in r.get('limits',[]) and eligible(r))
+
+def mixed_rims(fs,e,c,k,z,Z):
+    # Both ends must open on horizontal outer planes. No partial rims or shared edges.
+    for face,other,sign,h in [(k,c,1,Z),(c,k,-1,z)]:
+        edge,=set(face['edge_tags'])-set(other['edge_tags'])
+        adj,=[v for v in fs.values() if v['tag']!=face['tag'] and edge in v['edge_tags']]
+        require(adj['uf_type']==22 and close(adj['normal'][2],sign)
+                and close(adj['bounds'][2],h) and close(adj['bounds'][5],h)
+                and (sign<0 or adj['tag']==e['top_face_tag']),'孔口或贯穿出口不在工件端面')
+
 def requested(p,item):
     if item.get('role')!='hole':return False
     tags=set(item.get('face_tags',[]))

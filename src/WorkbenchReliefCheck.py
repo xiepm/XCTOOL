@@ -1,4 +1,5 @@
-"""All paths in the final trial, reopened against the grooved CAD and test fixture."""
+"""All paths in the final trial, reopened against the matching detailed CAD and test fixture."""
+import WorkbenchThreadPlain as mode
 from pathlib import Path
 import json
 from WorkbenchThreadForm import RELIEF_OP
@@ -16,7 +17,7 @@ def recheck(folder):
     import complex_cam as cc
     s = nx.Session.GetSession()
     dest = folder / 'final_check'
-    path = folder / 'XC_WHOLE_RELIEF.prt'
+    path = mode.cam(folder)
     digest = trial.sha(path)
     job = folder.parents[2]
     if not __debug__ or not s.IsBatch or s.Parts.Work is not None:
@@ -95,12 +96,18 @@ def status(job):
     operations = record['operations']
     names = operations[:-1]+[RELIEF_OP]
     receipt = tr.obj(final/'receipt.json')
-    if not (req['profile']=='whole_v1' and Path(req['source']).stem.upper().endswith('_XC_RELIEF_TEST')
-            and tr.sha(Path(req['source']))==req['sha256']==(f.parent/'relief.opt-in').read_text('ascii')
+    plain=mode.plain(f)
+    opt=f.parent/('plain.opt-in' if plain else 'relief.opt-in')
+    if plain and ((f.parent/'relief.opt-in').exists() or not mode.confirmed(job)
+            or tr.sha(mode.design(f))!=tr.sha(f.parent/'THREAD_DESIGN.prt')
+            or tr.sha(f/'control_grid.csv')!=tr.sha(f/'unmodified_grid.csv')):
+        raise ValueError('无槽设计与原始详细螺纹不一致')
+    if not (req['profile']=='whole_v1' and Path(req['source']).stem.upper().endswith('_XC_RELIEF_TEST')!=plain
+            and tr.sha(Path(req['source']))==req['sha256']==opt.read_text('ascii')
             and tr.sha(job/'stages.json')==receipt['native_sha256']
             and receipt['production_release'] is False and evidence['production_release'] is False
-            and receipt['sha256']==evidence['part_sha256']==tr.sha(f/'XC_WHOLE_RELIEF.prt')
-            and evidence['design_sha256']==tr.sha(f/'RELIEF_DESIGN.prt')
+            and receipt['sha256']==evidence['part_sha256']==tr.sha(mode.cam(f))
+            and evidence['design_sha256']==tr.sha(mode.design(f))
             and evidence['clsf_sha256']==tr.sha(f/'reopened.cls')==receipt['checks'][names[-1]]['source_sha256']
             and evidence['advanced_sha256']==tr.sha(f/'assembly.cls')
             and receipt['clsf']==tr.sha(final/'returned.cls')
@@ -112,15 +119,6 @@ def status(job):
     path = evidence['path']
     grid, land = path['control_grid'], path['land']
     h=record['cleanup']['motion']['operations'][operations[-1]]['helix']
-    if not (path['surfaces']==24*(80+int(h['depth_mm']*16))+48*80 and path['over_limit']==0
-            and grid['count']==7680 and not grid['differences'] and grid['unresolved']==0
-            and land['count']==(14208 if h['external'] else 8640) and land['unresolved']==land['unmeasured']==0
-            and path['radial_limit_mm']==0.060 and path['bisection_mm']==1.2/2048
-            and all(math.isfinite(v) and abs(v)<.060 for v in
-                    (path['stock_mm'],path['loss_mm'],land['measured_max_mm']))
-            and evidence['witnesses']==tr.obj(job/'review/sampling/uniform_after/comparison.json')['missing']
-            and evidence['witnesses']>0 and evidence['witness_errors']==evidence['ipw_conflicts']==0):
-        raise ValueError('牙型、槽区或原疑点的交叉检查未通过')
     raw = tr.sha(f/'ipw/final_ipw.json')
     material = tr.obj(f/'ipw/material.json')
     if not (raw==material['mesh']['file_sha256'] and material['status']=='MESH_GENERATED'
@@ -166,6 +164,18 @@ def status(job):
     if not edges and derivative is None:
         from WorkbenchThreadRaw import validate
         validate(job,f,receipt,evidence)
+    if not (path['surfaces']==24*(80+int(h['depth_mm']*16))+48*80 and path['over_limit']==0
+            and grid['count']==7680 and not grid['differences'] and grid['unresolved']==0
+            and land['count']==(14208 if h['external'] else 8640) and land['unresolved']==land['unmeasured']==0
+            and path['radial_limit_mm']==0.060 and path['bisection_mm']==1.2/2048
+            and all(math.isfinite(v) and abs(v)<.060 for v in
+                    (path['stock_mm'],path['loss_mm'],land['measured_max_mm']))
+            and evidence['witnesses']==tr.obj(job/'review/sampling/uniform_after/comparison.json')['missing']
+            and evidence['witnesses']>0 and evidence['witness_errors']==evidence['ipw_conflicts']==0):
+        if plain:
+            raise ValueError('原件牙型复查未通过。径向超限 %d 点，中径差异 %d 点。见无槽牙尾明细。'%(
+                path['over_limit'],len(grid['differences'])))
+        raise ValueError('牙型、槽区或原疑点的交叉检查未通过')
     return len(names), count, edges if edges else (derivative or {}).get('raw_edges',0)
 
 def finish(job):
@@ -176,14 +186,19 @@ def finish(job):
     mesh=f/'ipw_repair'
     if (mesh/'audit.json').is_file():
         facet.main(mesh)
+    if mode.plain(f):
+        # Keep a complete machine-readable receipt for an unreachable end.
+        try:return summary(job)
+        except ValueError as exc:return '无槽原件待复核 · '+str(exc)
     return summary(job)
 
 
 def summary(job):
     operations, count, edges=status(job)
-    text='带槽试验副本重开后 %d/%d 道通过，%d 个整件测点两档复查通过。'%(operations,operations,count)
+    plain=mode.plain(job/'review/thread_study/form')
+    text=('无槽' if plain else '带槽')+'试验副本重开后 %d/%d 道通过，%d 个整件测点两档复查通过。'%(operations,operations,count)
     if edges:
         text+='NX 修复网格重开坐标一致，异常边 0。原始 IPW 仍有 %d 条异常边，整件待复核。'%edges
     else:
-        text+='两档 NX 原始 IPW 异常边与退化面均为 0。仅适用于带槽试验设计。'
+        text+='两档 NX 原始 IPW 异常边与退化面均为 0。仅适用于本次试验设计。'
     return text

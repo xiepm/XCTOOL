@@ -401,8 +401,7 @@ def bind(ctx,nx,row,tool,name,mode):
         if mode=='steep_finish' and tool['sourcekind']=='slot':b.CutParameters.AllowUndercutting=True
         check=fixture(ctx,nx,axis) if mode!='undercut' else []
         if check:
-            cg=b.CheckGeometry
-            gs=cg.CreateGeometrySet();gs.Selection.Add(check);cg.GeometryList.Append(gs)
+            cc._core._geometry_binding(b,'CheckGeometry',check)
             b.CutParameters.CheckStock.InheritanceStatus=False;b.CutParameters.CheckStock.Value=0.
         cc._core._commit(b)
     if 'rest_top' in row:

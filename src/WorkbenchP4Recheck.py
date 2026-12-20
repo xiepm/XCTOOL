@@ -145,8 +145,9 @@ def check_import(part,nx,op,body,fixtures,folder,segment=None,*,form_tool=False)
             fixtures=[direction_guard(part,nx,body,info['axis'])]
         if form_tool:
             # CAVITY_MILL silently drops a MILL_USER_DEFINED parent on import.
-            from WorkbenchThreadForm import RELIEF_OP, RELIEF_TOOL
-            if (op.Name!=RELIEF_OP or original[2].Name!=RELIEF_TOOL or len(fixtures)!=1 or segment):
+            from WorkbenchThreadPlain import cutter
+            expected_op,expected_tool=cutter(Path(folder).parent).identity
+            if (op.Name!=expected_op or original[2].Name!=expected_tool or len(fixtures)!=1 or segment):
                 raise ValueError('unexpected profile tool')
             template=('mill_planar','PLANAR_PROFILING')
         else:

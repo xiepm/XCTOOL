@@ -1,4 +1,5 @@
 """Batch-only comparison on a throwaway copy. Optional review copy only. No posting or release."""
+import WorkbenchThreadPlain as mode
 from pathlib import Path
 import math,sys,os,subprocess,shutil,json,traceback,hashlib
 from WorkbenchThreadForm import CATALOG_SHA256 as FORM_SHA256
@@ -66,10 +67,10 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
     src=d/'P4_TEST.prt';rec=obj(d/'review/receipt.json')
     assert sha(src)==rec['sha256'] and sha(d/'stages.json')==rec['native_sha256']
     if relief and not (review_copy and aligned_ends):raise ValueError('relief requires a review-only copy')
-    local=dest/('XC_WHOLE_RELIEF.prt' if relief else 'FORM_REVIEW_ONLY.prt' if review_copy else 'TRIAL.prt')
+    local=mode.cam(dest) if relief else dest/('FORM_REVIEW_ONLY.prt' if review_copy else 'TRIAL.prt')
     with src.open('rb')as inp,local.open('xb')as out:shutil.copyfileobj(inp,out)
     assert sha(local)==rec['sha256']
-    form=tf.trial_form(model,relief)
+    form=mode.cutter(dest) if mode.plain(dest) else tf.trial_form(model,relief)
     op_name,tool_name=form.identity
     import csv
     uf=nx.UF.UFSession.GetUFSession()
@@ -80,7 +81,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
     parasolid=dest/'ref.x_t'
     import WorkbenchThreadRelief as relief_cam
     if relief:
-        revised=dest/'RELIEF_DESIGN.prt'
+        revised=mode.design(dest)
         with design.open('rb')as f,revised.open('xb')as out:shutil.copyfileobj(f,out)
         if sha(revised)!=proofs[design]:raise ValueError('reference copy failed')
     q,ls=s.Parts.OpenBaseDisplay(str(revised if relief else design));ls.Dispose()
@@ -102,7 +103,10 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                     writer.writerow([angle,height,mid,code,proofs[design]])
         if relief:
             if not audited_end_conditions(zone,baseline):raise ValueError('unverified trial geometry')
-            relief_cam.create_design(q,nx,uf,zone,dest)
+            if not mode.plain(dest):
+                relief_cam.create_design(q,nx,uf,zone,dest)
+            elif sha(revised)!=proofs[design]:
+                raise ValueError('unrelieved reference changed')
             q.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
             q=None
             q,ls=s.Parts.OpenBaseDisplay(str(revised));ls.Dispose()
@@ -191,7 +195,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                 if getattr(getattr(cfg,'CutParameters',None),k,None):cc._core._length_value(cfg.CutParameters,k,0.,nx.CAM)
             cc._core._commit(cfg)
         assert check.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag==t.Tag
-        lines=['TOOL PATH/'+check.Name+',TOOL,'+t.Name,'TLDATA/MILL,6.0000,0.0000,50.0000,0.0000,0.0000','MSYS/0.0000,0.0000,0.0000,1.0000000,0.0000000,0.0000000,0.0000000,1.0000000,0.0000000','PAINT/PATH','LOAD/TOOL,89,ADJUST,89']
+        lines=['TOOL PATH/'+check.Name+',TOOL,'+t.Name,'TLDATA/MILL,%.4f,0.0000,50.0000,0.0000,0.0000'%(2*form.tip[0]),'MSYS/0.0000,0.0000,0.0000,1.0000000,0.0000000,0.0000000,0.0000000,1.0000000,0.0000000','PAINT/PATH','LOAD/TOOL,89,ADJUST,89']
         def point(phi,r,z):
             lines.append('GOTO/%.6f,%.6f,%.6f,0.,0.,1.'%(x+r*math.cos(phi),y+r*math.sin(phi),z))
         sense=-1 if outer else 1
@@ -290,7 +294,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                 mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
                 if relief:
                     from WorkbenchThreadRaw import settings
-                    mat.PROFILE['ipw'].update(settings(outer,stage=='ipw'))
+                    mat.PROFILE['ipw'].update(settings(outer,stage=='ipw',mode.plain(dest)))
                 m=mat.run(part,cam,ordered,nx,s,dest/stage)
             finally:mat.PROFILE.update(previous)
             assert m['status']=='MESH_GENERATED' and m['preferences']['restored'] and m['checkpoint_removed']
@@ -350,7 +354,7 @@ def trial(d,dest,model,*,review_copy=False,aligned_ends=False,relief=False):
                 shared_name=parents[-1].Name
             assert Path(part.FullPath).resolve()==local.resolve() and local.resolve()!=src.resolve()
             for owner in (part,check,t):
-                owner.SetUserAttribute('XC_REVIEW_ONLY',-1,'VIRTUAL TOOL - RELIEF TRIAL ONLY - NOT FOR NC' if relief else 'EXPERIMENT - NOT FOR NC - UNVERIFIED THREAD ENDS',nx.Update.Option.Now)
+                owner.SetUserAttribute('XC_REVIEW_ONLY',-1,('VIRTUAL TOOL - NO RELIEF - NOT FOR NC' if mode.plain(dest) else 'VIRTUAL TOOL - RELIEF TRIAL ONLY - NOT FOR NC') if relief else 'EXPERIMENT - NOT FOR NC - UNVERIFIED THREAD ENDS',nx.Update.Option.Now)
             saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
             try:
                 if saved.NumberUnsavedParts:raise ValueError('trial CAM save failed')
@@ -429,7 +433,7 @@ def compare(d,dest,model):
     import csv,numpy as np
     import WorkbenchThreadForm as tf,WorkbenchP4Probe as probe
     if not __debug__:raise ValueError('run without -O')
-    form=tf.trial_form(model,(dest/'RELIEF_DESIGN.prt').is_file())
+    form=mode.cutter(dest) if mode.plain(dest) else tf.trial_form(model,mode.design(dest).is_file())
     motion=np.asarray(tf.linear_motion((dest/'controlled.cls').read_text('ascii'),form))
     assert sha(dest/'controlled.cls')==sha(dest/'return.cls')==sha(dest/'checked.cls')
     g=obj(dest/'native_check.json')
@@ -453,7 +457,7 @@ def compare(d,dest,model):
     for path in (study/'points.csv',study/'THREAD_DESIGN.prt',d/'P4_TEST.prt',old/'comparison.json',
                  d/'stages.json',old.parent/'samples.json'):
         assert sha(path)==proofs[path]
-    points=dest/'relief_points.csv' if (dest/'RELIEF_DESIGN.prt').exists() else study/'points.csv'
+    points=dest/'relief_points.csv' if mode.design(dest).exists() else study/'points.csv'
     with points.open(encoding='utf-8-sig')as file:
         rows=list(csv.DictReader(file))
     def key(row):return row['面号'],int(row['测点序号'])
@@ -481,9 +485,10 @@ def compare(d,dest,model):
         '新增缺料 %d，网格异常边 %d。需另核完整牙深、刀具实物与装夹。'%(
         '已完成且无警告' if clean else '待复核',g.get('gouges','未知'),g.get('holder_collisions','未知'),len(rows),
         material,groove,other,conflict,fast,ipw,len(actual-lost(prior)),scan['boundary_or_nonmanifold_edges']))
-    if (dest/'RELIEF_DESIGN.prt').is_file():
+    if mode.design(dest).is_file():
         summary=('原有 %d 个疑点按带槽设计复核，扫掠不符 %d，快速接触 %d，NX 回放不符 %d。'
                  '相对原符号圆柱另有 %d 个空位，按新实体双侧重新核对。'%(len(rows),conflict,fast,ipw,len(actual-lost(prior))))
+    if mode.plain(dest):summary=summary.replace('按带槽设计','按无槽原件')
     (dest/'summary.txt').write_text(summary,'utf8')
     return summary
 
@@ -492,7 +497,7 @@ def analyze(d,dest,model):
     if (dest/'review_copy.sha256').is_file():
         check=obj(dest/'reopened_check.json')
         original=sha(dest/'prior.cls')
-        if (dest/'RELIEF_DESIGN.prt').is_file():
+        if mode.design(dest).is_file():
             from WorkbenchThreadRelief import command_blocks
             if command_blocks(dest/'prior_reopened.cls')!=command_blocks(dest/'prior.cls'):
                 raise ValueError('prior operation words changed')
@@ -513,11 +518,11 @@ def analyze(d,dest,model):
     try:
         import WorkbenchThreadMesh as mesh
         section=mesh.section_check(d,dest,model)
-        if not (dest/'RELIEF_DESIGN.prt').exists():summary+=section
+        if not mode.design(dest).exists():summary+=section
     except Exception:
         (dest/'section_error.txt').write_text(traceback.format_exc(),'utf8')
         summary+=' 附加截面未完成，不能判断完整牙长。'
-    if (dest/'RELIEF_DESIGN.prt').is_file():
+    if mode.design(dest).is_file():
         import WorkbenchThreadRelief as relief
         if out is None:raise ValueError('missing independent mesh')
         summary=relief.summarize(d,dest,out)+' 原始符号牙疑点对照 · '+summary
@@ -532,7 +537,9 @@ def optional_study(folder):
     dest=study/'form'
     try:
         dest.mkdir()
-        opt=study/'relief.opt-in'
+        opt=study/('plain.opt-in' if mode.plain(dest) else 'relief.opt-in')
+        if mode.plain(dest) and ((study/'relief.opt-in').exists() or not mode.confirmed(folder)):
+            raise ValueError('conflicting thread trials')
         relief=opt.is_file()
         if relief:
             req=obj(folder/'request.json')

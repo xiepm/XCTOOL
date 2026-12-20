@@ -184,49 +184,94 @@
       "const": false
     },
     "cutter": {
-      "const": {
-        "operation": "XC_THREAD_FLAT016",
-        "tool": "XC_V60_FLAT016",
-        "virtual": true,
-        "diameter_mm": 6.0,
-        "land_mm": 0.16,
-        "included_angle_deg": 60.0,
-        "profile_sha256": "3faf48a6b4949c8aea9e51c0b85acd3d7e20bae0a45e16641ac5952cbbd9df78",
-        "section_mm": [
-          [
-            0.0,
-            0.0
-          ],
-          [
-            1.8,
-            0.0
-          ],
-          [
-            3.0,
-            0.6928203230275509
-          ],
-          [
-            3.0,
-            0.852820323027551
-          ],
-          [
-            1.8,
-            1.5456406460551018
-          ],
-          [
-            1.8,
-            19.3856406461
-          ],
-          [
-            3.0,
-            20.5856406461
-          ],
-          [
-            3.0,
-            50.0
+      "enum": [
+        {
+          "operation": "XC_THREAD_FLAT016",
+          "tool": "XC_V60_FLAT016",
+          "virtual": true,
+          "diameter_mm": 6.0,
+          "land_mm": 0.16,
+          "included_angle_deg": 60.0,
+          "profile_sha256": "3faf48a6b4949c8aea9e51c0b85acd3d7e20bae0a45e16641ac5952cbbd9df78",
+          "section_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.8,
+              0.0
+            ],
+            [
+              3.0,
+              0.6928203230275509
+            ],
+            [
+              3.0,
+              0.852820323027551
+            ],
+            [
+              1.8,
+              1.5456406460551018
+            ],
+            [
+              1.8,
+              19.3856406461
+            ],
+            [
+              3.0,
+              20.5856406461
+            ],
+            [
+              3.0,
+              50.0
+            ]
           ]
-        ]
-      }
+        },
+        {
+          "operation": "XC_THREAD_FLAT016",
+          "tool": "XC_V60_D4_FLAT016",
+          "virtual": true,
+          "diameter_mm": 4.0,
+          "land_mm": 0.16,
+          "included_angle_deg": 60.0,
+          "profile_sha256": "c9b9c2006869b7c1350d8ab019b94ab5d57256bab980ffcacadb1f811fb69292",
+          "section_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.15,
+              0.0
+            ],
+            [
+              2.0,
+              0.4907477288111819
+            ],
+            [
+              2.0,
+              0.6507477288111819
+            ],
+            [
+              1.15,
+              1.1414954576223637
+            ],
+            [
+              1.15,
+              18.5
+            ],
+            [
+              2.0,
+              19.35
+            ],
+            [
+              2.0,
+              50.0
+            ]
+          ]
+        }
+      ]
     },
     "part_sha256": {
       "type": "string",

@@ -1081,7 +1081,10 @@ def optimize(mesh,width,*,plane_data=None,rim_data=None,dense=False,edge_grid=Fa
                 rim_data[1:]==(.0049912,.002994720000000001) and len(bad)==428):
             raise ValueError('unverified stepped-bore mesh parameters')
     if chamfer and not (split_seams and edge_grid and dense and axial and plane_data and not bore_strips and not oblique
-            and len(xyz)==41490 and len(bad)==176 and width==5.505854 and rim_data and rim_data[1:]==(.0048694,.00292164)):
+            and rim_data and (
+                (len(xyz),len(bad),width,rim_data[1:]) in (
+                (41490,176,5.505854,(.0048694,.00292164)),
+                (66640,212,2.749605,(.0009991,.0009991*.6))))):
         raise ValueError('chamfer inspection requires supporting planes and cylinders')
     if split_seams and not (axial and aligned_caps and edge_grid and rim_data and (bore_strips or chamfer and rim_data[1]<=.005 or rim_data[1]<=.001)):
         raise ValueError('split chords require a combined inspection grid')

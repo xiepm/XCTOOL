@@ -1,4 +1,5 @@
 """Audit the untouched, ordered facets from NX, independent of any repaired mesh."""
+import WorkbenchThreadPlain as mode
 from pathlib import Path
 import json
 from WorkbenchThreadForm import RELIEF_OP,RELIEF_TOOL,RELIEF_FORM,FLAT_WIDTH
@@ -7,7 +8,7 @@ INPUTS=('targets.csv','surface.csv','control_grid.csv','boundary.csv','witness.c
                  'land.csv','unmodified_grid.csv','form.cls','flank.csv','uniform_after.cls',
                  'prior_reopened.cls','reopened.cls','reopened_check.json','native_check.json')
 
-def settings(outer, primary):
+def settings(outer, primary, plain=False):
     """Preselected replay profiles for the two audited M8 assemblies.
 
     On PROFILES the adaptive model can introduce seams on the non-threaded
@@ -15,10 +16,14 @@ def settings(outer, primary):
     detailed solid. Never weld, repair or substitute a mesh after a failure.
     """
     if outer:
-        needles, chord = (1990, .00078) if primary else (1990, .00082)
+        # The no-relief trial has a collinear face on the non-threaded
+        # lateral wall at .00082 and .00072. Keep both raw scans and validate all triangles.
+        needles, chord = (1990, .00078) if primary else (1990, .00074 if plain else .00082)
         return dict(needle_count=needles, model_refinement=False, chordal_tolerance_mm=chord)
     if primary:
         return dict(needle_count=5600, model_refinement=True, chordal_tolerance_mm=.0008)
+    if plain:
+        return dict(needle_count=7600, model_refinement=False, chordal_tolerance_mm=.00065)
     return dict(needle_count=8000, model_refinement=False, chordal_tolerance_mm=.0004)
 
 def raw_topology(path):
@@ -45,10 +50,11 @@ def raw_topology(path):
     return dict(triangles=size,incidence_errors=len(bad),opposite=oriented,
                 zero_area_triangles=degenerate)
 
-def definition():
-    return dict(operation=RELIEF_OP, tool=RELIEF_TOOL, virtual=True, diameter_mm=6.,
-                land_mm=FLAT_WIDTH, included_angle_deg=60., profile_sha256=RELIEF_FORM.source_sha256,
-                section_mm=[list(p) for p in RELIEF_FORM.points])
+def definition(folder=None):
+    cutter=mode.cutter(folder) if folder else RELIEF_FORM
+    return dict(operation=RELIEF_OP, tool=cutter.identity[1], virtual=True, diameter_mm=2*cutter.tip[0],
+                land_mm=FLAT_WIDTH, included_angle_deg=60., profile_sha256=cutter.source_sha256,
+                section_mm=[list(p) for p in cutter.points])
 
 def scan(job,folder,probe_name):
     import WorkbenchThreadTrial as tr, WorkbenchThreadRelief as rel, WorkbenchP4Probe as probe
@@ -73,8 +79,8 @@ def scan(job,folder,probe_name):
 
 def capture(job,folder):
     import WorkbenchThreadTrial as tr
-    data=dict(schema='xc_thread_raw/1',production_release=False,cutter=definition(),
-              part_sha256=tr.sha(folder/'XC_WHOLE_RELIEF.prt'),inputs={})
+    data=dict(schema='xc_thread_raw/1',production_release=False,cutter=definition(folder),
+              part_sha256=tr.sha(mode.cam(folder)),inputs={})
     for name in INPUTS:
         data['inputs'][name]=tr.sha(folder/name)
     for kind in ('ipw','ipw_uniform'):
@@ -95,7 +101,7 @@ def validate(job,folder,receipt,evidence):
     samples=tr.obj(job/'samples.json')
     count=sum(map(len,samples.values()))
     h=record['cleanup']['motion']['operations'][record['operations'][-1]]['helix']
-    if not (d['schema']=='xc_thread_raw/1' and d['production_release'] is False and d['cutter']==definition()
+    if not (d['schema']=='xc_thread_raw/1' and d['production_release'] is False and d['cutter']==definition(folder)
             and set(d['inputs'])==set(INPUTS)
             and evidence['raw_validation_sha256']==tr.sha(folder/'raw_validation.json')
             and d['part_sha256']==receipt['sha256'] and receipt['expected']==names
@@ -113,7 +119,7 @@ def validate(job,folder,receipt,evidence):
     for kind in ('ipw','ipw_uniform'):
         rec=d[kind];p=folder/kind
         m=tr.obj(p/'material.json')
-        params=settings(h['external'],kind=='ipw')
+        params=settings(h['external'],kind=='ipw',mode.plain(folder))
         cfg=m['profile']['ipw']
         prefs=m['preferences']['native_readback']
         if not (int(prefs['IpwToleranceMode'])==1 and int(prefs['VisualizeAnimationAccuracy'])==0 and

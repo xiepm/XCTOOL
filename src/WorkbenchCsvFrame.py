@@ -102,7 +102,7 @@ def configure(ctx,nx,item,stage,ev):
             nc.TransferBetweenRegionsBuilder.Type=cam.NcmTransfer.TransferTypes.Clearance
             nc.CollisionCheck=True
             nc.TransferWithinLevelsType=cam.NcmPlanarBuilder.TransferWithinLevelsTypes.Clearance
-        cg=b.CheckGeometry;gs=cg.CreateGeometrySet();gs.Selection.Add(ctx['fixtures']);cg.GeometryList.Append(gs)
+        cc._core._geometry_binding(b,'CheckGeometry',ctx['fixtures'])
         cc._core._commit(b)
     with cc._core._builder(oc.CreateBuilder(op))as b:
         milling.check_registers(b,t,nx)
@@ -157,11 +157,14 @@ def selection(lookup):
     import WorkbenchCsvBores as bores
     holes=bores.sequence(lookup)
     if holes:return holes
+    if any(r['kind']=='through_slot' for r in lookup['items']):
+        mixed=[r for r in lookup['items'] if bores.cycles.drills.ream.mixed_row(r)]
+    else:mixed=[]
     closed=[r for r in lookup['items'] if pocket.eligible(lookup,r)]
     if closed and len(closed)+1==len(lookup['items']) and any(t['kind']=='exterior' and t.get('state')=='reference' for t in lookup['items']):return closed
     extra=[r for r in lookup['items'] if exterior.eligible(lookup,r) or chamfer.eligible(lookup,r)]
     extra+=[r for r in lookup['items'] if lookup.get('tool_library',{}).get('sha256')==milling.LIBRARY and milling.eligible(r)]
-    return extra+[r for r in lookup['items'] if r.get('state')=='csv' and r['stages'] and
+    return extra+mixed+[r for r in lookup['items'] if r.get('state')=='csv' and r['stages'] and
             matched_frame(lookup,r) and (r['kind'] in ('open_pocket','rounded_rectangular_pocket','capsule_slot','through_capsule_slot') or narrow_slot(r))
             and all((a.get('process_type'),a.get('nx_builder')) in (
                 ('301','CavityMillingBuilder'),('503','VolumeBased25DMillingOperationBuilder')) for a in r['stages'])]
@@ -270,8 +273,16 @@ def resolve(plan,nx):
             specs=exterior.staged(plan,r)
             if set(r['face_tags'])!=set(specs[0]['shape_template']['rectangle']['outer_plane_tags']):
                 raise ValueError('外形面与所选工件不符')
-        role='shape' if edge or outer or h==milling.SURFACE else 'hole' if h in milling.HOLE_TABLES or (drilling and h in bores.PAIRS) else 'frame'
-        cycle=drilling and (h in bores.cycles.PAIRS or bores.cycles.drills.group(r))
+        mixed=bores.cycles.drills.ream.mixed_row(r)
+        if mixed:
+            item,=[m for m in plan['template_matches'] if m['feature_id']==r['feature_id']]
+            dk=bores.cycles.drills
+            c=dk.candidate(plan,item,plan['workbench_binding']['resources']['hole'])
+            if (not dk.ream.mixed(plan,item) or c['source']['line']!=435 or r['dimensions']!=item['descriptor']
+                    or item['face_tags']!=r['face_tags'] or ref['sha256']!=dk.ream.LIBRARIES[h]):
+                raise ValueError('混合件铰孔区域或刀库不符')
+        role='hole' if mixed else 'shape' if edge or outer or h==milling.SURFACE else 'hole' if h in milling.HOLE_TABLES or (drilling and h in bores.PAIRS) else 'frame'
+        cycle=mixed or drilling and (h in bores.cycles.PAIRS or bores.cycles.drills.group(r))
         reach=None if cycle else plan['analysis']['size'][2] if edge else plan['analysis']['size'][2]+plan['config']['stock_top'] if outer else r['dimensions']['depth_mm'] if role=='frame' else milling.valid_geometry(r,{q['tag']:q for q in plan['analysis']['faces']})
         if narrow_slot(r):
             info={q['tag']:q for q in plan['analysis']['faces']}

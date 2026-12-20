@@ -47,10 +47,11 @@ def geometry(p,item,*,group=False):
     body,=[t for t in a['bodies']if t['solid'] and not t['blanked']]
     rear=group and p['workbench_binding']['resources']['hole']['sha256']in drills.rim.REAR
     if rear:require(sum(t['solid'] and t['blanked'] for t in a['bodies'])==1,'需要隐藏的反面预钻通孔毛坯')
-    require(len(fs)==len(a['faces'])==6+count*2 and len(a['bodies'])==(2 if rear else 1)
+    mixed=group and drills.ream.mixed(p,item)
+    require(len(fs)==len(a['faces']) and (mixed or len(fs)==6+count*2) and len(a['bodies'])==(2 if rear else 1)
         and a['units']=='mm' and dimensions(d,group=group)
         and not cfg['setup_binding']['blank'] and cfg['mcs_origin']==cfg['setup_binding']['mcs_origin']==[0.,0.,0.]
-        and all(cfg[k]==0. for k in ('stock_top','stock_side','stock_bottom')),'要求规则孔板、净尺寸毛坯和唯一同径刀具')
+        and cfg['stock_bottom']==0. and all(0.<=cfg[k]<=(1. if mixed else 0.) for k in ('stock_top','stock_side')),'要求规则孔板、净尺寸毛坯和唯一同径刀具')
     c=fs[d['seed_face_tags'][0]];k=fs[d['cone_face_tags'][0]]
     src=p['original_hole_matches'][item['feature_id']]['feature']['source']
     e=src['conical_entry'];q=d['axial_segments'][0]
@@ -74,6 +75,9 @@ def geometry(p,item,*,group=False):
     require(close(k['radius2'],math.pi/4) and close(c['radius'],radius)
         and set(k['edge_tags'])=={e['large_edge_tag'],e['small_edge_tag']}
         and set(k['edge_tags'])&set(c['edge_tags'])=={e['small_edge_tag']},'锥角或连接边不符')
+    if mixed:
+        drills.ream.mixed_rims(fs,e,c,k,z,Z)
+        return dict(face_tag=c['tag'],rim=k['tag'],center=[u,v,Z],axis=[0.,0.,1.],diameter=dia,depth=Z-z)
     for axis in range(3):
         for sign in (-1,1):
             normal=[0.,0.,0.];normal[axis]=sign
@@ -230,7 +234,7 @@ def prepare(ctx,nx,p,rows,sources,folder):
         '仅限独立 NX 毫米副本')
     ctx['cycle_segments']={r['feature_id']:segment(p,r) for r in rows}
     ctx['ptp']=hole.Legacy450(s)
-    ctx['solid_kits']={}
+    ctx.setdefault('solid_kits',{})
     with cc._core._builder(setup.CAMGroupCollection.CreateMillGeomBuilder(ctx['wp'])) as g:
         cc._core._geometry_binding(g,'CheckGeometry',ctx['fixtures'])
         cc._core._commit(g)
@@ -566,8 +570,18 @@ def path(lines,tool,ev,bounds):
 def verify(op,tool,nx,plan,ev,body,fixture):
     import complex_cam as cc,WorkbenchCsvTools as ct,WorkbenchToolAudit as audit
     import WorkbenchCsvBores as bores,xc_hole_source_native as hole
-    require(bores.independent(plan) and bores.confirm(plan),'孔模板绑定已变更')
-    r,=[x for x in bores.sequence(plan['process_lookup']) if x['feature_id']==ev['feature']]
+    rows=bores.sequence(plan['process_lookup'])
+    if not rows:
+        candidates=[m for m in plan['template_matches'] if m['feature_id']==ev['feature']]
+        item,=candidates
+        require(drills.ream.mixed(plan,item),'混合件铰孔绑定变化')
+        c=drills.candidate(plan,item,plan['workbench_binding']['resources']['hole'])
+        rows=[row for row in plan['process_lookup']['items'] if drills.ream.mixed_row(row)
+              and row['source']['line']==c['source']['line'] and row['dimensions']==item['descriptor']
+              and row['face_tags']==item['face_tags']]
+        require(len(rows)==1 and bores.confirm(plan),'混合孔模板绑定已变更')
+    else:require(bores.independent(plan) and bores.confirm(plan),'孔模板绑定已变更')
+    r,=[x for x in rows if x['feature_id']==ev['feature']]
     a,=[a for a in r['stages'] if a['line']==ev['source']['line']]
     raw=segment(plan,r)
     selected,=ev['geom_tags']

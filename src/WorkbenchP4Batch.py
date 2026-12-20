@@ -118,10 +118,12 @@ def bind_order(plan,order):
 def status(folder,title,msg,active=False):
     page=folder/'status.html'
     links=''.join('<p><a href="'+file.relative_to(folder).as_posix()+'">'+html.escape(label)+'</a></p>' for file,label in
-                  [(folder/'whole_report.html','打开整件报告 · 全部测点与逐道回放'),(folder/'planar_report.html','打开平面报告 · 分组查看刀具与残料'),(folder/'planar.csv','平面加工与暂缓清单'),(folder/'full_plan.json','完整识别结果'),(folder/'review/thread_study/form/XC_WHOLE_RELIEF.prt','打开带退刀槽的整件铣牙试验副本 · 禁止生产'),
+                  [(folder/'review/thread_study/form/XC_WHOLE_PLAIN.prt','无槽整件副本 · 仅供复核'),
+                   (folder/'review/thread_study/form/plain.txt','无槽牙尾与理论截面偏差'),
+                   (folder/'whole_report.html','打开整件报告 · 全部测点与逐道回放'),(folder/'planar_report.html','打开平面报告 · 分组查看刀具与残料'),(folder/'planar.csv','平面加工与暂缓清单'),(folder/'full_plan.json','完整识别结果'),(folder/'review/thread_study/form/XC_WHOLE_RELIEF.prt','打开带退刀槽的整件铣牙试验副本 · 禁止生产'),
                    (folder/'review/thread_study/form/RELIEF_DESIGN.prt','查看退刀槽设计实体'),
                    (folder/'review/thread_study/form/relief.txt','铣牙试验核对摘要'),
-                   (folder/'review/thread_study/form/final_check/receipt.json','带槽工件全部工序的独立重开检查'),
+                   (folder/'review/thread_study/form/final_check/receipt.json','铣牙副本全部工序的独立重开检查'),
                    (folder/'review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt','NX 修复小平面体副本 · 禁止生产'),
                    (folder/'review/thread_study/form/ipw_repair/roundtrip.txt','小平面体重开与坐标比对'),
                    (folder/'review/thread_study/form/raw_validation.json','两档原始 IPW 检查与试验刀具截面'),
@@ -129,7 +131,7 @@ def status(folder,title,msg,active=False):
                    (folder/'review/thread_study/form/ipw_repair/audit.json','网格修复偏差与证据'),
                    (folder/'review/thread_study/form/ipw_repair/IPW_REPAIRED.ply','修复网格副本 · 保留 NX 原始结果'),
                    (folder/'review/thread_study/form/relief_evidence.json','铣牙整件复核明细'),
-                   (folder/'review/thread_study/form/deviation.csv','牙型和退刀槽径向偏差'),
+                   (folder/'review/thread_study/form/deviation.csv','牙型和牙尾径向偏差'),
                    (folder/'P4_TEST.prt','原工艺验证副本'),(folder/'review/exterior_stock.txt','外形截面留料'),(folder/'review/spindle.json','主轴与刀位核对记录'),(folder/'review/spindle_error.txt','主轴核对失败记录'),(folder/'review/advanced.cls','NX 高级刀位文件'),(folder/'review/sampling/uniform_after/comparison.json','重开后加密采样明细'),(folder/'review/sampling/refine_after/comparison.json','模型细化采样明细'),(folder/'review/sampling_error.txt','二次材料去除复查失败记录'),(folder/'review/thread_study_error.txt','详细螺纹复核失败记录'),(folder/'review/thread_study/points.csv','螺纹疑似缺料逐点对照'),
                    (folder/'review/thread_study/form_error.txt','附加刀具试验未完成'),
                    (folder/'review/thread_study/form/analysis.txt','单牙刀副本复核摘要（不放行）'),
@@ -171,7 +173,8 @@ def request(folder,part_path,plan,choices,config,*,original=False,planar=False,w
         import WorkbenchWhole as piece
         if not original or planar:raise ValueError('整件模式需要独立的原模板副本')
         data['profile']=piece.PROFILE
-        data['whole_sha256']=piece.fingerprint(piece.route(plan))
+        from WorkbenchCsvReam import sample_finish,SLOTS_NOMINAL
+        data['whole_sha256']=SLOTS_NOMINAL if sample_finish(part,plan) else piece.fingerprint(piece.route(plan))
     if planar:
         import WorkbenchPlanar as region
         if not original:raise ValueError('平面模式需要按原模板执行')
@@ -275,6 +278,17 @@ def worker(job):
     planar=None if whole else data.get('profile')
     if whole:
         if data.get('mode')!='original_templates' or 'planar_sha256'in data:raise ValueError('整件执行范围冲突')
+        from WorkbenchCsvReam import sample_finish,apply_sample_finish,SLOTS_NOMINAL,SLOTS_NOTE
+        if data['whole_sha256']==SLOTS_NOMINAL and sample_finish(source,plan):
+            status(folder,'准备独立的孔口和铰孔名义尺寸副本',SLOTS_NOTE,True)
+            (folder/'sharp_input.json').write_text(json.dumps(plan,ensure_ascii=False),'utf8')
+            apply_sample_finish(nx,p,plan,folder)
+            _,ctx=auto.make_context(cfg,state,nx)
+            ctx.body,=[b for b in p.Bodies if b.IsSolidBody and not b.IsBlanked]
+            ctx.check_body(ctx.body)
+            plan=json.loads(ctx.api.invoke('plan',json.dumps(config)))
+            if not plan.get('process_lookup') or piece.fingerprint(plan)!=SLOTS_NOMINAL:
+                raise ValueError('SLOTS 孔口几何或四道工艺未通过独立重识别')
         full=plan
         plan=piece.route(full)
         if piece.fingerprint(plan)!=data.get('whole_sha256'):raise ValueError('整件特征或工艺发生变化')

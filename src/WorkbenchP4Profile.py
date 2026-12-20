@@ -114,7 +114,7 @@ def make(ctx,nx,row,t,a):
         field.PlaneXform=part.Planes.CreatePlane(nx.Point3d(0.,0.,top),nx.Vector3d(0.,0.,1.),nx.SmartObject.UpdateOption.WithinModeling)
         for k in ('EngageOpenAreaBuilder','EngageInitialBuilder','RetractOpenAreaBuilder','RetractFinalBuilder'):
             getattr(nc,k).EngRetType=cam.NcmScEngRetBuilder.EngRetTypes.PlungeLift
-        cg=b.CheckGeometry;gs=cg.CreateGeometrySet();gs.Selection.Add(ctx['fixtures']);cg.GeometryList.Append(gs)
+        cc._core._geometry_binding(b,'CheckGeometry',ctx['fixtures'])
         cc._core._commit(b)
     cc._shallow_native_controls(op,uf,True)
     with cc._core._builder(oc.CreateBuilder(op)) as b:

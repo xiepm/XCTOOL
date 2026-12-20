@@ -1,0 +1,126 @@
+{
+  "schema": "xc_thread_raw/1",
+  "production_release": false,
+  "cutter": {
+    "operation": "XC_THREAD_FLAT016",
+    "tool": "XC_V60_D4_FLAT016",
+    "virtual": true,
+    "diameter_mm": 4.0,
+    "land_mm": 0.16,
+    "included_angle_deg": 60.0,
+    "profile_sha256": "c9b9c2006869b7c1350d8ab019b94ab5d57256bab980ffcacadb1f811fb69292",
+    "section_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        1.15,
+        0.0
+      ],
+      [
+        2.0,
+        0.4907477288111819
+      ],
+      [
+        2.0,
+        0.6507477288111819
+      ],
+      [
+        1.15,
+        1.1414954576223637
+      ],
+      [
+        1.15,
+        18.5
+      ],
+      [
+        2.0,
+        19.35
+      ],
+      [
+        2.0,
+        50.0
+      ]
+    ]
+  },
+  "part_sha256": "463aa3753a0b3c0ae96e529b3d77e0b0b584e36262a37a5585619e0b7bbfc097",
+  "inputs": {
+    "targets.csv": "da830383c70090b4ead3fdbcc649bfe89f662d22a363b6e6de2c5ac1a50bbefd",
+    "surface.csv": "5993e4dce56a5b983a3090a396ae5c7d2293730628f8e092bbdeda152871a68d",
+    "control_grid.csv": "01d3aeea429b60f4e858568b810b9f1dadd2282e9d18c96f3e66584d384d9a60",
+    "boundary.csv": "9d4a250f074fbeb9a7b91cded825094320adf2259b2bd2b4615ded0cf68f3391",
+    "witness.csv": "4d2f64ee6f10029b0922fc5359d4e069a3cc8ce14ed956d9a02e3e3161ee7cc3",
+    "relief_points.csv": "932eb296afa517f740f90cefca765d8364a23a42aaba95b0eda091ffbf41c307",
+    "section_check.csv": "671a93893f9381f3d6ae35b60ebe88b3923b0092febac51dcb0b162adaa78b57",
+    "land.csv": "febdc4d32d968d08cf4c00ccf389a43fafbfb6f3553a4a43b51e299183aafb57",
+    "unmodified_grid.csv": "01d3aeea429b60f4e858568b810b9f1dadd2282e9d18c96f3e66584d384d9a60",
+    "form.cls": "a9994030d2f4f45e2b660de8fe15de01166e5a1d96a1ba7e2b1e9e808beffd6c",
+    "flank.csv": "fd388f352d310fdf6de10df6fdb1c1b5943f845fc06af94cc29cca79b80c03a9",
+    "uniform_after.cls": "7ecb3465fb431eb0dd6c68a61c66fb8ccee20a481104490a21575d926e52d2c0",
+    "prior_reopened.cls": "d921548f8c8f6aebf7cc1636ff8569d75c83c1907d190947308aba8ad4f0f31b",
+    "reopened.cls": "3a9db75869607b72d35f641c6c74da1bc47683eaf73797530b5140b8cac41135",
+    "reopened_check.json": "5a1f168de25c7a3f22e9c0935b2376b805f6fc2e7e64538606b51aa51fda052c",
+    "native_check.json": "e3617f535fc012b6060380823b9daf8b44472c7d1dc026976ab5b15813e0ec3b"
+  },
+  "ipw": {
+    "triangles": 1332262,
+    "incidence_errors": 0,
+    "opposite": true,
+    "zero_area_triangles": 0,
+    "raw_sha256": "6fc372497d5e114b18097b769f3a492b5ef87a21d06c756a4d3d48cff0bbcd1c",
+    "material_sha256": "a833a16d41fc56d4997a86c6f1bbb0549735e7f2cab82e97fcee5fed902492aa",
+    "comparison": {
+      "points": 5568,
+      "offset": 0.31499999999999995,
+      "design_void": 77,
+      "missing": [],
+      "residual": [],
+      "boundary": [],
+      "irregular": 0,
+      "mesh_sha256": "6fc372497d5e114b18097b769f3a492b5ef87a21d06c756a4d3d48cff0bbcd1c"
+    },
+    "comparison_sha256": "347ecdae2fff359d27959d4f772ae1d628ddf49a30747310f2c1fa17e5302048",
+    "fine": {
+      "points": 5568,
+      "offset": 0.06,
+      "design_void": 121,
+      "missing": [],
+      "residual": [],
+      "boundary": [],
+      "irregular": 0,
+      "mesh_sha256": "6fc372497d5e114b18097b769f3a492b5ef87a21d06c756a4d3d48cff0bbcd1c"
+    },
+    "fine_sha256": "d17d39351f79dcde8a0a5420edc9a5f8eaabd66d91cb83df14a94efa30e1a85c"
+  },
+  "ipw_uniform": {
+    "triangles": 129750,
+    "incidence_errors": 0,
+    "opposite": true,
+    "zero_area_triangles": 0,
+    "raw_sha256": "902287f12c3454005ece471d8fcaf086e6fdd99a79f6b085e3af29ba70eb2c99",
+    "material_sha256": "59c5825ca3e25f1eed7728a9ad732015506da14277497bfde027994c8c02cef9",
+    "comparison": {
+      "points": 5568,
+      "offset": 0.31499999999999995,
+      "design_void": 77,
+      "missing": [],
+      "residual": [],
+      "boundary": [],
+      "irregular": 0,
+      "mesh_sha256": "902287f12c3454005ece471d8fcaf086e6fdd99a79f6b085e3af29ba70eb2c99"
+    },
+    "comparison_sha256": "577c9c13ebe204a842651a9ac22533251c106a8885f34deb24f706d72668568f",
+    "fine": {
+      "points": 5568,
+      "offset": 0.06,
+      "design_void": 121,
+      "missing": [],
+      "residual": [],
+      "boundary": [],
+      "irregular": 0,
+      "mesh_sha256": "902287f12c3454005ece471d8fcaf086e6fdd99a79f6b085e3af29ba70eb2c99"
+    },
+    "fine_sha256": "e95a1050949da41dbeec2fd088c368e3547334d21d0e26035825829cb660c005"
+  }
+}

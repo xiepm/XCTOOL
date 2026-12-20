@@ -1,4 +1,5 @@
 """Isolated M8 trial geometry and cutter paths. Never modify the source part."""
+import WorkbenchThreadPlain as mode
 import math,csv,hashlib,json
 from WorkbenchThreadForm import FLAT_WIDTH, RELIEF_FORM, RELIEF_OP, RELIEF_TOOL
 from pathlib import Path
@@ -46,13 +47,19 @@ def measure(q,uf,b,h,folder,origin):
                 w.writerow([a,z,mid,code(a,mid,z),ref])
     with (folder/'flank.csv').open('x',newline='')as f:
         w=csv.writer(f);w.writerow(['z','sign','width','reference'])
-        # Measure both axial flanks at the middle radius, in the threaded region.
+        # The relieved reference has no intact flanks in its first 1.37 mm.
+        # The plain reference starts at the terminal section (+0.5136 mm).
+        # Never extrapolate over an intact flank using the relief cutoff.
+        is_plain=mode.plain(folder)
         for j in range(int((h['depth_mm']+.5)*96/1.25)+1):
             zc=top+.375-j*1.25/96
             phi=math.pi+math.tau*(zc-top)/1.25
             for sign in (-1,1):
                 lo,hi=.30,.36
-                if zc+sign*lo>top or zc+sign*hi>top or min(zc+sign*lo,zc+sign*hi)<bottom+1.37:continue
+                if max(zc+sign*lo,zc+sign*hi)>top:continue
+                if is_plain:
+                    if zc<bottom+.52:continue
+                elif min(zc+sign*lo,zc+sign*hi)<bottom+1.37:continue
                 if code(phi,mid,zc+sign*lo)!=2 or code(phi,mid,zc+sign*hi)!=1:
                     raise ValueError('unknown flank at %.4f'%zc)
                 for i in range(12):
@@ -65,7 +72,7 @@ def measure(q,uf,b,h,folder,origin):
                         break
                 w.writerow([zc,sign,(lo+hi)/2,ref])
 
-def reference_offsets(folder,zone,center,segments):
+def reference_offsets(folder,zone,center,segments,radius_tool=3.):
     """Axial correction for a finite spinning cone on a circular helix."""
     import math,csv,bisect
     with (folder/'flank.csv').open(encoding='ascii') as f:rows=list(csv.DictReader(f))
@@ -80,7 +87,7 @@ def reference_offsets(folder,zone,center,segments):
         else:low=a
     phi=(low+high)*.5
     linear_bias=(1 if zone['external'] else -1)*center*(1-math.cos(math.pi/segments))*2/3
-    width=lead*phi+(3.-distance(phi)+linear_bias)/math.sqrt(3.)
+    width=lead*phi+(radius_tool-distance(phi)+linear_bias)/math.sqrt(3.)
     profiles={}
     for k in (-1,1):
         seq=sorted((float(r['z']),float(r['width'])) for r in rows if int(r['sign'])==k)
@@ -158,7 +165,8 @@ def create_design(q,nx,uf,zone,dest):
 def emit(lines,h,folder,shift,point):
     top=h['center'][2]
     out=8.75 if h['external'] else 0.
-    for path in passes(h,folder):
+    schedule=mode.plain_passes if mode.plain(folder) else passes
+    for path in schedule(h,folder):
         angle,d,tip=path[0]
         lines.append('RAPID');point(angle,out,top+11)
         lines.append('FEDRAT/MMPM,150.0000');point(angle,out,tip-shift)
@@ -280,13 +288,13 @@ def allow(source,part):
             part.HasUserAttribute('XC_M8_RELIEF_TEST',__import__('NXOpen').NXObject.AttributeType.String,-1) and
             part.GetStringUserAttribute('XC_M8_RELIEF_TEST',-1)=='TRIAL_ONLY_V1')
 
-def measure_path(job,dest):
+def measure_path(job,dest,*,write=True):
     import numpy as np
     import WorkbenchThreadMesh as mesh,WorkbenchThreadForm as tf
     data=json.loads((job/'stages.json').read_bytes())
     h=data['cleanup']['motion']['operations'][data['operations'][-1]]['helix']
     ext=h['external'];side=-1 if ext else 1
-    form=RELIEF_FORM
+    form=mode.cutter(dest)
     path=np.array(tf.linear_motion((dest/'controlled.cls').read_text('ascii'),form))
     path[:,:2]-=h['center'][:2]
     def sweep(rows):
@@ -301,8 +309,14 @@ def measure_path(job,dest):
     # Positive means missing material. Add the worst bisection uncertainty.
     delta=(rs-sur[:,2])*side
     err=1.2/2048
-    np.savetxt(dest/'deviation.csv',np.column_stack([sur[:,:3],rs,delta]),delimiter=',',
-               header='angle_rad,z_mm,nx_radius_mm,sweep_mm,loss_mm',comments='')
+    values=np.column_stack([sur[:,:3],rs,delta])
+    if write:
+        np.savetxt(dest/'deviation.csv',values,delimiter=',',
+                   header='angle_rad,z_mm,nx_radius_mm,sweep_mm,loss_mm',comments='')
+    else:
+        saved=np.loadtxt(dest/'deviation.csv',skiprows=1,delimiter=',')
+        if saved.shape!=values.shape or not np.allclose(saved,values,rtol=0.,atol=1e-10):
+            raise ValueError('径向偏差明细与牙型重新计算不一致')
     with (dest/'boundary.csv').open()as f:
         brackets={(r['source'],int(r['index'])):r for r in csv.DictReader(f)}
     grid=np.loadtxt(dest/'control_grid.csv',skiprows=1,usecols=(0,1,2,3),delimiter=',')
@@ -345,7 +359,7 @@ def summarize(job,folder,out):
     if not all(tr.clean_check(obj(folder/q)) for q in ('native_check.json','reopened_check.json')):
         raise ValueError('replacement failed native checks')
     proof=(folder/'review_copy.sha256').read_text('ascii').split()
-    if proof!=[tr.sha(folder/'XC_WHOLE_RELIEF.prt'),'XC_WHOLE_RELIEF.prt',tr.sha(folder/'reopened.cls'),'reopened.cls']:
+    if proof!=[tr.sha(mode.cam(folder)),mode.cam(folder).name,tr.sha(folder/'reopened.cls'),'reopened.cls']:
         raise ValueError('reopened part mismatch')
     if (command_blocks(folder/'prior.cls')!=command_blocks(folder/'prior_reopened.cls')
         or tr.sha(folder/'prior_after_ipw.cls')!=tr.sha(folder/'prior_reopened.cls')) or len({
@@ -357,7 +371,7 @@ def summarize(job,folder,out):
     ops=obj(review/'spindle.json')['operations']
     if [p['name'] for p in ops]!=names or ops[-1]['rpm']!=3000:raise ValueError('reference speed changed')
     ops[-1]['name']=RELIEF_OP
-    tools=sp.tool_plan(stages,obj(review/'reopen.json'))[:-1]+[(RELIEF_OP,RELIEF_TOOL,89,89)]
+    tools=sp.tool_plan(stages,obj(review/'reopen.json'))[:-1]+[(RELIEF_OP,mode.cutter(folder).identity[1],89,89)]
     if sp.compare(std,adv,ops)!=len(names) or sp.check_tools(std,adv,tools)!=len(names):
         raise ValueError('tool change or spindle mismatch')
     m=obj(folder/'ipw/material.json')
@@ -368,7 +382,7 @@ def summarize(job,folder,out):
     path=measure_path(job,folder)
     evidence={'verified_operations':len(names),'upstream':names[:-1],'replaced':names[-1],'path':path,
               'part_sha256':proof[0],'clsf_sha256':proof[2],'advanced_sha256':tr.sha(folder/'assembly.cls'),
-              'design_sha256':tr.sha(folder/'RELIEF_DESIGN.prt'),'production_release':False}
+              'design_sha256':tr.sha(mode.design(folder)),'production_release':False}
     points=obj(job/'samples.json')
     independent=out/'triangles.npy'
     with (folder/'witness.csv').open(encoding='utf-8-sig')as stream:
@@ -378,6 +392,8 @@ def summarize(job,folder,out):
     evidence['witness_errors']=sum(r['扫掠一致']!='True' or r['快速接触']!='False' for r in witnesses)
     evidence['ipw_conflicts']=sum(r['IPW一致']!='True' for r in witnesses)
     lines=['独立退刀槽试验副本 · 不用于生产。','共 %d 道，前序未变。铣牙重开过切 0，刀柄碰撞 0。转速与刀号逐道一致。'%len(names)]
+    if mode.plain(folder):
+        lines[0]=mode.report(folder,stages['cleanup']['motion']['operations'][names[-1]]['helix'])
     lines.append('径向复查 %d 点，最大余量 %.4f mm，最大缺料 %.4f mm，超 0.06 mm %d 点。'%(
         path['surfaces'],path['stock_mm'],path['loss_mm'],path['over_limit']))
     for key in ['comparison','fine']:
@@ -394,7 +410,7 @@ def summarize(job,folder,out):
     import WorkbenchThreadRaw as raw
     detail=raw.capture(job,folder)
     evidence['raw_validation_sha256']=tr.sha(folder/'raw_validation.json')
-    lines.append('刀具 %s 为虚拟 60° 单牙刀，刃顶宽 %.3f mm，独立试验专用。'%(RELIEF_TOOL,FLAT_WIDTH))
+    lines.append('刀具 %s 为虚拟 60° 单牙刀，刃顶宽 %.3f mm，独立试验专用。'%(mode.cutter(folder).identity[1],FLAT_WIDTH))
     for stage in ('ipw','ipw_uniform'):
         r=detail[stage]
         pref=tr.obj(folder/stage/'material.json')['preferences']['native_readback']
@@ -429,6 +445,7 @@ def summarize(job,folder,out):
             land['measured_max_mm'],land['unmeasured']))
     lines.append('整件判定检查原始回放数据。独立扫掠和修复体单独保留。')
     (folder/'relief_evidence.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2),'utf8')
+    if mode.plain(folder):lines=[line.replace('槽区','牙尾区域') for line in lines]
     (folder/'relief.txt').write_text('\n'.join(lines),'utf8')
     return ' '.join(lines)
 

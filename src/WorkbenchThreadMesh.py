@@ -2,6 +2,7 @@
 
 Only for the isolated M8 study. Keeps every native mesh. Does not authorize NC.
 """
+import WorkbenchThreadPlain as mode
 from pathlib import Path
 import sys,math,json,csv
 import numpy as np
@@ -125,7 +126,7 @@ def reconstruct(job,dest,model,n,step):
     assert h['operations'][:-1]==[v['name'] for v in trial.obj(job/'after/material.json')['operations']]
     zone=h['cleanup']['motion']['operations'][h['operations'][-1]]['helix']
     x,y,top=zone['center'];outer=zone['external']
-    dxf=form.trial_form(model,(dest/'RELIEF_DESIGN.prt').is_file())
+    dxf=mode.cutter(dest) if mode.plain(dest) else form.trial_form(model,mode.design(dest).is_file())
 
     assert trial.sha(dest/'controlled.cls')==trial.sha(dest/'return.cls')==trial.sha(dest/'checked.cls')
     path=np.array(form.linear_motion((dest/'controlled.cls').read_text('ascii'),dxf))
@@ -171,7 +172,7 @@ def verify(job,dest,out):
     wording='Independent radial sweep on pre-thread IPW, NOT an NX IPW'
     r=probe.inspect_vertices(arr,pts,q['offset_mm'],trial.sha(data),method=wording)
     missing={(tag,i)for tag,row in r['faces'].items() for i in row['missing']}
-    if (dest/'RELIEF_DESIGN.prt').is_file():
+    if mode.design(dest).is_file():
         import WorkbenchThreadRelief as relief
         rel=relief.corrected(job,dest,r,'comparison')
         if rel['boundary'] or r['stock']:raise ValueError('unexpected stock or indeterminate comparison')
@@ -264,7 +265,7 @@ def section_check(job,dest,model):
     angles,heights=form.control_grid(zone)
     heights=np.array(heights)
     order=np.argsort(heights)
-    shape=form.trial_form(model,(dest/'RELIEF_DESIGN.prt').is_file())
+    shape=mode.cutter(dest) if mode.plain(dest) else form.trial_form(model,mode.design(dest).is_file())
 
     if not trial.sha(dest/'controlled.cls')==trial.sha(dest/'checked.cls')==trial.sha(dest/'return.cls'):
         raise ValueError('tool path changed')
@@ -274,7 +275,7 @@ def section_check(job,dest,model):
     radii=radii[:,np.argsort(order)]
     with (dest/'control_grid.csv').open(encoding='ascii') as file:
         data=list(csv.DictReader(file))
-    expected=trial.sha(dest/'RELIEF_DESIGN.prt' if (dest/'RELIEF_DESIGN.prt').is_file() else job/'review/thread_study/THREAD_DESIGN.prt')
+    expected=trial.sha(mode.design(dest) if mode.design(dest).is_file() else job/'review/thread_study/THREAD_DESIGN.prt')
     if len(data)!=len(heights)*len(angles):raise ValueError('incomplete controls')
     counts={key:dict(missing=0,residual=0,match=0,boundary=0)for key in ('bottom','center','top')}
     with (dest/'section_check.csv').open('w',encoding='ascii',newline='') as f:

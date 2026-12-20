@@ -151,9 +151,22 @@ def verdict(folder,plan,record,receipt):
         check(req['profile']==PROFILE and req['mode']=='original_templates' and
               req['whole_sha256']==fingerprint(plan)==fingerprint(route(load(folder/'full_plan.json'))) and
               json.loads(json.dumps(plan,allow_nan=False))==load(folder/'plan.json') and digest(Path(req['source']))==req['sha256'],'零件或整件计划变化')
+        from WorkbenchCsvReam import SLOTS_NOMINAL,sample_finish,mixed_row
+        if req['whole_sha256']==SLOTS_NOMINAL:
+            import WorkbenchP4Batch as batch
+            if (folder/'sharp_input.json').exists():
+                sharp=load(folder/'sharp_input.json')
+                check(sample_finish(Path(req['source']),sharp) and batch.signature(sharp)==req['signature'],'孔口副本来源不符')
+            else:
+                check(batch.signature(load(folder/'full_plan.json'))==req['signature'],'缺失孔口修改前的锐边件记录')
+            row,=[r for r in plan['process_lookup']['items']if mixed_row(r)]
+            steps=[e for e in record['csv_frame']['steps'] if e['feature']==row['feature_id']]
+            check([e['source'] for e in steps]==row['stages'] and all(e['retained'] for e in steps)
+                  and [e['source']['line'] for e in steps]==[443,444,445,446],'孔口及精铰原工序未完整执行')
         # Keep the original control receipt unchanged. Only a marked, independently
         # rebuilt trial has its own final part, operation list and native IPWs.
-        marked=(review/'thread_study/relief.opt-in').is_file()
+        plain=(review/'thread_study/plain.opt-in').is_file()
+        marked=plain or (review/'thread_study/relief.opt-in').is_file()
         check(receipt and json.loads(json.dumps(receipt,allow_nan=False))==load(review/'receipt.json')
               and set(receipt['checks'])==set(record['operations']),'缺少原工艺的独立复查')
         if marked:
@@ -189,11 +202,11 @@ def verdict(folder,plan,record,receipt):
             check(len(threads)==1 and active=='cleanup' and
                   [n for n,r in record[active]['motion']['operations'].items()if r.get('helix')]==[control[-1]]
                   and control[:-1]==record['original_operations']+[a['name']for a in kept],
-                  '带槽试验仅支持一处已核实的末道螺纹，前序加工必须完整')
+                  '铣牙试验仅支持一处已核实的末道螺纹，前序加工必须完整')
             count,points,edges=final.status(folder)
             check(not edges and not (f/'ipw_repair').exists() and count==len(control)
                   and points==sum(map(len,probes.values())),'原始材料去除或刀路复查未通过')
-            return True,'带槽整件试验副本在当前测点和虚拟装夹下复查通过'
+            return True,('无槽' if plain else '带槽')+'整件试验副本在当前测点和虚拟装夹下复查通过'
         check(not any(v['thread_data']for v in rest.groups(plan)),'螺纹牙型独立验收尚未通过')
         check(record['operations']==record['original_operations']+[a['name']for a in kept],'保留工序或顺序不一致')
         last=rest.final_mesh(base)
@@ -224,32 +237,36 @@ def report(folder,plan,record,receipt):
     ops=record['operations']
     kept=[x for x in record.get('repair',[])if x.get('retained')]
     detail='保留 %d 道，其中补加工 %d 道。重开独立检查 %d / %d 道通过。'%(len(ops),len(kept),sum(bool(x.get('passed'))for x in checks.values()),len(ops))
+    from WorkbenchCsvReam import SLOTS_NOMINAL,SLOTS_NOTE
+    if fingerprint(plan)==SLOTS_NOMINAL:detail+=SLOTS_NOTE
     trial=review/'thread_study/form'
     trial_status=''
-    if (trial.parent/'relief.opt-in').is_file():
+    import WorkbenchThreadPlain as mode
+    plain=mode.plain(trial)
+    if plain or (trial.parent/'relief.opt-in').is_file():
         try:
             import WorkbenchReliefCheck
             trial_status=WorkbenchReliefCheck.summary(folder)
         except Exception as exc:
-            trial_status='带槽试验复核未完成。'+str(exc)[:140]
-        if not ok:title+=' · 原工艺与退刀槽试验分列'
+            trial_status=('无槽原件待复核。' if plain else '带槽试验复核未完成。')+str(exc)[:140]
+        if not ok:title+=(' · 无槽原件' if plain else ' · 原工艺与退刀槽试验分列')
         detail=trial_status+' 原工艺记录 · '+detail
     body=['<!doctype html><meta charset="utf-8"><title>XC 整件复查</title><style>body{max-width:1050px;margin:42px auto;font:16px/1.7 Microsoft YaHei;color:#173553}table{border-collapse:collapse;width:100%}th,td{padding:7px;border-bottom:1px solid #cedaea;text-align:left}th{background:#eef6fb}b{color:#a53d00}small{font-size:14px}</style>',
           '<small>XC 工作台　/　NX 2412　/　整件试算</small><h1>'+esc(title)+'</h1>',esc(detail),
           '<p>仅限单个模型、测试刀具与虚拟装夹。本报告未验证真实刀具、机床运动或生产放行条件。</p>']
     if trial_status:
-        body.append('<h2>退刀槽与单牙刀试验</h2>')
+        body.append('<h2>无槽单牙刀与原始牙型</h2>' if plain else '<h2>退刀槽与单牙刀试验</h2>')
         note='试验未完成，查看详细记录。'
         if (trial/'relief.txt').exists() and (trial/'relief_evidence.json').exists():
             note=(trial/'relief.txt').read_text('utf8')
-        if (trial/'XC_WHOLE_RELIEF.prt').is_file() and (trial/'review_copy.sha256').is_file():
-            body.append('<a href="review/thread_study/form/XC_WHOLE_RELIEF.prt">下载整件铣牙试验副本</a>')
+        if mode.cam(trial).is_file() and (trial/'review_copy.sha256').is_file():
+            body.append('<a href="review/thread_study/form/'+mode.cam(trial).name+'">下载整件铣牙试验副本</a>')
         body.append('<p>'+esc(note).replace('\n','<br>')+'</p>')
         if (trial/'ipw_repair/roundtrip.txt').is_file():
-            body.append('<p><a href="review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt">查看修复的 NX 小平面体</a> · <a href="review/thread_study/form/final_check/receipt.json">带槽工件逐道复查</a></p>')
+            body.append('<p><a href="review/thread_study/form/ipw_repair/XC_IPW_REPAIRED_REVIEW.prt">查看修复的 NX 小平面体</a> · <a href="review/thread_study/form/final_check/receipt.json">铣牙副本逐道复查</a></p>')
         if (trial/'final_check/receipt.json').exists():
             body.append('<p><a href="review/thread_study/form/final_check/receipt.json">试验件重开后各工序检查</a> · <a href="review/thread_study/form/raw_validation.json">原始 IPW 与刀具明细</a></p>')
-            body.append('<h2>带槽整件试验的工序检查</h2><table><tr><th>工序</th><th>刀具</th><th>检查</th><th>过切</th><th>刀柄碰撞</th></tr>')
+            body.append('<h2>整件试验的工序检查</h2><table><tr><th>工序</th><th>刀具</th><th>检查</th><th>过切</th><th>刀柄碰撞</th></tr>')
             items=load(trial/'final_check/receipt.json')
             for name in items['expected']:
                 row=items['checks'].get(name,{})
@@ -258,7 +275,7 @@ def report(folder,plan,record,receipt):
                 body.append('<tr>'+''.join('<td>'+esc(t)+'</td>' for t in cells)+'</tr>')
             body.append('</table>')
         body.append('<h2>原工艺保留记录（替换铣牙前）</h2>')
-        detail+=' 退刀槽试验 · '+note
+        detail+=(' 无槽铣牙 · ' if plain else ' 退刀槽试验 · ')+note
     if pending:
         body.append('<h2>原表暂缓与替代</h2>')
         for v in pending:

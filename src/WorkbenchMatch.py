@@ -420,7 +420,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
             except (KeyError,TypeError,IndexError,ValueError,OverflowError) as e:
                 return fallback('攻丝核对 · '+str(e)[:150])
             if dk.ream.requested(r,item) and (not ref or kind!='countersunk_through_bore'
-                or ref['sha256']not in (dk.ream.GROUPS.keys() | dk.back.GROUPS.keys()) or not dk.plate_scope(r)):
+                or ref['sha256']not in (dk.ream.GROUPS.keys() | dk.back.GROUPS.keys()) or not (dk.plate_scope(r) or dk.ream.mixed(r,item))):
                 return fallback('孔精加工要求尚无已验证的几何、工序或刀库，禁止按普通孔自动生成')
         if ref and role=='hole' and kind=='blind_bore' and d.get('cone_face_tags') and item['status']=='unknown':
             import WorkbenchCsvBoreMill as bm,WorkbenchCsvBores as bores,WorkbenchCsvTools as ct
@@ -439,7 +439,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
         if ref and role=='hole' and (kind=='countersunk_through_bore' or (kind==dk.blind.KIND and dk.blind.scope(r))):
             import WorkbenchCsvDrills as drills,WorkbenchCsvBores as bores
             h=ref['sha256']
-            if (h in drills.TABLES and drills.plate_scope(r) and (drills.ream.requested(r,item) or any(c.get('status')!='rejected' and c.get('source',{}).get('line') in drills.GROUPS[h]
+            if (h in drills.TABLES and (drills.plate_scope(r) or drills.ream.mixed(r,item)) and (drills.ream.requested(r,item) or any(c.get('status')!='rejected' and c.get('source',{}).get('line') in drills.GROUPS[h]
                     for c in r.get('original_hole_matches',{}).get(key,{}).get('candidates',[])))):
                 if drills.al.selected(bound['tool_library'],h):flags.append(drills.al.notice(bound['tool_library']))
                 elif not bores.selected(bound['tool_library'],h):return fallback('当前刀库与所选孔表不一致')
