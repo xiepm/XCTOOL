@@ -1,70 +1,44 @@
-# XCTOOL
+# XCTOOL · NX 2412 独立版 0.6.0
 
-Siemens NX 2412 的 XC 工作台源码初版。基于 v0.5.23，包含 C++ 停靠面板、功能区注册、Python 联动、加工副本检查和一组离线测试。当前为开发预览版，所有示例均未放行上机。
+[下载完整安装包 ZIP](https://github.com/xiepm/XCTOOL/archive/refs/heads/main.zip) · [离线操作说明](docs/XCTOOL_GUIDE.html) · [文件校验清单](payload.sha256)
 
-## 使用流程
+Windows x64，面向简体中文 NX 2412。需要已安装的 NX 加工模块、相应许可和随 NX 安装的 NX Open Python、run_journal。整件副本会另开 NX 批处理会话。实测版本为 NX 2412.1700。无需另装 Python、编译器、模圣、星空或旧版 XC。
 
-1. 在 NX 打开已经保存的零件，从「XC工作台」功能区打开面板。选「XCTOOL」或「模圣」作为当前功能来源。
-2. 在「输入准备」核对目标体、毛坯、加工坐标系、安全平面、刀具库及装夹。选刀库后使用「确认使用」。
-3. 进入「特征与工艺」，确认工艺模板及刀具匹配，打开「XCTOOL 自动编程」。符合前置条件时，可在副本上执行整件自动编程。
-4. 在「工艺优化」「仿真后处理」检查工序、刀路、过切、刀柄与检查体、顺序材料去除和补加工结果。核对设计、实物、装夹与机床后，另行审核输出。
-5. 在「资料输出」查看记录。遇到 REVIEW 时查看逐项证据，保留未解决的问题。
+## 三步安装
 
-## 编译与本地运行
+1. 下载整个 ZIP，在本地短路径完整解压，如 `D:\XCSetup`。保留目录结构。关闭 NX，双击根目录的 **Install.cmd**。安装过程离线运行，使用系统自带的 Windows PowerShell。若系统阻止运行来自网络的脚本，请按照所在单位的软件部署规则核验来源并取得运行许可。
+2. 若安装程序没有自动找到 NX，请选中本机 NX 2412 的 `NXBIN\ugraf.exe`。等到脚本显示安装完成，从桌面的 **NX 2412 - XCTOOL 0.6** 启动。功能区点 **XC工作台 → XC工作台**。
+3. 点 **输入准备 → 打开教学示例**。进入 **XC工作台 → 进入加工**，保存教学副本。若左侧切回工序导航器，再点工作台图标。
 
-Windows x64 下使用 Visual Studio 2022 C++ 工具链、Windows SDK 和 NX 2412 UGOPEN。建议使用英文路径和 x64 Developer PowerShell。只看界面时可省去 NX SDK。
+## 试跑第一件
 
-```powershell
-./scripts/build.ps1 -PreviewOnly
-./dist/v0523/XCtoolPreview.exe
-```
+示例内置带孔、槽、型腔和台阶的 CONTROL 工件。打开教学示例会复制文件并绑定 `XCWB_V9_Complex` 及三份吸盘工艺表。自己打开 PRT 时，先在「选择刀具库」选中刀库并点「确认使用」，在「打开工序模板」分别确认外形、框槽和孔加工配置。
 
-编译正式插件并执行两个 C++ 测试。注册前确认环境变量指向自己的 NX 安装和用户目录。关闭并重新启动 NX 后加载菜单。
+进入 **特征与工艺 → XCTOOL 自动编程**。确认实体和参数，等「特征与工序」窗口显示匹配结果。选择 **整件自动编程（副本）**，点击列表下方的 **整件自动编程**。在工作台返回的进度页面查看报告和工程。生成的刀路保存在任务目录的 `P4_TEST.prt`，原教学件的工序树不会随后台运算更新。详细步骤见工作台「图文操作说明」。
 
-```powershell
-./scripts/build.ps1 -NxRoot $env:UGII_BASE_DIR -RunTests
-./scripts/register.ps1 -NxUserDir $env:UGII_USER_DIR
-```
+## 随包资源
 
-使用同一注册脚本加 `-Uninstall` 移除本工作台注册项。不要用本仓库覆盖已有的 NX 自定义目录。
+| 类别 | 可选条目 | 按文件内容去重 |
+|---|---:|---:|
+| 刀具库 V1、V3、V6、V9 | 31 | 17 |
+| 外形表 | 20 | 16 |
+| 框槽表 | 12 | 10 |
+| 孔加工表 | 17 | 14 |
 
-### 环境依赖
+- 17 份刀库合计 1,972 条记录，跨库可能有同款刀具。教学用 V9 库有 199 条。包含夹持器、延长杆数据，自检读到 64 种组合。
+- 49 个工艺表入口对应 40 份不同内容。另有 9 份原生 NX 工序模板、3 份 XC 专用 PRT 模板、匹配规则、预编译 DLL、界面和[离线计算依赖](reproductions/README.md)。
+- 安装时按 SHA-256 核对分发文件。刀具和工艺数据在 `runtime/installed` 及 `runtime/xc` 下。带有历史来源名的文件夹用作数据目录。独立版通过 XCTOOL 直接读取，不调用商业插件程序。
+- 教学件在独立目录下进行了 NX 整件副本试验。保留 36 道工序，含 2 道自动补加工，重开后 36 道独立复查通过。9,781 个采样点内残料与疑似缺料均为 0，网格异常边为 0。
 
-| 内容 | 运行条件 |
-|---|---|
-| 面板与界面预览 | `src/*.cpp`、`src/*.hpp` 和 Windows 工具链 |
-| NX 交互及批处理 | NX Open、NX CAM 许可和 run_journal。Windows 端另用 Python 3.11 x64 执行网格分析 |
-| 本地工艺和刀库 | 原工程使用 `D:/XC_NXTOOLS` 下的 XC 执行模块及资源、`D:/MS_NXTOOLS` 的模圣数据及已安装的相关插件 |
-| 材料去除 | 原工程 P08 的 `nx_dataset_bridge`，由 WorkbenchMaterial.py 加载。默认搜索位置包含 `D:/AICNC/projects/08_mastercam_bridge/src` |
-| 现场输出 | 用户自己的机床、实刀、夹具、授权后处理和验证记录 |
+## 使用范围
 
-仓库不分发商业插件、厂商 CAD、零件、私有刀库、生产后处理或外部执行器。独立克隆可以编译工作台和运行界面预览。完整 CAM 运行依赖上表所列的本地环境。首次迁移时核对 WorkbenchLive.py、WorkbenchXctool.py、WorkbenchHolders.py、WorkbenchMaterial.py 和 WorkbenchP4Batch.py 内的路径。
+表格能读取、工艺命中、实际生成刀路、实物加工验证是四项不同的结果。只在满足条件的已保存单实体、空工序 CAM 副本上试算。示例采用虚拟刀柄和装夹，采样结果只对当前模型及测点有效。请另行核对真实刀具、螺纹牙型、机床与夹具。后处理使用目标电脑上已配置的 NX 后处理器。包内不包含 NX 软件、许可、外部插件 DLL 或特定机床的生产后处理。未批准直接上机。
 
-### Python 检查
+## 安装位置、维护与移除
 
-```powershell
-python -m pip install -r requirements-review.txt
-python -X utf8 -m pytest -q (Get-ChildItem tests/*Tests.py).FullName
-```
+默认目录为 `%LOCALAPPDATA%\XC_NX_060`，含空格、非 ASCII 文字等不适合 NX 菜单路径的情况会改用系统盘下的短目录。可用 `Install.cmd -Destination D:\XC060 -NxRoot "D:\Program Files\Siemens\NX2412"` 指定新路径。桌面快捷方式指向安装目录中的 `StartNX.cmd`。安装程序优先沿用已有的 UGII_USER_DIR，未设置时创建本用户专用目录。它只写入带独立名称的菜单和功能区文件。建议在解压目录外安装。
 
-## M8×1.25 单牙铣刀对照
-
-[Harvey Tool 882132 产品页与原厂 DXF](https://www.harveytool.com/products/tool-details-882132) 提供用于本次建模的轮廓。限定右旋、毫米、+Z、末道为单一已复核螺旋的两种样件，使用虚拟刀柄和检查板。在单独的 NX 批处理副本中重放。不会替换已有工程、输出 NC 或改变原验收结论。
-
-- 使用厂家原文件。已验证的 SHA-256 为 `0e656d9e7dabec0c89e1f55dc08eb50e5ddd526c5721df92a8c0289241e7fee4`。
-- 在原工程环境中，将该文件放到 `%LOCALAPPDATA%/XCtoolWorkbench/verification/Harvey_882132.dxf` 即启用附加复核。移出即可关闭。工作台自动复核使用当前用户目录下的 Programs/Python/Python311/python.exe，需在该解释器中安装分析依赖。
-- 对已有 `review/thread_study/sources.csv` 的检查目录，也可用以下命令重放到新目录。依次传入已有任务目录、原厂 DXF 和尚不存在的输出目录。
-
-```powershell
-python -X utf8 scripts/thread_form_replay.py $job $dxf $newOutputDirectory
-```
-
-查看 `native_check.json`、`witness.csv`、`ipw/comparison.json` 和 `independent_*/summary.txt`。后者为独立重建，保留 NX 原始记录。未验证完整有效牙长、螺纹公差和实际装夹。[查看五件样件的复测范围与未解决项](VALIDATION.md)。
-
-### 新增的检查选项
-
-每个适用螺纹沿 24 个角度抽取 7,680 个点，分别检查下端、中段和上端。对照表在 `section_check.csv`，`boundary` 单独统计。这个网格用于发现原疑点未覆盖的区域，不能作为完整牙型检验。
-
-- `--review-copy` 将已完成原生检查的试验刀路保存在独立的 `FORM_REVIEW_ONLY.prt`，随后重开核对刀具、工序与刀位。只有生成 `review_copy.sha256` 才代表这一步完成。该文件不构成放行证明。
-- `--aligned-ends` 复核两份已单独核对终端空间的参考实体。其他设计会拒绝执行。末端的实际刀尖可能低于螺纹名义底部，所以这个策略不会在通用工作台上自动应用。
-- `scripts/repair_ipw_copy.py` 在外部 Python 环境运行，参数依次为含 `final_ipw.json`、`comparison.json`、`fine.json` 的文件夹、对应的 `samples.json` 和一个新目录。仅处理局部开口、极短夹边和重合反向面。两档逐点检测全部保持一致后才写入 `review.txt`。超出支持范围时保留原网格并报错。输出 PLY 仅供诊断。
+- 无菜单时，检查是否运行了正确的 NX 版本和桌面快捷方式。企业部署的 NX 可能有单独的菜单目录策略。
+- 教学副本和任务记录在 `%LOCALAPPDATA%\XCtoolPortable` 下，整件报告在安装目录的 `runtime\xc\reports\P4` 下。跨电脑请重新选择和预览，旧任务记录绑定了原路径。
+- 退出 NX，运行 **Uninstall.cmd** 移除本版菜单和快捷方式。自定义目录请传入同样的 `-Destination`。卸载会保留工程、报告和安装文件。
+- 开发者可用 `scripts/build.ps1 -RunTests` 重新编译。更新 `bin/XCtoolWorkbench.dll` 和相关源文件后，运行 `python scripts/make_manifest.py` 重建校验清单。测试安装可向安装脚本传 `-Isolated -Destination D:\XCTrial060`，只在该目录生成 NX 用户配置。

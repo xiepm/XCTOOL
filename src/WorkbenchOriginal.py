@@ -16,6 +16,7 @@ def register(nx,rows):
             name=stage['template'];sub=stage['subtype']
             if name not in ('ms_cam_hole','ms_cam_frame'):raise ValueError('source outside catalogue')
             entry=db[name]
+            entry['source']=str(Path(source.__file__).resolve().parent/entry['source'])
             if entry['sha256']!=stage['native_sha256'] or sub not in entry['subtypes']:raise ValueError('source mismatch')
             templates[name]=entry
     for key,item in templates.items():

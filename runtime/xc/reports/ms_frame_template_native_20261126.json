@@ -1,0 +1,1042 @@
+{
+ "part": {
+  "tag": 210024,
+  "path": "reference/MS_NXTOOLS/Template/Cam/PartAutoCam/ms_cam_frame.prt",
+  "name": "ms_cam_frame"
+ },
+ "path": "reference/MS_NXTOOLS/Template/Cam/PartAutoCam/ms_cam_frame.prt",
+ "part_units": "1",
+ "is_modified": false,
+ "operations": [
+  {
+   "id": "TOP_SWEEP",
+   "name": "TOP_SWEEP",
+   "tag": 210473,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CURVE_TOP",
+   "name": "CURVE_TOP",
+   "tag": 210474,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CURVE_SIDE_R",
+   "name": "CURVE_SIDE_R",
+   "tag": 210489,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CURVE_SIDE_F",
+   "name": "CURVE_SIDE_F",
+   "tag": 210490,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "FACE_TOP",
+   "name": "FACE_TOP",
+   "tag": 210475,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "SHAPE_SIDE_FACE",
+   "name": "SHAPE_SIDE_FACE",
+   "tag": 210476,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONVEX_TOP_PLANE",
+   "name": "CONVEX_TOP_PLANE",
+   "tag": 210477,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONVEX_TOP_SUR",
+   "name": "CONVEX_TOP_SUR",
+   "tag": 279332,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONVEX_SIDE_FACE",
+   "name": "CONVEX_SIDE_FACE",
+   "tag": 210478,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONVEX_TOP_SIDE",
+   "name": "CONVEX_TOP_SIDE",
+   "tag": 210479,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONVEX_AREA",
+   "name": "CONVEX_AREA",
+   "tag": 210480,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONVEX_FLOOR",
+   "name": "CONVEX_FLOOR",
+   "tag": 210481,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONCAVE_AREA",
+   "name": "CONCAVE_AREA",
+   "tag": 210482,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONCAVE_FLOOR",
+   "name": "CONCAVE_FLOOR",
+   "tag": 210483,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONCAVE_TOP_PLANE",
+   "name": "CONCAVE_TOP_PLANE",
+   "tag": 210484,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONCAVE_SIDE_FACE",
+   "name": "CONCAVE_SIDE_FACE",
+   "tag": 210485,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PLANAR_CHAMFER",
+   "name": "PLANAR_CHAMFER",
+   "tag": 210486,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CAVITY_BODY",
+   "name": "CAVITY_BODY",
+   "tag": 210487,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CAVITY_ROUGH",
+   "name": "CAVITY_ROUGH",
+   "tag": 215481,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CAVITY_FLOOR",
+   "name": "CAVITY_FLOOR",
+   "tag": 215482,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "ZLEVEL_ROUGH",
+   "name": "ZLEVEL_ROUGH",
+   "tag": 215483,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "ZLEVEL_FINISH",
+   "name": "ZLEVEL_FINISH",
+   "tag": 215484,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "FACEMILL_FLOOR",
+   "name": "FACEMILL_FLOOR",
+   "tag": 215485,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PLANAR_MILL",
+   "name": "PLANAR_MILL",
+   "tag": 215486,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PLANAR_FLOOR",
+   "name": "PLANAR_FLOOR",
+   "tag": 215487,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "SPOT_DRILLING",
+   "name": "SPOT_DRILLING",
+   "tag": 210450,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "DRILLING",
+   "name": "DRILLING",
+   "tag": 210468,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "REAMING",
+   "name": "REAMING",
+   "tag": 210469,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "TAPPING",
+   "name": "TAPPING",
+   "tag": 210470,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "BORING",
+   "name": "BORING",
+   "tag": 210471,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "HOLE_MILLING",
+   "name": "HOLE_MILLING",
+   "tag": 210451,
+   "nx_type": "NXOpen.CAM.CylinderMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "DRILL_CHAMFER",
+   "name": "DRILL_CHAMFER",
+   "tag": 210472,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "THREAD_MILLING",
+   "name": "THREAD_MILLING",
+   "tag": 210452,
+   "nx_type": "NXOpen.CAM.ThreadMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "FACE_MILLING_MANUAL",
+   "name": "FACE_MILLING_MANUAL",
+   "tag": 210453,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PLANAR_PROFILE",
+   "name": "PLANAR_PROFILE",
+   "tag": 210454,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CLEANUP_CORNERS",
+   "name": "CLEANUP_CORNERS",
+   "tag": 210455,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "FINISH_WALLS",
+   "name": "FINISH_WALLS",
+   "tag": 210456,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PLANAR_TEXT",
+   "name": "PLANAR_TEXT",
+   "tag": 210457,
+   "nx_type": "NXOpen.CAM.Engraving",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "FIXED_CONTOUR",
+   "name": "FIXED_CONTOUR",
+   "tag": 279323,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONTOUR_TEXT",
+   "name": "CONTOUR_TEXT",
+   "tag": 279324,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "SPOT_FACING",
+   "name": "SPOT_FACING",
+   "tag": 210458,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PECK_DRILLING",
+   "name": "PECK_DRILLING",
+   "tag": 210459,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "COUNTERBORING",
+   "name": "COUNTERBORING",
+   "tag": 210460,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "COUNTERSINKING",
+   "name": "COUNTERSINKING",
+   "tag": 210461,
+   "nx_type": "NXOpen.CAM.Operation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "MANUAL_HOLE_MAKING",
+   "name": "MANUAL_HOLE_MAKING",
+   "tag": 279320,
+   "nx_type": "NXOpen.CAM.HoleMaking",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "HOLE_MAKING",
+   "name": "HOLE_MAKING",
+   "tag": 211387,
+   "nx_type": "NXOpen.CAM.HoleMaking",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "HOLE_MILL",
+   "name": "HOLE_MILL",
+   "tag": 211389,
+   "nx_type": "NXOpen.CAM.FeatureMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "VARIABLE_CONTOUR",
+   "name": "VARIABLE_CONTOUR",
+   "tag": 279321,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "VARIABLE_STREAMLINE",
+   "name": "VARIABLE_STREAMLINE",
+   "tag": 279325,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CONTOUR_PROFILE",
+   "name": "CONTOUR_PROFILE",
+   "tag": 279326,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "ZLEVEL_5AXIS",
+   "name": "ZLEVEL_5AXIS",
+   "tag": 210462,
+   "nx_type": "NXOpen.CAM.VariableZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "PLUNGE_MILLING",
+   "name": "PLUNGE_MILLING",
+   "tag": 210463,
+   "nx_type": "NXOpen.CAM.PlungeMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "REST_MILLING",
+   "name": "REST_MILLING",
+   "tag": 210464,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "ZLEVEL_PROFILE",
+   "name": "ZLEVEL_PROFILE",
+   "tag": 210465,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "ZLEVEL_CORNER",
+   "name": "ZLEVEL_CORNER",
+   "tag": 210466,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "CAVITY_MILL",
+   "name": "CAVITY_MILL",
+   "tag": 210467,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "FRAME_TEXT",
+   "name": "FRAME_TEXT",
+   "tag": 279327,
+   "nx_type": "NXOpen.CAM.SurfaceContour",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "飞顶面",
+   "name": "飞顶面",
+   "tag": 210488,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "面铣开放",
+   "name": "面铣开放",
+   "tag": 291530,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "面铣封闭",
+   "name": "面铣封闭",
+   "tag": 291531,
+   "nx_type": "NXOpen.CAM.FaceMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "底壁开放",
+   "name": "底壁开放",
+   "tag": 210491,
+   "nx_type": "NXOpen.CAM.VolumeBased25DMillingOperation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "底壁轮廓",
+   "name": "底壁轮廓",
+   "tag": 291535,
+   "nx_type": "NXOpen.CAM.VolumeBased25DMillingOperation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "底壁封闭",
+   "name": "底壁封闭",
+   "tag": 210492,
+   "nx_type": "NXOpen.CAM.VolumeBased25DMillingOperation",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "等高外形",
+   "name": "等高外形",
+   "tag": 210493,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "等高螺旋",
+   "name": "等高螺旋",
+   "tag": 210494,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "等高开放往复",
+   "name": "等高开放往复",
+   "tag": 210495,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "等高层切顺铣",
+   "name": "等高层切顺铣",
+   "tag": 291534,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "等高封闭往复",
+   "name": "等高封闭往复",
+   "tag": 291528,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "等高清角",
+   "name": "等高清角",
+   "tag": 291529,
+   "nx_type": "NXOpen.CAM.ZLevelMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "型腔开放",
+   "name": "型腔开放",
+   "tag": 291532,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "型腔封闭",
+   "name": "型腔封闭",
+   "tag": 291533,
+   "nx_type": "NXOpen.CAM.CavityMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "平面刻字",
+   "name": "平面刻字",
+   "tag": 291537,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  },
+  {
+   "id": "2D层切",
+   "name": "2D层切",
+   "tag": 291536,
+   "nx_type": "NXOpen.CAM.PlanarMilling",
+   "owning_part": {
+    "tag": 210024,
+    "path": "D:\\XC_NXTOOLS\\reference\\MS_NXTOOLS\\Template\\Cam\\PartAutoCam\\ms_cam_frame.prt",
+    "name": "ms_cam_frame"
+   },
+   "owner_matches_container": true,
+   "use_as_template": true,
+   "create_with_parent": false
+  }
+ ],
+ "cam_setup_tag": 215475,
+ "ownership_consistent": true,
+ "ok": true,
+ "source_left_loaded": true,
+ "load_policy": "retain_loaded",
+ "warnings": [
+  "Template retained in session to preserve loaded objects needed by Undo. The assistant does not automatically close source parts."
+ ]
+}

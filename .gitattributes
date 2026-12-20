@@ -18,3 +18,9 @@ runtime/** -text
 payload.sha256 text eol=lf
 scripts/register.ps1 -text
 scripts/uninstall.ps1 -text
+
+runtime/**/*.csv binary
+runtime/**/*.txt binary
+runtime/**/*.dlx binary
+runtime/**/*.py whitespace=cr-at-eol
+scripts/register.ps1 whitespace=cr-at-eol

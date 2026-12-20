@@ -19,8 +19,8 @@ PROFILE = dict(ipw=dict(needle_count=1500, chordal_tolerance_mm=.001,
 
 
 def _runtime():
-    candidates = [p/'src' for p in Path(__file__).resolve().parents]
-    candidates.append(Path('D:/AICNC/projects/08_mastercam_bridge/src'))
+    from WorkbenchPaths import P08
+    candidates = [P08]
     root = next((p for p in candidates if (p/'nx_dataset_bridge/nx_compiler/ipw_stream.py').is_file()), None)
     if root is None:
         raise RuntimeError('P08 IPW reader is not installed')

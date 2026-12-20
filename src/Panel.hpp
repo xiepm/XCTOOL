@@ -34,7 +34,7 @@ private:
     int selected_=-1;
     bool busy_=false;
     bool more_=false;
-    std::wstring provider_=L"MOSHENG";
+    std::wstring provider_=L"XCTOOL";
     std::array<HWND,2> providers_{};
     HWND providerLabel_=nullptr;
     void changeProvider(int index);

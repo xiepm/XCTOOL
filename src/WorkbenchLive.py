@@ -6,9 +6,9 @@ import os
 import sys
 import traceback
 
-XC = Path(r"D:\XC_NXTOOLS")
-MS = Path(r"D:\MS_NXTOOLS")
-DATA = Path(os.environ['LOCALAPPDATA']) / 'XCtoolWorkbench'
+_here=str(Path(__file__).resolve().parent)
+if _here not in sys.path:sys.path.insert(0,_here)
+from WorkbenchPaths import XC, INSTALLED as MS, DATA
 EXPIRED = '168f28ff10f803f07541fb53e38fc30d8dbf412199c702db7dbc9c653e9b9cd6'
 
 

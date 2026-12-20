@@ -309,7 +309,8 @@ def search(cfg,r,bound,context=None,*,recipes=()):
     if sha(cat)!=tm.INVENTORY_SHA:raise ValueError('NX 操作目录校验失败')
     native={}
     for name,q in json.loads(cat).items():
-        p=Path(q['source'])
+        p=Path(tm.__file__).resolve().parent/q['source']
+        q['source']=str(p)
         if p.is_file() and sha(p.read_bytes())==q['sha256']:native[name]=q
     import WorkbenchCsv as csv_binding
     db,csv_rows=csv_binding.inspect(index,native,names,bound['tool_library'])

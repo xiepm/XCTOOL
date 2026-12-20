@@ -294,7 +294,7 @@ def resolve(plan,nx):
             checked[h]=cv.validate_rows(meta,table,match.checked(meta))
         for a in r['stages']:
             key=a['template']
-            file=reg[key]['source']
+            file=str(Path(cfg.__file__).resolve().parent/reg[key]['source'])
             row=checked[h][a['line']]
             src=row['source']
             if (src['row_sha256']!=a['row_sha256'] or a['csv_sha256']!=h or

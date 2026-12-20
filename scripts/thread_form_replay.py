@@ -3,7 +3,7 @@ from pathlib import Path
 import os,sys,traceback,subprocess
 
 root=Path(__file__).resolve().parents[1]
-sys.path[:0]=[str(root/'src'),'D:/XC_NXTOOLS']
+sys.path[:0]=[str(root/'src'),str(root/'dist/v0523'),str(root/'runtime/xc')]
 
 def launch(job,model,target,review_copy=False,aligned_ends=False):
     from WorkbenchThreadTrial import FORM_SHA256,sha
@@ -11,8 +11,8 @@ def launch(job,model,target,review_copy=False,aligned_ends=False):
         raise ValueError('Need an existing P4 study and the supported vendor DXF')
     target.mkdir(parents=True,exist_ok=False)
     cfg=target/'journal_dirs.dat'
-    cfg.write_text('D:/XC_NXTOOLS\n','ascii')
-    nxdir=Path(os.environ.get('UGII_BASE_DIR','D:/Program Files/Siemens/NX2412'))
+    cfg.write_text((root/'runtime/xc').as_posix()+'\n','ascii')
+    nxdir=Path(os.environ['UGII_BASE_DIR'])
     env={**os.environ,'UGII_BASE_DIR':str(nxdir),'UGII_CUSTOM_DIRECTORY_FILE':str(cfg)}
     for k in ('UGII_USER_DIR','PYTHONHOME','PYTHONPATH'):env.pop(k,None)
     with (target/'run.log').open('xb')as log:

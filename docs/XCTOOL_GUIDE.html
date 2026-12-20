@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XCTOOL · 第一次编程</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6fa;color:#19354a;font:16px/1.7 'Microsoft YaHei',sans-serif}
+main{max-width:990px;padding:30px;margin:auto}header{background:#113b5f;color:white;padding:24px 30px;border-radius:12px}h1{font-size:30px;line-height:1.2;margin:14px 0}
+h2{font-size:21px;color:#0b557d}section{padding:12px 24px;margin:18px 0;background:white;border:1px solid #dae5ec;border-radius:10px}
+nav,aside{display:flex;gap:9px;align-items:center;flex-wrap:wrap}nav b{background:#e5eff7;color:#205171;padding:8px 14px;border-radius:6px}nav b.on{color:white;background:#0869ac}
+aside{padding:12px 16px;border-left:5px solid #e5a22a;background:#fff6e3}small{color:#b4e2ff}code{color:#06536d;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;margin-bottom:14px}td,th{text-align:left;padding:8px;border-bottom:1px solid #e1eaf1}
+li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-radius:3px}
+</style><main><header><small>XCTOOL 0.6.0　/　NX 2412 CAM　/　独立版</small>
+<h1>从打开教学件到查看刀路</h1>用随包的 CONTROL 教学件练习，程序会为你新建副本。</header>
+<section><h2>01　启动并准备教学件</h2>
+<nav><b class="on">XC工作台</b> → <b>XC工作台</b> → <b>输入准备</b> → <b>打开教学示例</b></nav>
+<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
+<li>打开教学示例后，进入 <strong>XC工作台 → 进入加工</strong>。若左侧切到了工序导航器，再点顶部的工作台图标。</li>
+<li>点工作台底部的 <strong>保存</strong>，保存当前教学副本。使用自己的模型时，先另存副本，核对 WORKPIECE、毛坯、MCS 与安全平面。</li></ol></section>
+<section><h2>02　核对已确认的资源</h2><table><tr><th>教学件绑定</th><th>名称</th></tr>
+<tr><td>刀库</td><td>XCWB_V9_Complex · V9 · 199 条</td></tr><tr><td>外形</td><td>外形加工-示范配置-吸盘</td></tr>
+<tr><td>框槽</td><td>XC增补-V9复杂吸盘框</td></tr><tr><td>孔加工</td><td>XC增补-V9复杂吸盘孔</td></tr></table>
+<p>更换刀库时在「选择刀具库」里选一行，点 <strong>确认使用</strong>。核对面板上方的当前刀库，再用「查看刀具」核对尺寸。到「特征与工艺 → 打开工序模板」逐类选择并确认。切换刀库不会重写已有工序。</p></section>
+<section><h2>03　选择整件副本</h2><nav><b>特征与工艺</b> → <b>XCTOOL 自动编程</b> → <b>确定</b> → <b class="on">整件自动编程</b></nav>
+<p>选择唯一可见实体，保留教学件的余量，点确定后等待分析。在「特征与工序」检查刀库、加工方向和检索结果。示例应显示检索 49 份表、去重 40 份、读取异常 0 份。</p>
+<p>检查生成方式为 <span class="field">整件自动编程（副本） ▾</span>，点击工序列表下方的「整件自动编程」。不要重复点击。NX 将启动独立批处理会话。</p>
+<aside>只有已保存、无现有工序、满足适配条件的零件能运行整件副本。只出现候选时，查看未匹配原因。模板可读取并不保证任意几何都能生成刀路。</aside></section>
+<section><h2>04　获取工程和报告</h2>
+<p>打开工作台返回的 <code>status.html</code>，再看整件报告和 <code>P4_TEST.prt</code>。后台副本的工序保存在该文件内。结果目录在安装目录的 <code>runtime/xc/reports/P4</code> 下。</p>
+<p>打开结果副本后，可在「特征与工艺」接入已存工程。核对工序、用刀与装夹，再进入「工艺优化」及「仿真后处理」检查。后处理使用目标电脑已配置的 NX 资源。</p>
+<aside>教学件采用虚拟刀柄和装夹。材料对比限于采样范围，螺纹牙型、实机行程、碰撞及最终后处理须按实际设备另行验证。示例不作上机放行。</aside></section>
+</main></html>

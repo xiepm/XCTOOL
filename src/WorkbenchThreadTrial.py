@@ -338,7 +338,7 @@ def optional_study(folder):
     try:
         dest.mkdir()
         trial(folder,dest,model)
-        exe=root.parents[1]/'Programs/Python/Python311/python.exe'
+        from WorkbenchPaths import PYTHON as exe
         env=os.environ.copy()
         for key in ('PYTHONHOME','PYTHONPATH'):env.pop(key,None)
         with (dest/'inspect.log').open('xb') as f:
@@ -352,6 +352,7 @@ def optional_study(folder):
 if __name__=='__main__':
     d,dest,model=[Path(arg).resolve()for arg in sys.argv[1:]]
     if dest!=(d/'review/thread_study/form').resolve():raise ValueError('unexpected analysis folder')
-    sys.path.append('D:/XC_NXTOOLS')
+    from WorkbenchPaths import XC
+    sys.path.insert(0,str(XC))
     sys.path.append(str(Path(os.environ['LOCALAPPDATA'])/'XCtoolWorkbench/verification/deps'))
     analyze(d,dest,model)

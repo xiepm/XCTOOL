@@ -1,0 +1,2 @@
+DialogSize_Width = 1100
+DialogSize_Height = 750

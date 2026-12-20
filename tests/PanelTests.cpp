@@ -98,8 +98,8 @@ int main() {
         Expect(FindControl(liveWindow,L"打开教学示例") && FindControl(liveWindow,L"解除等待"),"example and recovery visible");
         Invoke(liveWindow,L"帮助");
         Expect(last==L"v4.help","illustrated help route");
-        Invoke(liveWindow,L"设置毛坯（星空）");
-        Expect(last==L"v4.stock","stock button invokes explicit Xingkong route");
+        Invoke(liveWindow,L"设置毛坯（NX）");
+        Expect(last==L"v4.stock","stock button invokes native stock route");
         Invoke(liveWindow,L"设置加工零点");
         Expect(last==L"v4.origin_pick","datum button invokes graphical native command without numeric draft");
         Invoke(liveWindow,L"设置安全平面");
@@ -109,8 +109,8 @@ int main() {
         Invoke(liveWindow,L"选择刀具库");
         Expect(last==L"v4.library_list","explicit library selection");
         Expect(FindControl(liveWindow,L"确认使用"),"library confirm button");
-        Invoke(liveWindow,L"刀库管理");
-        Expect(last==L"v4.tools","native library manager preserved");
+        Invoke(liveWindow,L"查看刀具");
+        Expect(last==L"v4.tools","standalone tool list");
         const auto stage=online.stage;
         Invoke(liveWindow,L"XCTOOL");
         Expect(last==L"v4.provider" && online.stage==stage,"source keeps shared task");
@@ -120,7 +120,7 @@ int main() {
         Expect(FindControl(liveWindow,L"XCTOOL 自动编程") && !FindControl(liveWindow,L"模圣自动编程"),"XC provider labels");
         Invoke(liveWindow,L"打开工序模板");
         Expect(last==L"v4.methods" && FindControl(liveWindow,L"确认使用此模板"),"XC template confirmation route");
-        Invoke(liveWindow,L"模圣");
+        Expect(FindControl(liveWindow,L"模圣（外部）") && !IsWindowEnabled(FindControl(liveWindow,L"模圣（外部）")),"external plugin disabled");
         Invoke(liveWindow,L"特征与工艺");
         Invoke(liveWindow,L"打开特征几何");
         Expect(last==L"v4.recognize","recognition route");

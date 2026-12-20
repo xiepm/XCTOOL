@@ -90,7 +90,7 @@ def catalog(c,root):
 
 def posts(c,root):
     ret=[]
-    nxroot=Path(os.environ.get('UGII_CAM_POST_DIR') or r'D:\Program Files\Siemens\NX2412\MACH\resource\postprocessor')
+    nxroot=Path(os.environ.get('UGII_CAM_POST_DIR') or Path(os.environ['UGII_BASE_DIR'])/'MACH/resource/postprocessor')
     for base,folder,env,scope in [(nxroot,'','UGII_CAM_POST_DIR','原版菜单'),(root,POST,'MS_CAM_POST_DIR','附加库')]:
         try:_,raw=c._read(base,folder+'template_post.dat')
         except (OSError,c.ConfigError):continue

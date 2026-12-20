@@ -137,7 +137,7 @@ void Panel::buildLive() {
     line(hints[stage],Style::Muted,35);
     if(stage==0) {
         actions({{L"打开教学示例",call(L"v4.example")},{L"图文操作说明",call(L"v4.help")}});
-        actions({{L"选择零件",call(L"v4.select_part")},{L"设置毛坯（星空）",call(L"v4.stock")}});
+        actions({{L"选择零件",call(L"v4.select_part")},{L"设置毛坯（NX）",call(L"v4.stock")}});
         actions({{L"设置加工零点",call(L"v4.origin_pick")},{L"设置安全平面",call(L"v4.clearance_pick")}});
         actions({{L"记录机床和夹具",call(L"v4.resources")},{L"选择刀具库",[this]{liveCommand(L"v4.library_list");}}});
     } else if(stage==1) {
@@ -179,7 +179,7 @@ void Panel::buildLive() {
             actions({{L"默认策略检查",call(L"ms_check")},{L"选择刀库 / 外形",call(L"libraries")}});
             actions({{L"模圣刀具清单",call(L"ms_tools")},{L"XC 刀具清单",call(L"tools")}});
             actions({{L"恢复模圣配置",[this]{library_.clear();liveCommand(L"prepare");}}});
-            } else actions({{L"选择工艺模板",call(L"v4.methods")},{L"本工程刀具清单",call(L"v4.tools")}});
+            } else actions({{L"选择工艺模板",call(L"v4.methods")},{L"当前刀库清单",call(L"v4.tools")}});
         } else if(stage==1) {
             if(provider_==L"XCTOOL") actions({{L"源模板自动编程（外形/框/孔）",call(L"v4.source_create")}});
             if(provider_==L"MOSHENG") actions({{L"读取原生螺纹",call(L"v4.threads")},{L"标记选中曲面",call(L"v4.surfaces")}});
@@ -208,7 +208,7 @@ void Panel::buildLive() {
         std::vector<std::wstring> rows;
         for (const auto& item:liveRows_) rows.push_back(item.value);
         if(resultKind_==L"v4.library_list")
-            actions({{L"确认使用",call(L"v4.library_apply")},{L"刀库管理",call(L"v4.tools")}});
+            actions({{L"确认使用",call(L"v4.library_apply")},{L"查看刀具",call(L"v4.tools")}});
         list(rows,selected_,std::clamp(static_cast<int>(rows.size()),2,11),[this](int i){
             selected_=i;
             if ((resultKind_==L"libraries" || resultKind_==L"compare") && !liveRows_[i].label.empty()) {

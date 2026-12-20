@@ -63,7 +63,7 @@ def set_field(raw,rec,field,value):
 def derive(c,rows):
     import WorkbenchXctool as xc
     require(rows and all(len(r)==len(HEADER) for r in rows),'实测记录缺失')
-    require(xc.MEASURE_ROOT!=Path('D:/XC_NXTOOLS/workbench/XCWB_measurements') or
+    require(xc.MEASURE_ROOT!=xc.XC/'workbench/XCWB_measurements' or
             all(r[-1]!='NX test fixture only - no measurement' for r in rows),'仿真表不能作为实测刀库')
     name=rows[0][0]
     require(all(r[0]==name for r in rows),'每个校订版本只对应一份原库')

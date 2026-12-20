@@ -1,0 +1,64 @@
+"""Offline installation checks. Run with the private interpreter after extraction."""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import WorkbenchPaths as paths
+import WorkbenchP4Probe
+import WorkbenchThreadMesh
+import WorkbenchHolders as holders
+import WorkbenchXctool as xc
+import xc_part_process_config as cfg
+import xc_template_match as match
+
+
+def require(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+
+def check():
+    root = paths.ROOT
+    require(Path(sys.executable).resolve() == paths.PYTHON, 'Expected private Python')
+    for line in (root / 'payload.sha256').read_text('utf8').splitlines():
+        digest, name = line.split('  ', 1)
+        if name.startswith('reproductions/'):
+            continue
+        path = root / name
+        if name.startswith(('bin/', 'src/')):
+            path = root / 'dist/v0523' / path.name
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, name)
+    index = paths.XC / 'reports/xc534_native_templates.json'
+    require(hashlib.sha256(index.read_bytes()).hexdigest() == match.INVENTORY_SHA, 'NX template index')
+    native = json.loads(index.read_bytes())
+    for record in native.values():
+        source = (paths.XC / record['source']).resolve()
+        require(source.is_relative_to(paths.XC) and
+                hashlib.sha256(source.read_bytes()).hexdigest() == record['sha256'], str(source))
+    expected = {'tool_library': (31,17), 'shape': (20,16), 'frame': (12,10), 'hole': (17,14)}
+    state = dict(events=[], preferred_provider='XCTOOL')
+    choices = {'tool_library':'installed::XCWB_V9_Complex', 'shape':'installed::外形加工-示范配置-吸盘',
+               'frame':'supplement::XC增补-V9复杂吸盘框', 'hole':'supplement::XC增补-V9复杂吸盘孔'}
+    print('NX templates:', len(native))
+    for role, counts in expected.items():
+        records = xc.choices(cfg,role)
+        unique = {r['sha256']:r for r in records}
+        print(role, 'entries', len(records), 'distinct files', len(unique))
+        require(len(records) >= counts[0] and len(unique) >= counts[1], 'Incomplete '+role)
+        if role == 'tool_library':
+            size = sum(r['record_count'] for r in unique.values())
+            print('Cutter records:', size)
+            require(size >= 1972, 'Incomplete tool catalogs')
+        for rec in records:
+            require(Path(rec['path']).resolve().is_relative_to(root), 'Non-portable '+rec['name'])
+        xc.confirm(cfg,state,role,choices[role])
+    combinations = holders.combinations()
+    rows = holders.catalog_rows(cfg,state)
+    require(combinations and rows, 'Missing holders or V9 cutters')
+    print('V9 example rows:',len(rows),'holder combinations:',len(combinations))
+    print('PASS: offline runtime, template hashes and V9 example selection.')
+
+
+if __name__ == '__main__':
+    check()

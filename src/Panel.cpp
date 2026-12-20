@@ -115,6 +115,8 @@ void Panel::initControls() {
     providerLabel_ = Control(window_, L"STATIC", L"功能来源", SS_CENTERIMAGE);
     providers_[0]=Control(window_, L"BUTTON", L"模圣", WS_TABSTOP | BS_OWNERDRAW);
     providers_[1]=Control(window_, L"BUTTON", L"XCTOOL", WS_TABSTOP | BS_OWNERDRAW);
+    EnableWindow(providers_[0],FALSE);
+    SetWindowTextW(providers_[0], L"模圣（外部）");
     for (auto& stage : stages_) stage = Control(window_, L"BUTTON", L"", WS_TABSTOP | BS_OWNERDRAW);
     body_ = CreateWindowExW(WS_EX_CONTROLPARENT, BodyClass, L"阶段内容",
             WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_VSCROLL,
@@ -129,7 +131,7 @@ void Panel::initControls() {
 void Panel::refreshShell() {
     if (live_) {
         SetWindowTextW(nxStatus_,(L"NX "+context_.version+L"  ·  "+(context_.part.empty()?L"未打开部件":context_.part)).c_str());
-        SetWindowTextW(draftStatus_, L"毛坯：星空 · 安全平面：NX · v0.5.23");
+        SetWindowTextW(draftStatus_, L"XCTOOL 独立版 · NX 2412 · v0.6.0");
         for (int i=0;i<StageCount;++i) {
             SetWindowTextW(stages_[i],ShortTitles[i]);
             EnableWindow(stages_[i],i<5);

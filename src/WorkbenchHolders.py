@@ -11,7 +11,8 @@ import WorkbenchXctool as xc
 import xc_tool_assembly as assembly
 import xc_tool_presets as presets
 
-SOURCE = Path('D:/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement')
+from WorkbenchPaths import INSTALLED
+SOURCE = INSTALLED/'MosmData/MsAutoCamMassed/SysSource/ToolManagement'
 ATTRIBUTE = 'XC_ASSEMBLY_PLAN_SHA256'
 
 

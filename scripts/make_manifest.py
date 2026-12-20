@@ -1,0 +1,20 @@
+from pathlib import Path
+import hashlib
+ROOT = Path(__file__).resolve().parents[1]
+PATTERNS = ['src/*.py', 'src/*.json', 'bin/XCtoolWorkbench.dll', 'runtime/xc/*.py',
+    'runtime/xc/validation/*.py','runtime/xc/Application/dlxs/*.dlx','runtime/xc/Application/templates/*.prt',
+    'runtime/xc/reference/**/*','runtime/installed/**/*','runtime/p08/**/*.py',
+    'runtime/xc/workbench/XCWB_supplements/**/*','runtime/xc/workbench/XCWB_dedicated/**/*',
+    'runtime/xc/workbench/XCWB_pilotpacks/**/*','runtime/xc/reports/xc534_native_templates.json',
+    'runtime/xc/reports/ms_frame_template_native_20261126.json',
+    'examples/CONTROL.prt','docs/XCTOOL_GUIDE.html','reproductions/win64/*.whl','reproductions/win64/embed.zip',
+    'scripts/*.py','scripts/register.ps1','scripts/uninstall.ps1']
+def payload():
+    return sorted({p.relative_to(ROOT).as_posix() for pattern in PATTERNS for p in ROOT.glob(pattern)
+                   if p.is_file() and '__pycache__' not in p.parts})
+if __name__ == '__main__':
+    files = payload()
+    with (ROOT/'payload.sha256').open('w', encoding='utf8', newline='\n') as out:
+        for name in files:
+            out.write(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()+'  '+name+'\n')
+    print(len(files), 'files in payload.')

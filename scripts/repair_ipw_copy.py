@@ -2,9 +2,7 @@
 from pathlib import Path
 import sys,csv,os,argparse
 root=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(root/'src'))
-if 'LOCALAPPDATA' in os.environ:
-    sys.path.append(str(Path(os.environ['LOCALAPPDATA'])/'XCtoolWorkbench/verification/deps'))
+sys.path[:0]=[str(root/'src'),str(root/'dist/v0523'),str(root/'runtime/xc')]
 import WorkbenchMeshRepair as local
 from WorkbenchThreadMesh import export_ply
 from WorkbenchP4Probe import native_vertices,inspect_vertices

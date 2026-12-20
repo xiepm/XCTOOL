@@ -1,0 +1,100 @@
+﻿param([string]$NxRoot,[string]$Destination,[switch]$Isolated,[switch]$Uninstall)
+$ErrorActionPreference='Stop'
+$source=Split-Path -Parent $PSScriptRoot
+if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
+if (-not $Destination) {
+    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_060'
+    if($Destination -notmatch '^[A-Za-z]:[\\/][A-Za-z0-9_.\\/-]{1,66}$'){
+        $Destination=Join-Path $env:SystemDrive ('XC_NX_060_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
+    }
+}
+$Destination=[IO.Path]::GetFullPath($Destination)
+if($Destination -notmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]{1,66}$'){throw 'Choose a short ASCII install directory without spaces.'}
+$receipt=Join-Path $Destination 'installation.json'
+if ($Uninstall) {
+    if(!(Test-Path -LiteralPath $receipt)){ throw 'No XCTOOL installation record.' }
+    $saved=Get-Content -LiteralPath $receipt -Encoding UTF8 -Raw | ConvertFrom-Json
+    & (Join-Path $Destination 'scripts/register.ps1') -NxUserDir $saved.UserDir -Uninstall
+    if($saved.OwnVariable -and [Environment]::GetEnvironmentVariable('UGII_USER_DIR','User') -eq $saved.UserDir){
+        [Environment]::SetEnvironmentVariable('UGII_USER_DIR',$null,'User')
+    }
+    if($saved.Shortcut -and (Test-Path -LiteralPath $saved.Shortcut)){
+        $link=(New-Object -ComObject WScript.Shell).CreateShortcut($saved.Shortcut)
+        if($link.TargetPath -eq (Join-Path $Destination 'StartNX.cmd')){Remove-Item -LiteralPath $saved.Shortcut}
+    }
+    Write-Host "已移除插件入口，工程和数据保留在 $Destination"
+    return
+}
+if(!$NxRoot) {
+    $candidates=@($env:UGII_BASE_DIR,"$env:ProgramFiles\Siemens\NX2412")
+    foreach($drive in [IO.DriveInfo]::GetDrives()){
+        if($drive.DriveType -eq 'Fixed'){$candidates+=@("$($drive.Name)Program Files\Siemens\NX2412","$($drive.Name)Siemens\NX2412")}
+    }
+    foreach($v in ($candidates | Where-Object {$_ -and $_ -match '2412'})){
+        if(Test-Path -LiteralPath "$v\NXBIN\ugraf.exe"){$NxRoot=$v;break}
+    }
+    if(!$NxRoot){
+        Add-Type -AssemblyName System.Windows.Forms
+        $dialog=New-Object Windows.Forms.OpenFileDialog
+        $dialog.Title='请选 NX 2412 目录里的 NXBIN\ugraf.exe'
+        $dialog.Filter='NX 2412|ugraf.exe'
+        if($dialog.ShowDialog() -ne 'OK'){throw 'Cancelled'}
+        $NxRoot=Split-Path -Parent (Split-Path -Parent $dialog.FileName)
+    }
+}
+$NxRoot=[IO.Path]::GetFullPath($NxRoot).TrimEnd('\')
+foreach($f in 'NXBIN/ugraf.exe','NXBIN/run_journal.exe','MACH/resource/library/tool/metric/tool_database.dat'){
+    if(!(Test-Path -LiteralPath (Join-Path $NxRoot $f))){throw "找不到 NX 2412 CAM 文件 $NxRoot\$f"}
+}
+Write-Host "NX 2412  $NxRoot"
+Write-Host "XCTOOL   $Destination"
+$payload=Join-Path $source 'payload.sha256'
+$python=Join-Path $Destination 'runtime/python/python.exe'
+$old=$null
+if(Test-Path -LiteralPath $Destination){
+    if(!(Test-Path -LiteralPath $receipt)){throw "目录已存在，请指定新的空路径 -Destination。$Destination"}
+    $old=Get-Content -LiteralPath $receipt -Encoding UTF8 -Raw | ConvertFrom-Json
+    if(($old.Manifest -ne (Get-FileHash -LiteralPath $payload).Hash) -or ([bool]$old.Isolated -ne [bool]$Isolated)){throw '已有不同版本。为保留项目，请使用另一个安装目录。'}
+} else {
+    $zip=Join-Path $source 'reproductions/win64/embed.zip'
+    if((Get-FileHash -LiteralPath $zip).Hash -ne '009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b'){throw 'Python archive checksum failed'}
+    Write-Host '正在校验安装包和展开离线环境…'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Split-Path -Parent $python))
+    & $python -X utf8 (Join-Path $source 'scripts/install_runtime.py') $source $Destination
+    if($LASTEXITCODE){throw "安装包不完整，未注册插件。请重新解压后重试。$Destination"}
+}
+& $python -X utf8 (Join-Path $Destination 'scripts/check_runtime.py')
+if($LASTEXITCODE){throw '刀库或模板检查未通过，未注册插件。'}
+$own=$false
+$userDir=$env:UGII_USER_DIR
+if($Isolated -or !$userDir){
+    $userDir=Join-Path $Destination 'nxuser'
+    $own=!$Isolated
+} elseif($old -and $old.OwnVariable -and $old.UserDir -eq $userDir){ $own=$true }
+[void][IO.Directory]::CreateDirectory($userDir)
+& (Join-Path $Destination 'scripts/register.ps1') -NxUserDir $userDir
+$start=Join-Path $Destination 'StartNX.cmd'
+$launcher=@'
+@echo off
+setlocal
+set "UGII_USER_DIR=@USERDIR@"
+set "UGII_BASE_DIR=@NXBASE@"
+start "" "%UGII_BASE_DIR%\NXBIN\ugraf.exe"
+'@
+[IO.File]::WriteAllText($start,$launcher.Replace('@USERDIR@',$userDir).Replace('@NXBASE@',$NxRoot),[Text.Encoding]::Default)
+$shortcut=$null
+if(!$Isolated){
+    if($own){[Environment]::SetEnvironmentVariable('UGII_USER_DIR',$userDir,'User')}
+    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.6.lnk'
+    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    if((Test-Path -LiteralPath $shortcut) -and $link.TargetPath -ne $start){throw "已有同名快捷方式：$shortcut"}
+    $link.TargetPath=$start
+    $link.WorkingDirectory=$Destination
+    $link.IconLocation="$NxRoot\NXBIN\ugraf.exe,0"
+    $link.WindowStyle=7
+    $link.Save()
+}
+@{UserDir=$userDir; OwnVariable=$own; Shortcut=$shortcut; Isolated=[bool]$Isolated; Manifest=(Get-FileHash -LiteralPath $payload).Hash} |
+    ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding UTF8
+Write-Host '安装完成。重新启动 NX，打开 XC工作台 → XC工作台 → 打开教学示例。' -ForegroundColor Green

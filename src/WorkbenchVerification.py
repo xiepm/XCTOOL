@@ -2,7 +2,7 @@
 import time,sys
 from pathlib import Path
 
-BRIDGE=Path(r'D:\NXTEST\CAD-Agent-Hub\MCP\UG')
+BRIDGE=Path(__file__).resolve().parent/'optional_bridge'
 def verdict(rows):
     if not rows:return 'NOT_RUN'
     if any(x.get('status')=='ERROR' for x in rows):return 'ERROR'
@@ -37,7 +37,10 @@ def run(part,setup,ops,nx):
     result['gouge']['nonuniform_allowances_verified']=False
     result['gouge']['holder_check_requested']=True
     try:
-        if not (BRIDGE/'nx_remote_ops.py').is_file():raise RuntimeError('P08 NX bridge not installed')
+        if not (BRIDGE/'nx_remote_ops.py').is_file():
+            result['machine_collision']=dict(status='BLOCKED',blockers=['machine_model_and_setup_not_verified'])
+            result['gouge']['holder_coverage']='UNKNOWN'
+            return result
         if str(BRIDGE) not in sys.path:sys.path.append(str(BRIDGE))
         import nx_remote_ops as bridge
         ready=bridge._machine_simulation_readiness(dict(operation_names=[o.Name for o in ops],

@@ -171,7 +171,8 @@ def start(path,nx_dir):
     if not runner.is_file():raise ValueError('无法定位 NX 批处理程序')
     folder=path.parent
     dirs=folder/'journal_dirs.dat'
-    dirs.write_text('D:/XC_NXTOOLS\n','ascii')
+    from WorkbenchPaths import XC
+    dirs.write_text(XC.as_posix()+'\n','ascii')
     env={**os.environ,'UGII_BASE_DIR':str(nx_dir),'UGII_CUSTOM_DIRECTORY_FILE':str(dirs)}
     for k in ('UGII_USER_DIR','PYTHONHOME','PYTHONPATH'):env.pop(k,None)
     if json.loads(Path(path).read_bytes()).get('mode')=='original_templates':
@@ -219,7 +220,9 @@ def edge_note(folder):
 def worker(job):
     import NXOpen as nx,NXOpen.CAM,NXOpen.UF,NXOpen.Features,NXOpen.Layer
     folder=job.parent
-    sys.path[:0]=[str(Path(__file__).resolve().parent),'D:/XC_NXTOOLS']
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from WorkbenchPaths import XC
+    sys.path.insert(1,str(XC))
     import WorkbenchAutoCam as auto,WorkbenchXctool as xc,xc_part_process_config as cfg,WorkbenchP4 as p4
     s=nx.Session.GetSession()
     if not s.IsBatch or s.Parts.Work is not None:raise ValueError('只能在独立的 NX 批处理会话中验证')

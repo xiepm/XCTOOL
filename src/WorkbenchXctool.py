@@ -5,12 +5,12 @@ from pathlib import Path
 import MosmNative as m
 from MosmCatalog import read_catalog,index_tools
 
-INSTALLED_ROOT=Path('D:/MS_NXTOOLS')
-SUPPLEMENT_ROOT=Path('D:/XC_NXTOOLS/workbench/XCWB_supplements')
+from WorkbenchPaths import XC, INSTALLED as INSTALLED_ROOT
+SUPPLEMENT_ROOT=XC/'workbench/XCWB_supplements'
 
-DEDICATED_ROOT=Path('D:/XC_NXTOOLS/workbench/XCWB_dedicated')
-PILOT_ROOT=Path('D:/XC_NXTOOLS/workbench/XCWB_pilotpacks')
-MEASURE_ROOT=Path('D:/XC_NXTOOLS/workbench/XCWB_measurements')
+DEDICATED_ROOT=XC/'workbench/XCWB_dedicated'
+PILOT_ROOT=XC/'workbench/XCWB_pilotpacks'
+MEASURE_ROOT=XC/'workbench/XCWB_measurements'
 
 ROLES={'tool_library':'刀库','shape':'外形模板','frame':'框模板','hole':'孔模板'}
 

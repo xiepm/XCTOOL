@@ -529,7 +529,7 @@ def verify(ctx,ops,nx,folder,stage,state):
 
 def inspect_stock(folder,ctx,stage,result):
     import os,subprocess
-    exe=Path(os.environ.get('LOCALAPPDATA',''))/'Programs/Python/Python311/python.exe'
+    from WorkbenchPaths import PYTHON as exe
     if not exe.is_file():raise RuntimeError('缺少 VTK 分析环境')
     b=ctx['bounds']
     scale=probe_offset(ctx)

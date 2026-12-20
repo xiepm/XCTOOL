@@ -26,7 +26,7 @@ BINDINGS={
  'replay':('MS_CAM_REPLAY_PATH_BTN',None),
  'native_post':('MS_CAM_POST_SHEET_BTN',None),
 }
-LABELS={'clearance_pick':'设置安全平面','origin_pick':'图形选择加工基准','stock':'星空创建包容块','tools':'刀具库','recognize':'加工区域','methods':'加工方法',
+LABELS={'clearance_pick':'设置安全平面','origin_pick':'图形选择加工基准','stock':'NX 工件毛坯','tools':'刀具库','recognize':'加工区域','methods':'加工方法',
         'create':'自动编程','edit':'工序参数','numbers':'刀号管理','replay':'刀轨回放','native_post':'后处理'}
 
 def validate_pre_drill(part,session,nx,live):
@@ -83,7 +83,7 @@ def task_path(live,part):
 
 def load_task(path):
     if path.exists():return json.loads(path.read_text(encoding='utf8'))
-    return dict(schema='xcwb.task/1.0',preferred_provider='MOSHENG',events=[],pending=None,production_release=False)
+    return dict(schema='xcwb.task/1.0',preferred_provider='XCTOOL',events=[],pending=None,production_release=False)
 
 def number_plan(records,all_tools,minimum=1,maximum=999):
     m.require(isinstance(minimum,int) and isinstance(maximum,int) and 1<=minimum<=maximum<=999,
@@ -277,15 +277,22 @@ def invoke_clearance(provider,state,nx,session,part,live,action='clearance_pick'
     import NXOpen.UF
     uf=nx.UF.UFSession.GetUFSession()
     _,tags=uf.UiOnt.AskSelectedNodes()
-    target=select_clearance_mcs(setup,tags or [],nx.CAM)
+    if action=='stock':
+        groups=[g for g in setup.CAMGroupCollection if type(g).__name__ in ('MillGeometry','FeatureGeometry') or
+                (type(g).__name__=='NCGroup' and g.Name.upper().startswith('WORKPIECE'))]
+        chosen=[g for g in groups if g.Tag in (tags or [])]
+        candidates=chosen or groups
+        m.require(len(candidates)==1,'请在几何视图选择一个 WORKPIECE 工件组，再设置毛坯。')
+        target=candidates[0]
+    else:target=select_clearance_mcs(setup,tags or [],nx.CAM)
     ui=nx.UI.GetUI()
     uf.UiOnt.SwitchView(uf.UiOnt.TreeMode.GEOMETRY_MODE)
     ui.SelectionManager.ClearGlobalSelectionList()
     ui.SelectionManager.RequestSelections([target])
     _,selected=uf.UiOnt.AskSelectedNodes()
-    m.require(set(selected or [])=={target.Tag},'无法选中目标 MCS，请在工序导航器几何视图选中 '+str(target.Name)+' 后重试')
+    m.require(set(selected or [])=={target.Tag},'无法选中目标，请在工序导航器几何视图选中 '+str(target.Name)+' 后重试')
     button=ui.MenuBarManager.GetButtonFromName('UG_CAM_ONT_EDIT')
-    m.require(button is not None and str(button.ButtonAvailability)=='0' and str(button.ButtonSensitivity)=='0','NX 编辑 MCS 当前不可用，请先结束其他原生窗口')
+    m.require(button is not None and str(button.ButtonAvailability)=='0' and str(button.ButtonSensitivity)=='0','NX 几何编辑当前不可用，请先结束其他原生窗口')
     event=dict(action_id=action,requested_provider=provider,actual_provider='NX',
                implementation_ref='UG_CAM_ONT_EDIT',
                target_mcs=dict(tag=int(target.Tag),name=str(target.Name)),
@@ -293,11 +300,11 @@ def invoke_clearance(provider,state,nx,session,part,live,action='clearance_pick'
     state['pending']=event
     m.write_json(task_path(live,part),state)
     try:
-        m.require(ui.DialogTester.InvokeMenuButtonAction(button),'NX 未接受编辑 MCS 命令')
+        m.require(ui.DialogTester.InvokeMenuButtonAction(button),'NX 未接受几何编辑命令')
     except Exception as exc:
         event['lifecycle_state']='FAILED';event['error']=str(exc)
         state['events'].append(event);state['pending']=None
-        raise ValueError('NX MCS 窗口调用失败：'+str(exc))
+        raise ValueError('NX 几何编辑窗口调用失败：'+str(exc))
     return finish_native_call(state,nx,part,live)
 
 def clearance_feedback(event,after):
@@ -326,7 +333,8 @@ def clearance_feedback(event,after):
 
 def project_root():
     here=Path(__file__).resolve()
-    return next(p for p in here.parents if (p/'src/WorkbenchLive.py').is_file())
+    from WorkbenchPaths import ROOT
+    return ROOT
 
 def pending_message(state):
     event=state.get('pending') or {}
@@ -343,7 +351,7 @@ def resolve_pending(event,now,cancel=False,dialog_closed=False):
     label=LABELS.get(event['action_id'],event['action_id'])
     if changed:message=label+'：检测到变化，请核对结果'
     elif release and event['action_id']=='stock':
-        message='星空毛坯未生成或未修改；窗口已结束，请核对实体选择'
+        message='毛坯未生成或未修改，请核对 WORKPIECE 的毛坯设置'
     elif release:message=label+'：未检测到工程变化，已保留原状态，可继续下一项'
     else:message=label+'：尚未检测到结果；窗口已关闭时可点“解除等待”继续'
     return updated,release,message
@@ -382,7 +390,7 @@ def reconcile_native(state,nx,part,live,reason):
     m.write_json(task_path(live,part),state)
     lines=[message]
     try:
-        if event['action_id']=='stock':lines.extend(stock_feedback(event['before'],now))
+        if event['action_id']=='stock':lines.append('请在 WORKPIECE 的毛坯几何中复核选择。设置变更后请重新生成并检查刀路。')
         if event['action_id']=='clearance_pick':lines.extend(clearance_feedback(event,now))
         if event['action_id']=='origin_pick':lines.extend(origin_feedback(event['before'],now))
         if event['action_id']=='create' and changed:
@@ -446,28 +454,23 @@ def origin_feedback(before,after):
 def open_example(live,nx,session,provider='MOSHENG',c=None):
     import uuid
     if provider=='XCTOOL':
-        source=project_root()/'examples/xctool/v523/02_SUCTION_COMPLEX_CAM_READY.prt'
-        manifest=json.loads((source.parent/'manifest.json').read_text(encoding='utf8'))
-        m.require(source.is_file() and m.sha(source.read_bytes())==manifest['ready_sha256'],'XCTOOL 示例文件缺失或变化')
-        import WorkbenchHolders as holders
-        for bound in manifest.get('xc_tool_assemblies',{}).values():holders.validate_binding(bound)
-        folder=live.DATA/'Examples'/('XC_'+time.strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:6])
-        folder.mkdir(parents=True,exist_ok=False)
-        target=folder/('XCWB_LEARN_XC_'+uuid.uuid4().hex[:8]+'.prt');shutil.copyfile(source,target)
+        source=project_root()/'examples/CONTROL.prt'
+        m.require(source.is_file(),'缺少教学件，请重新安装完整包')
+        folder=live.DATA/'Examples'/('XC_'+uuid.uuid4().hex[:10])
+        folder.mkdir(parents=True)
+        target=folder/('XC_CONTROL_'+uuid.uuid4().hex[:8]+'.prt')
+        shutil.copyfile(source,target)
         p,status=session.Parts.OpenBaseDisplay(str(target));status.Dispose()
         state=load_task(task_path(live,p));state['preferred_provider']='XCTOOL'
-        state['xc_selection']=manifest['xc_selection']
-        state['xc_tool_assemblies']=manifest.get('xc_tool_assemblies',{})
-        import WorkbenchThreads as threads
-        state['xc_threads']=threads.load(p)
-        m.require(len(state['xc_threads']['bindings'])==manifest.get('thread_holes',0),'教学工程螺纹绑定数量不符')
-        threads.resolved(p,nx,xc.selected_item(c,state,'tool_library'))
+        for role,key in [('tool_library','installed::XCWB_V9_Complex'),
+                         ('frame','supplement::XC增补-V9复杂吸盘框'),
+                         ('hole','supplement::XC增补-V9复杂吸盘孔'),
+                         ('shape','installed::外形加工-示范配置-吸盘')]:
+            xc.confirm(c,state,role,key)
         m.write_json(task_path(live,p),state)
-        rows=batch_dispatch('existing','','XCTOOL',state,live,c,nx,session,p)
-        return ['已打开 XCTOOL 独立教学副本 · %d 道工序；原工程保留打开'%manifest['operations'],str(target),
-                '源件吸盘/窄台阶/球面/盲孔/贯穿螺纹共 %d 道有效刀路，材料网格及现成后处理已有实测；练习副本需重新运行以绑定本次任务。'%manifest['toolpath_valid'],
-                '本例含 M8×1.25 明确螺纹参数和相邻底孔/攻丝，以及 R3、D2.5 两套虚拟装配；4 道装配检查已有实测。实物配合、夹具、整机和全表面残料未验收。']+[x.split('\t',1)[-1] for x in rows]
-
+        return ['已打开教学副本，示例预选 XCWB_V9_Complex 及吸盘组合。',
+                '进入加工后先保存教学副本，再选“特征与工艺 → XCTOOL 自动编程 → 整件自动编程（副本）”。',
+                '示例使用虚拟装夹，仅供软件练习。',str(target)]
     source=project_root()/'examples/complex/02_COMPLEX_CAM_READY.prt'
     manifest=json.loads((source.parent/'manifest.json').read_text(encoding='utf8'))
     m.require(source.is_file() and m.sha(source.read_bytes())==manifest['ready_sha256'],'示例文件缺失或变化，请查看图文说明')
@@ -515,6 +518,14 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         preferred=state.get('preferred_provider',provider)
         status=xc.status_row(c,live,state) if preferred=='XCTOOL' else tool_library.status_row(c,live,state)
         return [row(preferred,'@provider'),status]
+    if provider=='XCTOOL' and action=='tools':
+        import WorkbenchHolders as holders
+        tools=holders.catalog_rows(c,state)
+        lines=['当前刀库共 %d 条，刀柄选择请进入“工艺优化 → 刀柄装配”。'%len(tools)]
+        for tool,why in tools:
+            d=tool['dimensions_mm']
+            lines.append(holders.display(tool)+' · D%g R%g L%g FL%g'%(d['D'],d['R'],d['L'],d['FL'])+(' · '+why if why else ''))
+        return done(lines)
     if provider=='XCTOOL' and action in ('library_list','library_apply','methods','method_apply'):
         m.require(part is not None,'请先打开零件')
         m.require(not state.get('pending'),pending_message(state))
@@ -638,7 +649,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         if state['pending']:return done(['请先结束当前动作并刷新结果，再切换来源'])
         state['preferred_provider']=provider
         return done(['功能来源已切换；当前工程和五阶段状态保持不变'])
-    if action=='clearance_pick' or (action=='origin_pick' and provider=='XCTOOL'):
+    if action=='clearance_pick' or (action in ('origin_pick','stock') and provider=='XCTOOL'):
         m.require(not state['pending'],pending_message(state))
         try:return done(invoke_clearance(provider,state,nx,session,part,live,action))
         finally:m.write_json(path,state)
@@ -672,7 +683,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         m.require(part is not None,'请先在顶部 NX打开 选择零件')
         select_target_part(nx.UI.GetUI(),part)
         return done(['已选中当前目标实体 · '+part.Leaf,
-                     '星空毛坯窗口会重新拾取：选择“实体”，再点零件，看到外包框后确定'])
+                     '进入加工后，点“设置毛坯（NX）”，在 WORKPIECE 中指定部件和毛坯'])
     if action=='save':
         m.require(part is not None and part.FullPath,'请先在 NX 另存为，确定工程位置')
         save=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue);save.Dispose()
@@ -682,7 +693,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         messages={
             'origin':'请在 NX 工序导航器“几何”中编辑 MCS，确认原点和方向；WCS 与 MCS 不自动同步。此来源的直接编辑入口待接通。',
             'clearance':'请在 NX 的 MCS 对话框设置安全平面；当前来源没有已核验的独立安全高度入口。',
-            'resources':'机床：850；控制器：新代（具体型号待确认）。请在 NX 确认机床、夹具与装夹；V9 吸盘模板不等同实际夹具。',
+            'resources':'机床和控制器待确认。请在 NX 确认机床、夹具与装夹；V9 吸盘模板不等同实际夹具。',
             'requirements':'请在任务文件中核对材料、数量、单位、图纸版本、公差和特殊要求。未提供的要求保持待确认。'}
         state['events'].append(dict(action_id=action,requested_provider=provider,actual_provider=None,lifecycle_state='UNAVAILABLE',time=time.time()))
         return done([messages[action]])
@@ -790,6 +801,18 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         import WorkbenchSemantics
         result=WorkbenchSemantics.transfer_threads(part,session)
         state['events'].append(dict(action_id='threads',actual_provider='INTERNAL',result=result,time=time.time()))
+    if action=='create' and provider=='XCTOOL' and part is not None and part.IsModified and part.FullPath and Path(part.FullPath).is_file():
+        reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 保存当前零件',nx.NXMessageBox.DialogType.Question,
+            '当前零件有修改。是否先保存 '+str(part.Leaf)+'，再开始自动编程？\n选择“否”可继续查看匹配结果，整件副本需要已保存的零件。')
+        if reply==1:
+            saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
+            try:
+                m.require(saved.NumberUnsavedParts==0 and not part.IsModified,'零件没有保存成功，请在 NX 中另存后重试')
+            finally:saved.Dispose()
+            state['saved_part_sha256']=m.sha(Path(part.FullPath).read_bytes())
+            m.write_json(path,state)
+        elif reply!=2:
+            return done(['已取消，未保存零件'])
     if action in ('create','source_create'):
         # The user initiates a fresh native batch, captured before any third-party change.
         batch_dispatch('begin','',provider,state,live,c,nx,session,part)
