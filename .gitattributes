@@ -5,3 +5,16 @@
 *.hpp text eol=crlf
 *.json -text
 *.json whitespace=cr-at-eol
+
+runtime/** -text
+*.dll binary
+*.prt binary
+*.whl binary
+*.zip binary
+*.ms binary
+*.dlx -text
+*.cmd text eol=crlf
+*.html text eol=lf
+payload.sha256 text eol=lf
+scripts/register.ps1 -text
+scripts/uninstall.ps1 -text

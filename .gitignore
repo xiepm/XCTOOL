@@ -17,3 +17,13 @@ __pycache__/
 *.x_t
 *.pyd
 *.ply
+
+/runtime/xc/reports/*
+!/runtime/xc/reports/ms_frame_template_native_20261126.json
+!/runtime/xc/reports/xc534_native_templates.json
+/runtime/python/
+/runtime/xc/workbench/XCWB_xctool_resources/
+/runtime/xc/workbench/XCWB_resources/
+/runtime/xc/logs/
+/runtime/xc/exports/
+/runtime/xc/receipts/
