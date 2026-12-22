@@ -149,6 +149,7 @@ void Panel::buildLive() {
         actions({{L"打开特征几何",call(L"v4.recognize")},{L"打开工序模板",call(L"v4.methods")}});
         actions({{provider_==L"MOSHENG"?L"模圣自动编程":L"XCTOOL 自动编程",call(L"v4.create")},{L"接入已存工程",call(L"v4.existing")}});
         if(provider_==L"XCTOOL") actions({{L"设置螺纹孔",call(L"v4.thread_pick")},{L"查看螺纹设置",call(L"v4.thread_list")}});
+        if(provider_==L"XCTOOL") actions({{L"查看本批检查报告",call(L"v4.current_report")}});
         line(provider_==L"MOSHENG"?L"核对吸盘组合、对应 V9 刀库、工件与 MCS。":L"先优化面并确认零点，再预览工序。默认生成到当前工程，也可选副本试算。",Style::Muted,38);
     } else if(stage==2) {
         actions({{L"查看问题",call(L"v4.issues")},{L"修改工序",call(L"v4.edit")}});

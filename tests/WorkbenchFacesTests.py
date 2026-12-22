@@ -63,3 +63,50 @@ def test_warnings_and_missing_checks_stay_visible():
     q=current.summarize(a)
     assert 'STOCK' in q['warnings'] and q['pending']==['H_A']
     assert q['scan']['stock'] is None and q['unresolved'] is None
+
+
+def good_replay():
+    return dict(source='SRC_01',passed=True,matched=True,part_tags=[11],guard_tags=[17],
+                original_clsf='abc',source_sha256='abc',path_unchanged=True,
+                allowances={k:0. for k in ('PartStock','FloorStock','WallStock','CheckStock')},
+                gouge=dict(completed=True,native_status='Checked',gouges=0,holder_collisions=0,
+                           diagnostics=dict(execution_observed=True,codes=[]),
+                           check_scope=dict(holder_requested=True,parametric_tool=True)))
+
+
+def test_independent_replay_is_bound_to_body_paths_fixture_and_allowances():
+    item=good_replay()
+    assert current.replay_valid('SRC_01',item,11)
+    for change in (dict(path_unchanged=False),dict(guard_tags=[11]),dict(part_tags=[16]),
+                   dict(guard_tags=[]),dict(original_clsf=None),dict(original_clsf='different'),
+                   dict(matched=False),dict(allowances={}),dict(allowances=dict(item['allowances'],FloorStock=.1))):
+        assert not current.replay_valid('SRC_01',dict(item,**change),11)
+    for k,v in [('holder_collisions',1),('gouges',1),('completed',False),('native_status','NotChecked')]:
+        assert not current.replay_valid('SRC_01',dict(item,gouge=dict(item['gouge'],**{k:v})),11)
+    item['gouge']['diagnostics']['codes'].append('FEATURE_BOX_FAILED')
+    assert not current.replay_valid('SRC_01',item,11)
+
+
+def test_current_report_keeps_primary_warning_and_snapshot(tmp_path):
+    import json,hashlib
+    job=tmp_path/'reports'/'Current'/'XC_one'
+    (job/'current_full').mkdir(parents=True)
+    data=dict(expected=['SRC_01'],checks={'SRC_01':dict(good_replay(),verified=True)})
+    raw=json.dumps(data).encode()
+    (job/'current_full'/'checks.json').write_bytes(raw)
+    info=dict(mode='整件',operations=['SRC_01'],part_name='test<file>',replay=dict(
+            passed=['SRC_01'],pending=[],transient=[],sha256=hashlib.sha256(raw).hexdigest()),
+            warnings={'SRC_01':['FEATURE_BOX_FAILED']},scan=dict(stock=0,missing=None,
+            boundary_or_nonmanifold_edges=0),recut_count=0,recut='未执行',held=[],unresolved=[])
+    info['report_sha256']=current.write_report(job,info)
+    event=dict(mode='current_part',directory=str(job),result=info)
+    state=dict(xc_last_execution=event)
+    path=current.report_file(state,tmp_path)
+    page=path.read_text('utf8')
+    assert '特征框创建失败' in page and '1 / 1 道通过' in page
+    assert 'test&lt;file&gt;' in page and '疑似缺料点 未查' in page
+    with pytest.raises(ValueError):current.report_file(state,tmp_path/'different')
+    path.write_text('changed',encoding='utf8')
+    with pytest.raises(ValueError):current.report_file(state,tmp_path)
+    (job/'current_full'/'checks.json').write_bytes(b'{}')
+    with pytest.raises(ValueError):current.write_report(job,info)

@@ -308,8 +308,9 @@ def _uf_coordinate(x):
     raise ValueError('unrepresentable UF vertex coordinate')
 
 def prepare(setup,part,body,nx,t):
-    if not __debug__ or not nx.Session.GetSession().IsBatch:
-        raise RuntimeError('batch checks required')
+    from WorkbenchCurrent import allowed
+    if not __debug__ or not allowed(nx,part) or (not nx.Session.GetSession().IsBatch and not t.get('transient')):
+        raise RuntimeError('only reversible new-part inspection is allowed in a live session')
     uf=nx.UF.UFSession.GetUFSession()
     fac=uf.Facet
     tol=t['tolerance_mm'];width=t['width_mm']
@@ -571,8 +572,18 @@ def all_regions(folder,rows,plan):
 
 def record_at_start(ctx,nx,rows):
     """Never use or modify a pre-existing CAM mesh in a customer's part."""
-    if not __debug__ or not nx.Session.GetSession().IsBatch:return
+    if not __debug__:return
     entire=ctx.get('part_families',rows)
+    if not nx.Session.GetSession().IsBatch:
+        from WorkbenchCurrent import allowed
+        if (not allowed(nx,ctx['part']) or not split_set(entire)
+                or list(ctx['setup'].CAMOperationCollection)):return
+        # A pre-existing facet model belongs to the customer. Inspect only
+        # a new cache created by this transaction. Ignore display facets.
+        uf=nx.UF.UFSession.GetUFSession()
+        if any(uf.Obj.AskTypeAndSubtype(k)[1]!=3
+               for k in uf.Facet.AskModelsOfSolid(ctx['body'].Tag)[1]):return
+        ctx['live_split_check']=True
     ctx['channel_family']=channel_family(entire)
     ctx['axial_set']=axial_set(entire)
     ctx['split_set']=split_set(entire)
@@ -598,7 +609,11 @@ def record_at_start(ctx,nx,rows):
                             if uf.Obj.AskTypeAndSubtype(k)[1]!=3]
 
 def eligibility(ctx,nx,row,ev,op,*,resume=False):
-    if not __debug__ or not nx.Session.GetSession().IsBatch or (ctx.get('fan_prior_models')!=[] and not resume):return
+    if not __debug__ or (ctx.get('fan_prior_models')!=[] and not resume):return
+    if not nx.Session.GetSession().IsBatch:
+        from WorkbenchCurrent import allowed
+        if (resume or not ctx.get('live_split_check') or not allowed(nx,ctx['part'])
+                or not split_match(row,ev['stage'])):return
     is_inclined=ctx.get('inclined_set')and inclined_match(row,ev['stage'])
     is_blend=ctx.get('blend_set')and blend_match(row,ev['stage'])
     is_tilt=ctx.get('tilt_set')and tilt_match(row,ev['stage'])
@@ -760,6 +775,9 @@ def _inherited_plate(ctx,nx,op):
 def prepared(ctx,nx,row,ev,op,folder,*,transient=False):
     resume=bool(not transient and ctx.get('reopened_floor') and ctx.get('axial_set')and axial_match(row,ev['stage']))
     desired=eligibility(ctx,nx,row,ev,op,resume=resume)
+    if not nx.Session.GetSession().IsBatch:
+        from WorkbenchCurrent import allowed
+        if not transient or not allowed(nx,ctx['part'],folder):desired=None
     if desired is None:
         yield None
         return

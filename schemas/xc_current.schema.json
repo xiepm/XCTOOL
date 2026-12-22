@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL current-session operation snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode",
+    "part_tag",
+    "replay",
+    "operations",
+    "held",
+    "warnings",
+    "recut",
+    "recut_count",
+    "pending",
+    "scan",
+    "unresolved",
+    "production_release",
+    "status",
+    "fixture",
+    "part_name",
+    "report_sha256"
+  ],
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "properties": {
+    "mode": {
+      "enum": [
+        "整件",
+        "平面",
+        "匹配工序"
+      ]
+    },
+    "part_tag": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "part_name": {
+      "type": "string"
+    },
+    "operations": {
+      "$ref": "#/$defs/names",
+      "minItems": 1
+    },
+    "held": {
+      "$ref": "#/$defs/names"
+    },
+    "pending": {
+      "$ref": "#/$defs/names"
+    },
+    "warnings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      }
+    },
+    "replay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transient",
+        "passed",
+        "pending",
+        "sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "transient": {
+          "$ref": "#/$defs/names"
+        },
+        "passed": {
+          "$ref": "#/$defs/names"
+        },
+        "pending": {
+          "$ref": "#/$defs/names"
+        }
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stock",
+        "missing",
+        "boundary_or_nonmanifold_edges"
+      ],
+      "properties": {
+        "stock": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "missing": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "boundary_or_nonmanifold_edges": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "unresolved": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "fixture": {
+      "type": "object",
+      "required": [
+        "model",
+        "gap_mm"
+      ],
+      "properties": {
+        "model": {
+          "const": "virtual_test_plate"
+        },
+        "gap_mm": {
+          "type": "number"
+        }
+      }
+    },
+    "report_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "recut": {
+      "type": "string"
+    },
+    "recut_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "production_release": {
+      "const": false
+    },
+    "status": {
+      "const": "review"
+    }
+  }
+}

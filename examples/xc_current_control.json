@@ -1,0 +1,130 @@
+{
+  "mode": "整件",
+  "part_tag": 62635,
+  "replay": {
+    "transient": [
+      "SRC_002_03",
+      "SRC_002_04",
+      "SRC_004_01",
+      "SRC_005_02",
+      "SRC_005_03",
+      "SRC_006_01",
+      "SRC_006_02",
+      "SRC_008_02"
+    ],
+    "passed": [
+      "SRC_STOCK",
+      "SRC_001_01",
+      "SRC_002_01",
+      "SRC_002_02",
+      "SRC_002_03",
+      "SRC_002_04",
+      "SRC_003_01",
+      "SRC_003_02",
+      "SRC_003_03",
+      "SRC_004_01",
+      "SRC_004_02",
+      "SRC_004_03_01",
+      "SRC_004_03_02",
+      "SRC_004_03_03",
+      "SRC_004_03_04",
+      "SRC_004_03_05",
+      "SRC_004_03_06",
+      "SRC_005_01",
+      "SRC_005_02",
+      "SRC_005_03",
+      "SRC_006_01",
+      "SRC_006_02",
+      "SRC_007_01",
+      "SRC_007_02",
+      "SRC_008_01",
+      "SRC_008_02",
+      "CV_01_01",
+      "CV_01_02",
+      "CV_01_03",
+      "CV_02_01",
+      "CV_02_02",
+      "CV_03_01",
+      "CV_03_02",
+      "CV_03_03"
+    ],
+    "pending": [],
+    "sha256": "7e58fa1e05be70df23e5831883a5735080284aaa0bc1613db05f0d3fb88792c0"
+  },
+  "operations": [
+    "SRC_STOCK",
+    "SRC_001_01",
+    "SRC_002_01",
+    "SRC_002_02",
+    "SRC_002_03",
+    "SRC_002_04",
+    "SRC_003_01",
+    "SRC_003_02",
+    "SRC_003_03",
+    "SRC_004_01",
+    "SRC_004_02",
+    "SRC_004_03_01",
+    "SRC_004_03_02",
+    "SRC_004_03_03",
+    "SRC_004_03_04",
+    "SRC_004_03_05",
+    "SRC_004_03_06",
+    "SRC_005_01",
+    "SRC_005_02",
+    "SRC_005_03",
+    "SRC_006_01",
+    "SRC_006_02",
+    "SRC_007_01",
+    "SRC_007_02",
+    "SRC_008_01",
+    "SRC_008_02",
+    "CV_01_01",
+    "CV_01_02",
+    "CV_01_03",
+    "CV_02_01",
+    "CV_02_02",
+    "CV_03_01",
+    "CV_03_02",
+    "CV_03_03"
+  ],
+  "held": [],
+  "warnings": {
+    "SRC_003_01": [
+      "FEATURE_BOX_FAILED",
+      "NATIVE_DIAGNOSTIC"
+    ],
+    "SRC_003_02": [
+      "FEATURE_BOX_FAILED",
+      "NATIVE_DIAGNOSTIC"
+    ],
+    "SRC_003_03": [
+      "FEATURE_BOX_FAILED",
+      "NATIVE_DIAGNOSTIC"
+    ],
+    "SRC_007_01": [
+      "FEATURE_BOX_FAILED",
+      "NATIVE_DIAGNOSTIC"
+    ],
+    "SRC_007_02": [
+      "FEATURE_BOX_FAILED",
+      "NATIVE_DIAGNOSTIC"
+    ]
+  },
+  "recut": "原工序或材料检查未通过",
+  "recut_count": 0,
+  "pending": [],
+  "scan": {
+    "stock": 0,
+    "missing": 0,
+    "boundary_or_nonmanifold_edges": 0
+  },
+  "unresolved": [],
+  "production_release": false,
+  "status": "review",
+  "fixture": {
+    "model": "virtual_test_plate",
+    "gap_mm": 6.0
+  },
+  "part_name": "XC_CONTROL_0614b383",
+  "report_sha256": "8bf0e1c8c0541fc02b2a722289865e2bbdc4fb1db116bb926d9af95cabe4d337"
+}

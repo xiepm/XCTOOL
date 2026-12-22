@@ -17,21 +17,27 @@ def allowed(nx,part=None,folder=None):
     return bool(session.Parts.Work and session.Parts.Display and
                 session.Parts.Work.Tag==session.Parts.Display.Tag==tag and
                 (part is None or part.Tag==tag) and
-                (folder is None or Path(folder).resolve() in (directory,directory/'csv_full')))
+                (folder is None or Path(folder).resolve() in (directory,directory/'csv_full',directory/'current_full')))
 
 
-def summarize(result):
-    import WorkbenchRecut as rest
+def source_entries(result):
     csv=result.get('csv_frame',{})
     steps=[q for row in result['rows'] for stage in row['native']
            for q in stage['attempts'] if q.get('retained')]
     steps.extend(q for q in csv.get('steps',[]) if q.get('retained'))
     if result.get('stock'):steps.append(result['stock'])
+    steps.extend(q for q in result.get('repair',[]) if not q.get('error') and q.get('name') in result['operations'])
+    return steps
+
+
+def summarize(result):
+    import WorkbenchRecut as rest
+    csv=result.get('csv_frame',{})
     warnings={}
-    for q in steps:
+    for q in source_entries(result):
         g=q.get('gouge',{})
         diag=g.get('diagnostics',{})
-        if not diag or not rest.valid(q):
+        if not diag or not q.get('length') or not rest.valid(q):
             warnings[q['name']]=diag.get('codes') or ['需核查过切、刀柄或检查范围']
     raw=result.get(result.get('final_verification','original'),{})
     recut=result.get('planar_recut',{})
@@ -40,6 +46,70 @@ def summarize(result):
                 pending=list(csv.get('failures',{})),
                 scan={k:raw.get('residual',{}).get(k) for k in ('stock','missing','boundary_or_nonmanifold_edges')},
                 unresolved=raw.get('motion',{}).get('unresolved'))
+
+
+def replay_valid(name,record,body_tag):
+    from WorkbenchP4Audit import _verified_entry
+    try:
+        return bool(record.get('original_clsf') and record.get('path_unchanged')
+                    and record.get('part_tags')==[body_tag] and len(record.get('guard_tags',[]))==1
+                    and set(record.get('allowances',{}))=={'PartStock','FloorStock','WallStock','CheckStock'}
+                    and all(v==0. for v in record['allowances'].values())
+                    and _verified_entry(name,record))
+    except (KeyError,TypeError,ValueError):return False
+
+
+def replay_current(part,nx,body,ops,result,folder,old_bodies):
+    # The transient 3D replay never replaces a source operation or its NX status.
+    import WorkbenchP4Recheck as qc
+    import WorkbenchMaterial as mat
+    setup=part.CAMSetup
+    dest=folder/'current_full'
+    dest.mkdir()
+    expected=[op.Name for op in ops]
+    require(len(set(expected))==len(ops),'生成工序名称重复，无法核对原始刀位')
+    entries={q['name']:q for q in source_entries(result)}
+    plates=[o for o in part.Bodies if int(o.Tag) not in old_bodies and
+            o.IsSolidBody and o.Name=='XC_VIRTUAL_TEST_PLATE']
+    def inventory():
+        return ({int(o.Tag):o.Name for o in setup.CAMOperationCollection},
+                {int(b.Tag) for b in part.Bodies})
+    baseline=inventory()
+    def export(op,path):
+        setup.OutputClsf([op],'CLSF_STANDARD',str(path),nx.CAM.CAMSetup.OutputUnits.Metric)
+        return qc.sha(path)
+    records={}
+    for op in ops:
+        name=op.Name
+        row=entries.get(name,{})
+        check=dict(source=name,passed=False)
+        if not row or len(plates)!=1 or 'QC_'+name in baseline[0].values():
+            check['error']='缺少原工序或唯一测试底板，或检查名称已被使用'
+        elif not mat.valid_path(op):check['error']='无可回放的刀路'
+        else:
+            seg=row.get('segment')
+            guards=None if seg and seg['axis'][2]<=.999999 else plates
+            original=row.get('clsf_sha256') or export(op,dest/(name+'_before.cls'))
+            check=qc.check_import(part,nx,op,body,guards,dest,seg)
+            require(inventory()==baseline,'临时检查体或工序未能恢复')
+            require(mat.valid_path(op),'复查后刀路状态改变')
+            after=export(op,dest/(name+'_after.cls'))
+            check['original_clsf']=original
+            check['after_sha256']=after
+            check['path_unchanged']=after==original==check.get('source_sha256')
+            if check.get('source_sha256'):
+                require(after==check['source_sha256'],'复查前后刀位不符 · '+name)
+        check['original_codes']=row.get('gouge',{}).get('diagnostics',{}).get('codes',[])
+        check['transient_mesh']=bool(row.get('planar_trial'))
+        check['verified']=replay_valid(name,check,body.Tag)
+        records[name]=check
+    proof=dict(scope='current_session_3d_replay',expected=expected,checks=records,
+               reopened=False,production_release=False)
+    report=dest/'checks.json'
+    report.write_text(json.dumps(proof,ensure_ascii=False,indent=2,allow_nan=False),'utf8')
+    return dict(transient=[k for k in expected if records[k]['transient_mesh']],
+                passed=[k for k in expected if records[k]['verified']],
+                pending=[k for k in expected if not records[k]['verified']],sha256=qc.sha(report))
 
 
 MODE='当前工程生成'
@@ -93,6 +163,7 @@ def generate(ctx,nx,root):
         token=_active.set((part.Tag,folder.resolve()))
         try:
             result,ops=source._generate(part,nx,routed,folder,csv_frames=csv,whole=whole,planar_only=planar)
+            replay=replay_current(part,nx,ctx.body,ops,result,folder,visibility)
         finally:_active.reset(token)
         require(s.Parts.Work.Tag==part.Tag==s.Parts.Display.Tag,'生成时工作部件发生变化')
         # NX may display an auxiliary blank or a derived verification body.
@@ -114,8 +185,10 @@ def generate(ctx,nx,root):
         covered={v['feature_id'] for v in routed['process_lookup']['items'] if v['level']!='P5'}
         held.extend(v['feature_id'] for v in plan['process_lookup']['items'] if v['feature_id'] not in covered)
         held=list(dict.fromkeys(held))
-        info=dict(mode=mode,part_tag=int(part.Tag),operations=[o.Name for o in ops],held=held,**detail,
+        info=dict(mode=mode,part_tag=int(part.Tag),replay=replay,operations=[o.Name for o in ops],held=held,**detail,
                   production_release=False,status='review',fixture=result['fixture'])
+        info['part_name']=str(part.Leaf)
+        info['report_sha256']=write_report(folder,info)
         (folder/'current.json').write_text(json.dumps(info,ensure_ascii=False,indent=2),'utf8')
     except Exception as exc:
         faces.rollback(s,mark)
@@ -143,6 +216,10 @@ def finish(ctx,nx):
         except Exception:pass
     lines=['已在当前工程生成 %d 道有刀路的工序 · %s范围'%(len(info['operations']),info['mode']),
            '在工序导航器 → 程序顺序查看。检查后保存，或用 NX 撤销。']
+    replay=info['replay']
+    lines.append('独立三维复查 %d/%d 道通过 · 保留原工序诊断'%(len(replay['passed']),len(info['operations'])))
+    if replay['transient']:lines.append('临时网格检查 %d 道，已恢复网格，重开状态需另查。'%len(replay['transient']))
+    if replay['pending']:lines.append('三维复查未通过 · '+', '.join(replay['pending']))
     if info['warnings']:
         lines[0]+=' · %d 道待复核'%len(info['warnings'])
         kinds={}
@@ -157,4 +234,71 @@ def finish(ctx,nx):
     lines.append('初检采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
         '未查' if v is None else v for v in scan.values()))
     if info['held']:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
-    return lines+['含模拟刀具及隐藏测试底板，未作实机放行。请检查过切、残料和干涉。','回执 · '+str(folder/'current.json')]
+    return lines+['点“查看本批检查报告”核对逐道结果。含模拟刀具与隐藏底板，未放行。','回执 · '+str(folder/'current.json')]
+
+
+def write_report(folder,info):
+    import hashlib
+    from html import escape
+    from datetime import datetime
+    replay=info['replay']
+    raw=(folder/'current_full'/'checks.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest()==replay['sha256'],'检查记录发生变化')
+    data=json.loads(raw)
+    require(data['expected']==info['operations'],'检查记录工序不一致')
+    rows=[]
+    for name in info['operations']:
+        q=data['checks'][name]
+        g=q.get('gouge',{})
+        status=info['warnings'].get(name,[])
+        transient=name in replay['transient']
+        label=('特征框创建失败' if 'FEATURE_BOX_FAILED' in status else
+               '退化三角面' if 'DEGENERATE_TRIANGLES' in status else
+               '待核查' if status else '临时网格检查' if transient else '未见诊断')
+        result='通过' if name in replay['passed'] and q['verified'] else '未通过'
+        axis=(q.get('cycle') or {}).get('axis')
+        guard='方向底板' if axis and axis[2]<=.999999 else '测试底板'
+        cells=[name,label,result,'一致' if q.get('path_unchanged') and q.get('matched') else '待查',
+               g.get('gouges','未查'),g.get('holder_collisions','未查'),guard]
+        css='err' if result!='通过' else 'review' if status else ''
+        rows.append('<tr class="'+css+'">'+''.join('<td>'+escape(str(x))+'</td>' for x in cells)+'</tr>')
+    scan=info['scan']
+    num=lambda x:'未查' if x is None else str(x)
+    summary='　'.join(label+' '+num(scan[key]) for label,key in
+                    [('残料点','stock'),('疑似缺料点','missing'),('IPW 异常边','boundary_or_nonmanifold_edges')])
+    motion='刀位分析未见未决项' if info['unresolved']==[] else '刀位分析仍有未决项'
+    text=f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XCTOOL · 本批检查报告</title>
+<style>
+body{{margin:0;background:#f0f4f7;color:#153348;font:16px/1.65 "Microsoft YaHei",sans-serif}}
+main{{max-width:1050px;margin:auto;padding:28px}}header{{background:#103d61;color:white;padding:24px}}
+h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22px;margin-top:16px;overflow:auto}}
+table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
+th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
+.review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
+</style><main><header>XCTOOL 0.6.3　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+<h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
+原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
+<section><b>材料去除采样</b>　{escape(summary)}
+<p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{escape('、'.join(info['held']) or '本次未记录')}</p>
+这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
+<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
+{''.join(rows)}</table></section><section><a href="current.json">本批摘要</a>　<a href="current_full/checks.json">逐道复查</a>　<a href="stages.json">原始诊断</a>　<a href="plan.json">匹配计划</a></section></main></html>"""
+    path=folder/'report.html'
+    path.write_text(text,encoding='utf8')
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def report_file(state,root):
+    import hashlib
+    event=state.get('xc_last_execution') or {}
+    require(event.get('mode')=='current_part','请先在当前工程完成一次自动编程。副本任务请打开其进度页。')
+    folder=Path(event['directory']).resolve()
+    base=(Path(root)/'reports'/'Current').resolve()
+    require(folder.parent==base and folder.name.startswith('XC_'),'本批报告不在当前安装目录')
+    path=folder/'report.html'
+    require(path.is_file() and path.resolve()==path and
+            hashlib.sha256(path.read_bytes()).hexdigest()==event['result'].get('report_sha256'),
+            '本批报告不存在或已改变，请核对原始回执')
+    return path

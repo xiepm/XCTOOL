@@ -8,7 +8,7 @@ PATTERNS = ['src/*.py', 'src/*.json', 'bin/XCtoolWorkbench.dll', 'runtime/xc/*.p
     'runtime/xc/workbench/XCWB_pilotpacks/**/*','runtime/xc/reports/xc534_native_templates.json',
     'runtime/xc/reports/ms_frame_template_native_20261126.json',
     'examples/PROFILES_XC_RELIEF_TEST.prt','examples/THREAD_XC_RELIEF_TEST.prt',
-    'examples/CONTROL.prt','examples/PROFILES.prt','examples/THREAD.prt','examples/SLOTS.prt','examples/FREEFORM.prt','docs/XCTOOL_GUIDE.html','docs/xc061/*.png','docs/xc062/*.png','reproductions/win64/*.whl','reproductions/win64/embed.zip',
+    'examples/CONTROL.prt','examples/PROFILES.prt','examples/THREAD.prt','examples/SLOTS.prt','examples/FREEFORM.prt','docs/XCTOOL_GUIDE.html','docs/xc061/*.png','docs/xc062/*.png','docs/xc063/*.png','docs/xc063/*.html','reproductions/win64/*.whl','reproductions/win64/embed.zip',
     'scripts/*.py','scripts/register.ps1','scripts/uninstall.ps1']
 def payload():
     return sorted({p.relative_to(ROOT).as_posix() for pattern in PATTERNS for p in ROOT.glob(pattern)

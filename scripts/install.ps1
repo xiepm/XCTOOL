@@ -11,9 +11,9 @@ function Get-XcPackageHash([string]$File) {
 $source=Split-Path -Parent $PSScriptRoot
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
 if (-not $Destination) {
-    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_062'
+    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_063'
     if($Destination -notmatch '^[A-Za-z]:[\\/][A-Za-z0-9_.\\/-]{1,66}$'){
-        $Destination=Join-Path $env:SystemDrive ('XC_NX_062_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
+        $Destination=Join-Path $env:SystemDrive ('XC_NX_063_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
     }
 }
 $Destination=[IO.Path]::GetFullPath($Destination)
@@ -94,7 +94,7 @@ start "" "%UGII_BASE_DIR%\NXBIN\ugraf.exe"
 $shortcut=$null
 if(!$Isolated){
     if($own){[Environment]::SetEnvironmentVariable('UGII_USER_DIR',$userDir,'User')}
-    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.6.2.lnk'
+    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.6.3.lnk'
     $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if((Test-Path -LiteralPath $shortcut) -and $link.TargetPath -ne $start){throw "已有同名快捷方式：$shortcut"}
     $link.TargetPath=$start

@@ -122,6 +122,8 @@ int main() {
         Expect(last==L"v4.library_list","XC library confirmation route");
         Invoke(liveWindow,L"特征与工艺");
         Expect(FindControl(liveWindow,L"XCTOOL 自动编程") && !FindControl(liveWindow,L"模圣自动编程"),"XC provider labels");
+        Invoke(liveWindow,L"查看本批检查报告");
+        Expect(last==L"v4.current_report","current-part inspection results");
         Invoke(liveWindow,L"打开工序模板");
         Expect(last==L"v4.methods" && FindControl(liveWindow,L"确认使用此模板"),"XC template confirmation route");
         Expect(FindControl(liveWindow,L"模圣（外部）") && !IsWindowEnabled(FindControl(liveWindow,L"模圣（外部）")),"external plugin disabled");

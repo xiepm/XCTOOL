@@ -516,6 +516,13 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
     def done(lines):
         m.write_json(path,state)
         return [row(state['preferred_provider'],'@provider'),library_status()]+[row(s) for s in lines]
+    if action=='current_report' and provider=='XCTOOL':
+        from WorkbenchPaths import XC
+        import WorkbenchCurrent as current
+        m.require(part is not None,'请打开工件')
+        file=current.report_file(state,XC)
+        os.startfile(str(file))
+        return done(['已打开生成时的报告。修改或撤销后请重新检查。',str(file)])
     if action=='library_status':
         preferred=state.get('preferred_provider',provider)
         status=xc.status_row(c,live,state) if preferred=='XCTOOL' else tool_library.status_row(c,live,state)

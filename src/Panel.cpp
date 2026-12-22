@@ -131,7 +131,7 @@ void Panel::initControls() {
 void Panel::refreshShell() {
     if (live_) {
         SetWindowTextW(nxStatus_,(L"NX "+context_.version+L"  ·  "+(context_.part.empty()?L"未打开部件":context_.part)).c_str());
-        SetWindowTextW(draftStatus_, L"XCTOOL 独立版 · NX 2412 · v0.6.2");
+        SetWindowTextW(draftStatus_, L"XCTOOL 独立版 · NX 2412 · v0.6.3");
         for (int i=0;i<StageCount;++i) {
             SetWindowTextW(stages_[i],ShortTitles[i]);
             EnableWindow(stages_[i],i<5);
