@@ -474,6 +474,7 @@ def require_guard(ev):
         raise ValueError('2D 层切必须独立验证零件、夹具和刀柄')
 
 def work_body(nx,op,part,plan):
+    import xc_setup_binding as sb
     # NX may also create an invisible six-face Part Box, with the same
     # bounds as the target plate. Resolve only through the actual CAM group.
     import complex_cam as cc
@@ -484,12 +485,13 @@ def work_body(nx,op,part,plan):
     bounds=plan['config']['setup_binding']['body']['bounds']
     uf=nx.UF.UFSession.GetUFSession()
     if (len(body.GetFaces())!=len(plan['analysis']['faces']) or
-            not math.dist(uf.ModlGeneral.AskBoundingBox(tag),bounds)<.00001 or
+            not math.dist(sb.exact_bounds(body,uf),bounds)<.00001 or
             any(f.FeatureType=='Tooling Box' for f in body.GetFeatures())):
         raise ValueError('外形工件实体与原计划不符')
     return body
 
 def verify_reopen(op,tool,nx,plan,ev):
+    import xc_setup_binding as sb
     import complex_cam as cc
     a=ev['source']
     import WorkbenchCsvPocket as pocket
@@ -504,14 +506,18 @@ def verify_reopen(op,tool,nx,plan,ev):
     ref=plan['analysis']['faces']
     bounds=plan['config']['setup_binding']['body']['bounds']
     if ev['feature']=='EXTERIOR':body=work_body(nx,op,part,plan)
-    else:body,=[b for b in part.Bodies if b.IsSolidBody and len(b.GetFaces())==len(ref) and math.dist(uf.ModlGeneral.AskBoundingBox(b.Tag),bounds)<.00001]
+    else:body,=[b for b in part.Bodies if b.IsSolidBody and len(b.GetFaces())==len(ref) and math.dist(sb.exact_bounds(b,uf),bounds)<.00001]
     import WorkbenchCsvPilot as pilot,WorkbenchCsvDrills as drills
     if not drills.blind.row(a) and (a['csv_sha256'] in pilot.TABLES or (a['csv_sha256'] in pilot.REAR and drills.row(a))):
         pilot.check(part,nx,op.GetParent(nx.CAM.CAMSetup.View.Geometry),body,plan)
     fixture,=[b for b in part.Bodies if b.IsSolidBody and b.Name=='XC_VIRTUAL_TEST_PLATE']
     import WorkbenchCsvCycles as cycles
     if a['csv_sha256'] in cycles.PAIRS or cycles.drills.row(a):return cycles.verify(op,tool,nx,plan,ev,body,fixture)
-    geometry=[(f.Tag,uf.Modeling.AskFaceData(f.Tag)) for f in body.GetFaces()]
+    geometry=[]
+    for f in body.GetFaces():
+        q=list(uf.Modeling.AskFaceData(f.Tag))
+        if q[0] in (16,22):q[3]=sb.exact_bounds(f,uf,face=True)
+        geometry.append((f.Tag,q))
     def mapped(tag):
         v,=[f for f in ref if f['tag']==tag]
         t,=[k for k,q in geometry if q[0]==v['uf_type'] and math.dist(q[3],v['bounds'])<.000001 and

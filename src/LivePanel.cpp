@@ -142,7 +142,7 @@ void Panel::buildLive() {
         actions({{L"打开教学示例",call(L"v4.example")},{L"图文操作说明",call(L"v4.help")}});
         if(provider_==L"XCTOOL") {
             actions({{L"选择零件",call(L"v4.select_part")},{L"优化面",call(L"v4.optimize_faces")}});
-            actions({{L"切换加工基准",call(L"v4.mcs_list")}});
+            actions({{L"XCTOOL 自动编程",call(L"v4.create")},{L"切换加工基准",call(L"v4.mcs_list")}});
             actions({{L"设置毛坯（NX）",call(L"v4.stock")},{L"原生 MCS",call(L"v4.native_origin")}});
         } else actions({{L"选择零件",call(L"v4.select_part")},{L"设置毛坯（NX）",call(L"v4.stock")}});
         actions({{L"设置加工零点",call(L"v4.origin_pick")},{L"设置安全平面",call(L"v4.clearance_pick")}});
@@ -154,7 +154,8 @@ void Panel::buildLive() {
         actions({{provider_==L"MOSHENG"?L"模圣自动编程":L"XCTOOL 自动编程",call(L"v4.create")},{L"接入已存工程",call(L"v4.existing")}});
         if(provider_==L"XCTOOL") actions({{L"设置螺纹孔",call(L"v4.thread_pick")},{L"查看螺纹设置",call(L"v4.thread_list")}});
         if(provider_==L"XCTOOL") actions({{L"切换加工基准",call(L"v4.mcs_list")},{L"查看本批检查报告",call(L"v4.current_report")}});
-        line(provider_==L"MOSHENG"?L"核对吸盘组合、对应 V9 刀库、工件与 MCS。":L"先优化面并确认零点，再预览工序。默认生成到当前工程，也可选副本试算。",Style::Muted,38);
+        if(provider_==L"XCTOOL") actions({{L"手动设置编程参数",call(L"v4.manual_create")}});
+        line(provider_==L"MOSHENG"?L"核对吸盘组合、对应 V9 刀库、工件与 MCS。":L"首次自动准备毛坯和零点，核对工序后生成到当前工程。",Style::Muted,38);
     } else if(stage==2) {
         actions({{L"查看问题",call(L"v4.issues")},{L"修改工序",call(L"v4.edit")}});
         actions({{L"更新刀路",call(L"v4.generate")}});

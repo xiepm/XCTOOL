@@ -8,6 +8,10 @@ MODE='整件自动编程（副本）'
 PROFILE='whole_v1'
 
 def eligible(plan):
+    from WorkbenchP4Batch import bound_frames
+    # Include stock removal even on parts whose only machining entries are
+    # bound V9 pockets. A regions-only pass would skip the outer stock.
+    if bound_frames(plan):return True
     q=plan.get('process_lookup') or {}
     return bool(q.get('counts',{}).get('P4') and not q['counts'].get('P5')
         and any(r['kind'].endswith('bore') or r.get('thread_data') or r['kind'] in

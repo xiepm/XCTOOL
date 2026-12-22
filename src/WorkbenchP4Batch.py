@@ -64,13 +64,35 @@ def signature(plan):
     return signature
 
 
+def bound_frames(plan):
+    """Allow a frame-only program with an NX-bound blank and a complete V9 selection."""
+    import WorkbenchCsvFrame as frame,WorkbenchPlanar as planes
+    try:
+        q=plan['process_lookup']
+        a=plan['analysis']
+        binding=plan['config']['setup_binding']
+        table=plan['workbench_binding']['resources']['frame']['sha256']
+        if (a['units']!='mm' or a['unclassified_surface_tags'] or table not in frame.V9
+            or not binding['blank'] or not binding['clearance'] or binding['part_tag']!=a['part_tag']
+            or binding['body']['tag']!=a['body_tag'] or binding['mcs_origin']!=plan['config']['mcs_origin']):
+            return False
+        rows=frame.selection(q)
+        return bool(rows and len(rows)+1==len(q['items'])
+            and sum(r['kind']=='exterior' and r['state']=='reference' for r in q['items'])==1
+            and all(reason in ('','基准') for r,reason in planes.split(plan))
+            and all(r['kind'] in ('open_pocket','rounded_rectangular_pocket','capsule_slot','through_capsule_slot')
+                    and r['level'] in ('P1','P2') and r['source']['sha256']==table
+                    and all(s['process_type'] in ('301','503') for s in r['stages']) for r in rows))
+    except (KeyError,TypeError,AttributeError,IndexError,ValueError):
+        return False
+
 def standalone(plan):
     import WorkbenchCsvExterior as exterior,WorkbenchCsvFrame as frame
     q=plan.get('process_lookup') or {}
     if not q.get('items') or any(t.get('level')=='P4' for t in q['items']):return False
     import WorkbenchCsvPocket as pocket
     import WorkbenchCsvBores as bores
-    if pocket.independent(plan) or bores.independent(plan):return True
+    if pocket.independent(plan) or bores.independent(plan) or bound_frames(plan):return True
     rows=frame.selection(q)
     import WorkbenchCsvChamfer as chamfer
     if len(rows)==len(q['items'])==1 and chamfer.eligible(q,rows[0]) and len(plan['analysis']['faces']) in (10,11,16,22):return True

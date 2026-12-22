@@ -164,7 +164,7 @@ def review_lines(receipt,library,file):
             '待核对工艺 · '+reason]+['  '+i['feature_id']+' · '+(i.get('block') or i['kind'])+' · '+str(len(i['rows']))+' 行' for i in need]+['匹配明细 · '+str(file)]
 
 
-def run(c,state,live,nx):
+def run(c,state,live,nx,*,quick=None):
     import NXOpen.BlockStyler
     import NXOpen.UF
     ui,context=make_context(c,state,nx)
@@ -337,6 +337,11 @@ def run(c,state,live,nx):
 
         def _populate(self,receipt):
             super()._populate(receipt)
+            if quick:
+                self.row('treeFeat','准备',quick+' · '+context.setup_binding['mcs_name'])
+                selected=xc.selections(c,state)
+                for key,label in [('tool_library','刀库'),('shape','外形'),('frame','框槽'),('hole','孔')]:
+                    if key in context.automatic_sources:self.row('treeFeat',label,selected[key])
             summary=ui.plan_diagnostics(receipt)
             for line in summary[:5]:
                 self.row('treeFeat','识别与工艺',line)
@@ -379,6 +384,12 @@ def run(c,state,live,nx):
                 if not self.c.executed:
                     self.blocks['labelInfo'].Label='当前工程 · '+current.scope(self.c.plan or {})+' · 点确定生成，保留原打开部件。'
                     self.blocks['label3'].Label='请复核刀具与模拟装夹。当前工程不自动保存，可下拉选择副本。'
+                    if quick:
+                        origin=tuple(context.setup_binding['mcs_origin'])
+                        self.blocks['labelInfo'].Label='当前工程 · '+current.scope(self.c.plan or {})+' · '+library+(' · 零点 (%g, %g, %g)'%origin)
+                        box=context.setup_binding['blank']['bounds']
+                        self.blocks['label3'].Label=('毛坯 %g × %g × %g mm · 安全距离 %g mm · 模拟装夹，确认后生成。'%(
+                            *(box[i+3]-box[i] for i in range(3)),context.config['clearance']))
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']
@@ -454,7 +465,14 @@ def run(c,state,live,nx):
                 self.blocks['label3'].Label='刀库 '+library+' · 五级检索结果见特征及工序列表，取消返回。' if context.plan.get('process_lookup') else '刀库 '+library+' · 仅匹配预览'
             elif not self.error:self.blocks['label3'].Label='刀库：'+library+'；'+('含外形模板：'+xc.selections(c,state)['shape'] if 'shape' in context.automatic_sources else '外形模板未启用')+'；'+('继承 NX 毛坯 / 安全平面' if (context.setup_binding or {}).get('blank') else '检查毛坯参数')+'；刀柄绑定 '+str(len(state.get('xc_tool_assemblies',{})))+' 把；螺纹孔 '+str(len(state.get('xc_threads',{}).get('bindings',[])))+' 个。应用或确定才生成。'
             if not self.error:self.planar_controls()
-    selector=Select(context);response=selector.run();error=selector.error
+    if quick:
+        import xc_setup_binding as sb
+        context.body=sb.selected_target(context.part,nx,context.setup_binding)
+        context.invoke('plan')
+        response=nx.BlockStyler.BlockDialog.DialogResponse.Ok
+        error=None
+    else:
+        selector=Select(context);response=selector.run();error=selector.error
     if response==nx.BlockStyler.BlockDialog.DialogResponse.Ok and context.plan is not None:
         planner=Plan(context);answer=planner.run();error=planner.error
         if (answer==nx.BlockStyler.BlockDialog.DialogResponse.Ok and getattr(context,'current_requested',False)

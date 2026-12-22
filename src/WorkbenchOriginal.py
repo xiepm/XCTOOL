@@ -609,7 +609,7 @@ def prepare(r,rows):
                         through='through'in row['kind'] and sub=='DRILLING'
                         actual=next((v for v in catalog['tools'] if v['family']=='drill' and not v.get('reasons') and abs(v['dimensions_mm']['D']-d)<.0001
                                      and v['dimensions_mm']['FL']>h+d and v['fields']['2B8']['value']==2),None)
-                        if actual and through:
+                        if actual and through and not modern:
                             angle=actual['fields']['230']['value']
                             t=dict(actual,sourcekind='drill',point_angle=angle)
                             z['depth']+=d/2/math.tan(math.radians(angle/2))

@@ -17,7 +17,7 @@ def xyz(p):return [float(p.X),float(p.Y),float(p.Z)]
 def tags(geometry):
     return sorted({int(o.Tag) for s in geometry.GeometryList.GetContents() if s for o in s.GetItems()})
 
-def exact_bounds(body,uf):
+def exact_bounds(body,uf,*,face=False):
     """UF exact extrema in ABS, even if the user has rotated the WCS."""
     identity=[1.,0.,0.,0.,1.,0.,0.,0.,1.]
     def aligned(dirs):
@@ -29,7 +29,7 @@ def exact_bounds(body,uf):
         try:minimum,dirs,span=uf.ModlGeneral.AskBoundingBoxExact(body.Tag,frame)
         finally:uf.Obj.DeleteObject(frame)
     require(aligned(dirs) and all(math.isfinite(v) for v in minimum) and
-            all(math.isfinite(v) and v>0 for v in span),'NX 无法精确测量实体的绝对坐标包络')
+            all(math.isfinite(v) and (v>=0 if face else v>0) for v in span),'NX 无法精确测量实体的绝对坐标包络')
     return list(minimum)+[a+b for a,b in zip(minimum,span)]
 
 

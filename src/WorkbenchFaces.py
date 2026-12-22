@@ -161,7 +161,7 @@ def write_origin(part,nx,binding,point):
     return '已设置 '+binding['mcs_name']+' · X %.6g   Y %.6g   Z %.6g mm'%tuple(point)
 
 
-def choose_marker(nx,ui,spheres,base):
+def choose_marker(nx,ui,spheres,base,default=None,note=None):
     import NXOpen.BlockStyler,NXOpen.UF
     uf=nx.UF.UFConstants
     engine=ui.CreateDialog(str(Path(XC)/'Application/dlxs/XCOriginPick.dlx'))
@@ -195,7 +195,14 @@ def choose_marker(nx,ui,spheres,base):
         if point is None:return 1
         choice[:]=[point]
         return 0
+    def shown():
+        if default is not None and blocks:
+            blocks['origin'].SetSelectedObjects([default])
+            blocks['labelScope'].Label='已推荐中心，可改选青色球。确定后预览工序。'
+            blocks['range'].Label=note+' · '+base+'顶面'
+            refresh(None)
     try:
+        engine.AddDialogShownHandler(shown)
         engine.AddInitializeHandler(init)
         engine.AddUpdateHandler(refresh)
         engine.AddFilterHandler(lambda block,obj:int(int(obj.Tag) in spheres))
@@ -207,7 +214,7 @@ def choose_marker(nx,ui,spheres,base):
     if response==nx.BlockStyler.BlockDialog.DialogResponse.Ok and choice:return choice[0]
 
 
-def pick_origin(part,nx):
+def pick_origin(part,nx,*,quick=None):
     session=nx.Session.GetSession()
     ui=nx.UI.GetUI()
     _,binding=target(part,nx)
@@ -219,7 +226,8 @@ def pick_origin(part,nx):
     try:
         spheres=markers(part,nx,points)
         part.ModelingViews.WorkView.Fit()
-        point=choose_marker(nx,ui,spheres,base)
+        center=next(b for b in part.Bodies if spheres.get(int(b.Tag))==points[4]) if quick else None
+        point=choose_marker(nx,ui,spheres,base,center,quick)
     finally:
         try:ui.SelectionManager.ClearGlobalSelectionList()
         finally:rollback(session,mark)

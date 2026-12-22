@@ -9,6 +9,7 @@
 runtime/** -text
 *.dll binary
 *.prt binary
+examples/quick/*.step binary
 *.whl binary
 *.zip binary
 *.ms binary

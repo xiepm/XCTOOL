@@ -301,6 +301,10 @@ def analyze(part, *, setup_binding=None):
             part_tag=int(part.Tag), body_tag=int(body.Tag), face_tags=source_face_order)
         for face in body.GetFaces():
             typ, pt, direction, bounds, radius, radius2, sense = uf.Modeling.AskFaceData(face.Tag)
+            # Imported analytic faces can have a padded UF face box. Measure
+            # trimmed extents in ABS, retaining UF surface type, point and sense.
+            if typ in (16,22):
+                bounds = _setup.exact_bounds(face,uf,face=True)
             uv = list(map(float, uf.Modeling.AskFaceUvMinmax(face.Tag)))
             if not all(math.isfinite(v) for v in uv):
                 raise Unsupported("Invalid face UV bounds: %s" % face.Tag)

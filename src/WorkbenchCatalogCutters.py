@@ -26,11 +26,13 @@ def spec(code):
         a=dict(name='GUHRING_723_D4',source='https://guhring.com/ProductsServices/SizeDetails?EDP=9007230040000',
                sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
                dimensions_mm=dict(D=4.,FL=12.,L=55.,R=0.),point_angle=90.,shank=4.,teeth=2,stickout=20.)
-    elif code in ('VAPDSCBD1780','VAPDSCBD1800'):
+    elif code in ('VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000'):
+        extended=code in ('VAPDSCBD1980','VAPDSCBD2000')
+        projection=1.8 if code=='VAPDSCBD2000' else 1.6
         a=dict(name='MMC_'+code,source=MMC,sourcekind='long',subtype='COUNTER_BORE',
-               builder='CreateDrillCounterboreToolBuilder',pilot_mm=6.5,projection_mm=1.6,
+               builder='CreateDrillCounterboreToolBuilder',pilot_mm=7.5 if extended else 6.5,projection_mm=projection,
                pilot_included_deg=118.,face_deg=180.,pilot_model='conservative_cylindrical_envelope',
-               dimensions_mm=dict(D=17.8 if code.endswith('1780') else 18.,FL=63.,L=134.6,R=0.),
+               dimensions_mm=dict(D=int(code[-4:])/100.,FL=67. if extended else 63.,L=(137. if extended else 133.)+projection,R=0.),
                shank=20.,teeth=2,stickout=86.)
     else:raise ValueError('未知补充刀具 '+str(code))
     a.update(catalog_code=code,inventory='CATALOG_NOT_MEASURED',library_sha256=V9)
@@ -38,15 +40,16 @@ def spec(code):
     return a
 
 
-CODES=('899840','VAPDSCBD1780','VAPDSCBD1800','9007230040000')
+CODES=('899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000')
 
 
 def stacked(segs):
     if len(segs)!=2:return False
     a,b=segs
     return (all(list(x['axis'])==[0.,0.,1.] for x in segs)
-            and abs(a['diameter']-18.)<1e-6 and abs(b['diameter']-10.)<1e-6
-            and 0<a['depth']<=18. and b['depth']>1.6
+            and any(abs(a['diameter']-top)<1.e-6 and abs(b['diameter']-base)<1.e-6 and b['depth']>tip
+                    for top,base,tip in [(18.,10.,1.6),(20.,12.,1.8)])
+            and 0<a['depth']<=18.
             and math.dist([*a['center'][:2],a['center'][2]-a['depth']],b['center'])<1e-5)
 
 
@@ -55,6 +58,9 @@ def route(ref,row,segs):
     stages=[st['subtype'] for st in row['stages']]
     if row['kind']=='stepped_through_bore':
         return stages==['DRILLING','COUNTERBORING','BORING'] and stacked(segs)
+    if row['kind']=='through_bore':
+        return (stages==['SPOT_DRILLING','DRILLING'] and len(segs)==1 and list(segs[0]['axis'])==[0,0,1]
+                and abs(segs[0]['diameter']-8.)<1.e-6 and 5.<=segs[0]['depth']<=24.)
     return (row['kind']=='radial_blind_bore' and stages==['SPOT_DRILLING','DRILLING']
             and len(segs)==1 and abs(segs[0]['diameter']-8.)<1e-6 and segs[0]['depth']>=5.
             and tuple(segs[0]['axis']) in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0)))
@@ -66,7 +72,8 @@ def select(row,sub,segment,cutting):
         return spec('9007230040000')
     if sub in ('COUNTERBORING','BORING'):
         require(stacked(row['segments']),'沉孔导向段必须在已贯通的底孔内')
-        t=spec('VAPDSCBD1780' if sub=='COUNTERBORING' else 'VAPDSCBD1800')
+        pair=('VAPDSCBD1780','VAPDSCBD1800') if row['segments'][0]['diameter']<19 else ('VAPDSCBD1980','VAPDSCBD2000')
+        t=spec(pair[int(sub=='BORING')])
         segment['shoulder_depth']=segment['depth']
         segment['depth']+=t['projection_mm']
         return t

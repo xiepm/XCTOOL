@@ -542,7 +542,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         lines=['当前刀库共 %d 条，刀柄选择请进入“工艺优化 → 刀柄装配”。'%len(tools)]
         import WorkbenchCatalogCutters as cutters
         if xc.selected_item(c,state,'tool_library')['sha256']==cutters.V9:
-            lines.append('另有 4 把厂家目录刀具 · 未核实库存与装夹')
+            lines.append('另有 %d 把厂家目录刀具 · 未核实库存与装夹'%len(cutters.CODES))
             for code in cutters.CODES:
                 t=cutters.spec(code)
                 d=t['dimensions_mm']
@@ -674,6 +674,12 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         if state['pending']:return done(['请先结束当前动作并刷新结果，再切换来源'])
         state['preferred_provider']=provider
         return done(['功能来源已切换；当前工程和五阶段状态保持不变'])
+    if provider=='XCTOOL' and action=='create':
+        m.require(not state['pending'],pending_message(state))
+        import WorkbenchQuick
+        lines=WorkbenchQuick.launch(part,nx,live,c,state)
+        if lines is not None:return done(lines)
+    if provider=='XCTOOL' and action=='manual_create':action='create'
     if provider=='XCTOOL' and action in ('create','source_create','origin_pick','native_origin','stock','clearance_pick','mcs_list','mcs_apply'):
         m.require(not state['pending'],pending_message(state))
         live.enter_cam(session,part)

@@ -23,6 +23,14 @@ def check():
     from WorkbenchThreadMesh import exclude_882132
     import numpy as np
     root = paths.ROOT
+    import WorkbenchQuick as quick,WorkbenchAutoCam as auto
+    import WorkbenchCatalogCutters as tools,WorkbenchCsvFrame as frame
+    bound = auto.resources(cfg, quick.proposal(cfg, {'events': []}))
+    require(bound['tool_library']['sha256'] == tools.V9 and bound['frame']['sha256'] in frame.V9
+            and set(bound) == {'tool_library','frame','shape','hole'}, 'Quick defaults did not resolve')
+    require((root/'dist/v0523/XCToolAuto.py').is_file(), 'Missing NX ribbon command')
+    for case in ('VALVE','YOKE','NEST','COVER','HOUSING','CLAMP'):
+        require((root/'examples/quick'/(case+'.step')).is_file(), 'Missing STEP ' + case)
     shape = read_form(None)
     require(shape.tip == (3., .692820323) and len(list(shape.sections())) == 6
             and shape.setup(15., 6.8, False) == shape.setup(12., 0., True),

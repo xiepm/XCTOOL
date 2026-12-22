@@ -2,10 +2,11 @@
 $ErrorActionPreference='Stop'
 if (-not $NxUserDir -or -not (Test-Path -LiteralPath $NxUserDir -PathType Container)) { throw 'Pass -NxUserDir.' }
 $root=Split-Path -Parent $PSScriptRoot
-$owner='! XCTOOL Portable v0.6.5'
+$owner='! XCTOOL Portable v0.6.6'
 $command='XCWB_PORTABLE_OPEN'
 $files=[ordered]@{}
 $dll=(Join-Path $root 'dist/v0523/XCtoolWorkbench.dll').Replace('\','/')
+$quick=(Join-Path $root 'dist/v0523/XCToolAuto.py').Replace('\','/')
 if (!$Uninstall -and (!(Test-Path -LiteralPath $dll) -or $dll -match '[^\x20-\x7e]')) {throw 'Build DLL first in an ASCII path'}
 $files['startup/xcwb_portable.men']=@"
 $owner
@@ -20,6 +21,10 @@ MENU XCWB_PORTABLE_MENU
     LABEL XC工作台
     BITMAP computer
     ACTIONS $dll
+    BUTTON XCWB_PORTABLE_AUTO
+    LABEL XCTOOL 自动编程
+    BITMAP manufacturing
+    ACTIONS $quick
 END_OF_MENU
 "@
 $base=@"
@@ -29,6 +34,8 @@ VERSION 170
 BEGIN_GROUP XCWB_PortableLaunch
     LABEL 工作台
     BUTTON $command
+    RIBBON_STYLE ALWAYS_LARGE_IMAGE
+    BUTTON XCWB_PORTABLE_AUTO
     RIBBON_STYLE ALWAYS_LARGE_IMAGE
 END_GROUP
 BEGIN_GROUP XCWB_PortableInput
@@ -47,7 +54,7 @@ foreach($key in $files.Keys){
     $path=Join-Path $NxUserDir $key
     if(Test-Path -LiteralPath $path){
         $header=Get-Content -LiteralPath $path -TotalCount 1
-        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4'))){throw "Not an XCTOOL Portable file: $path"}
+        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5'))){throw "Not an XCTOOL Portable file: $path"}
     }
 }
 foreach($key in $files.Keys){
