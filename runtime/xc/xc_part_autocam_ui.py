@@ -302,6 +302,60 @@ def _load_api():
     return api
 
 
+def plan_diagnostics(r):
+    """Plain-language, path-free companion to the full planning receipt."""
+    a=r.get('analysis') or {}
+    graph=(r.get('automatic_features') or {}).get('extensions',{})
+    native=r.get('nx_feature_recognition') or {}
+    inv=native.get('face_inventory') or {}
+    review=(r.get('feature_coverage') or {}).get('geometry_review') or {}
+    lookup=r.get('process_lookup') or {}
+    rows=lookup.get('items',[])
+    regions=graph.get('horizontal_regions',[])
+    failed=[i for i in regions if i['boundary']['status']!='proven']
+    converted=[e['tag'] for e in a.get('edges',[]) if e['linear'] and e['kind']!='1']
+    def ids(tags):return '、'.join(str(t) for t in tags)
+    lines=[]
+    if lookup:
+        counts=lookup['counts']
+        lines.append('五级检索 · '+' / '.join('%s %d'%(k,counts[k]) for k in ('P1','P2','P3','P4','P5')))
+        steps=sum(len(it.get('stages',[])) for it in rows if it['level'] in ('P1','P2','P3','P4'))
+        lines.append('候选工艺 %d 步，主计划 %d 道。预览尚未生成刀路。'%(steps,len(r.get('operations',[]))))
+        if not steps:lines.append('暂无可试算步骤，请检查加工方向、模板筛选、刀具和下列面组。')
+    else:lines.append('本次没有五级检索结果。请查看完整回执中的错误信息。')
+    if native and native.get('status')!='ok':
+        lines.append('NX 原生特征查询未完成，请检查加工环境和许可。')
+    if review:
+        lines.append('已分类 %d/%d，未归属或冲突 %d 组，独立过渡面 %d 个。'%(
+            review['classified_records'],review['physical_records'],review['unresolved_groups'],len(inv.get('transition_only',[]))))
+    if regions:
+        lines.append('水平面闭合边界 %d/%d，样条直线核验通过 %d 条。'%(len(regions)-len(failed),len(regions),len(converted)))
+    if failed:lines.append('请核对下列面的修剪边、内环及邻面。保留真实曲线，不要靠调大毛坯余量修复边界。')
+    for region in failed:
+        for item in region['boundary']['diagnostics']:
+            detail='边 %s · %s'%(item.get('edge_tag','?'),item.get('reason','')) if isinstance(item,dict) else str(item)
+            lines.append('边界未证实 · 面 '+ids(region['seed_face_tags'])+' · '+detail)
+    for g in native.get('regions',[]):
+        if g['axis']=='+Z' and g['link'] in ('unassigned','conflict'):
+            lines.append('面组待核对 · '+ids(g['face_tags'])+' · '+', '.join(g['types']))
+    for k,label in (('unexplained','未归属面'),('transition_only','独立过渡面'),('other_direction_only','其他方向面')):
+        if inv.get(k):lines.append(label+' · '+ids(inv[k]))
+    if converted:lines.append('核验为直线的样条边 · '+ids(converted))
+    binding=((r.get('config') or {}).get('setup_binding') or {})
+    if binding.get('blank'):
+        import xc_setup_binding as sb
+        values=sb.offsets(binding)
+        lines.append('已绑定毛坯 · X− X+ Y− Y+ Z− Z+ 余量 (mm) · '+' / '.join('%.7g'%values[k] for k in sb.AXES))
+    for it in rows:
+        if it['level'] in ('P5','REF'):continue
+        lines.append('%s · %s · %s · %d 步候选'%(it['feature_id'],it['level'],it['kind'],len(it.get('stages',[]))))
+    for it in rows:
+        if it['level']=='P5':lines.append('建议待核对 · '+it['feature_id']+' · '+'，'.join(it.get('limits',[])))
+    if r.get('status')=='template_review':
+        lines.extend(e['message'] for e in r.get('errors',[]) if e.get('type')=='TemplateReview')
+    return lines
+
+
 def _summary(receipt):
     errors = receipt.get("errors", [])
     details = [str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errors]
@@ -648,10 +702,9 @@ class Context:
         if not isinstance(body, self.nx.Body) or not body.IsSolidBody or int(body.OwningPart.Tag) != self.part_tag:
             raise ValueError("请选择当前工作部件自己的实体 Body")
         import xc_setup_binding
-        excluded=xc_setup_binding.excluded_bodies(self.setup_binding)
-        visible = [b for b in part.Bodies if not b.IsBlanked and part.Layers.GetState(b.Layer) != layer_api.State.Hidden and int(b.Tag) not in excluded]
-        if len(visible) != 1 or int(visible[0].Tag) != int(body.Tag):
-            raise ValueError("所选实体必须是当前唯一可见实体；043 不支持多实体任选或面子集")
+        target=xc_setup_binding.selected_target(part,self.nx,self.setup_binding)
+        if int(target.Tag)!=int(body.Tag):
+            raise ValueError("请选择 WORKPIECE 绑定的零件实体，不能选择毛坯")
         return int(body.Tag)
 
     def accept_process_selection(self, value, contract):
@@ -781,6 +834,12 @@ class Context:
         try:
             receipt_path.parent.mkdir(parents=True, exist_ok=True)
             receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding='utf-8')
+            if action=='plan' and self.automatic:
+                try:
+                    lines=plan_diagnostics(receipt)
+                    receipt_path.with_suffix('.txt').write_text('\n'.join(lines)+'\n',encoding='utf-8-sig')
+                except (KeyError,TypeError,ValueError,AttributeError) as exc:
+                    receipt['ui_receipt_write_error']='诊断摘要生成失败 '+str(exc)
         except OSError as exc:
             receipt['ui_receipt_write_error'] = str(exc)
         if action == "execute":

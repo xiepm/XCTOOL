@@ -533,6 +533,67 @@ def _residual(body,tags,items,refs):
                   'hole' if kind=='radial_blind_bore' else 'frame')
 
 
+def recover_planes(a,graph,items,refs,report):
+    """Recover unowned +Z planes. A sewn analysis view never replaces CAD faces."""
+    import xc_feature_decomposition as de
+    regions=graph.get('extensions',{}).get('horizontal_regions',[])
+    seeds={r['seed_face_tags'][0] for r in regions if len(r['seed_face_tags'])==1
+           and r['boundary']['status']=='proven'}
+    seeds.difference_update(t for h in a.get('holes',[]) for t in h['bottom_face_tags'])
+    seeds.difference_update(t for it in items for t in it['face_tags'])
+    if not seeds:return []
+    body=Body(a)
+    inv=report.get('face_inventory')
+    recovered=[]
+    for tags in _components(body,seeds):
+        if tags&body.invalid:continue
+        seed=body.faces[min(tags)]
+        z=seed['point'][2]
+        if any(not up(f) or abs(f['point'][2]-z)>1.e-7 or
+               max(abs(f['bounds'][j]-z) for j in (2,5))>EPS
+               for f in (body.faces[t] for t in tags)):continue
+        # Do not claim a partial floor where another coplanar patch is
+        # unresolved or already belongs to a different operation.
+        neighbours={n for t in tags for n in body.adj[t].values()}-tags
+        if not neighbours or neighbours&body.invalid or any(
+                up(body.faces[t]) and near(body.faces[t]['point'][2],z) for t in neighbours):continue
+        if len(tags)>1:
+            outer={e for t in tags for e,n in body.adj[t].items() if n not in tags}
+            edges=[]
+            for edge in a['edges']:
+                ids=edge['face_tags']
+                if not tags.intersection(ids):edges.append(edge)
+                elif edge['tag'] in outer:
+                    edges.append(dict(edge,face_tags=[seed['tag'] if t in tags else t for t in ids]))
+            faces=[f for f in a['faces'] if f['tag'] not in tags]
+            faces.append(dict(seed,edge_tags=sorted(outer)))
+            check=de.analyze_boundary(dict(a,faces=faces,edges=edges),seed['tag'])
+            if check['status']!='proven':continue
+        ordered=sorted(tags)
+        kind='top_region' if near(z,a['bounds'][5]) else 'planar_region'
+        desc=dict(seed_face_tags=ordered,side_face_tags=[],level_z_mm=z)
+        item=_entry(dict(face_tags=ordered,types=[]),refs,kind,'planar_faces',desc)
+        item['feature_id']='PLANE_'+'_'.join(map(str,ordered))
+        items.append(item)
+        recovered.append(item['feature_id'])
+        if inv is not None:
+            inv['supplement_ids'].append(item['feature_id'])
+            for key in ('unexplained','reference_faces','other_direction_only'):
+                inv[key]=sorted(set(inv[key])-tags)
+            key='planar_only' if kind=='planar_region' else 'instance_faces'
+            inv[key]=sorted(set(inv[key])|tags)
+    # Only attach +Z surface observations to a unique seed owner. A wall
+    # overlap or a competing instance cannot resolve an ownership conflict.
+    for g in report.get('regions',[]):
+        if g['axis']!='+Z' or g['link']!='unassigned' or not g['types']:continue
+        if not all(k.startswith('SURFACE_PLANAR') for k in g['types']):continue
+        ids=set(g['face_tags'])
+        owners=[it for it in items if ids and ids<=set(it.get('descriptor',{}).get('seed_face_tags',[]))]
+        if len(owners)==1 and owners[0]['feature_id'] in recovered:
+            _owned(g,owners[0],'seed_subset')
+    return recovered
+
+
 def complete_body(report,body,items,refs):
     def region_owners():
         covered=set()

@@ -342,7 +342,23 @@ def _intersections(a, b):
     c, d, r, s = a['center'], b['center'], a['radius'], b['radius']
     distance = math.dist(c, d)
     if distance <= TOL:
-        return None if abs(r - s) <= TOL else []
+        if abs(r-s)>TOL:return []
+        # STEP can split a circle into arcs sharing only their endpoints.
+        # Intersect their angular intervals on the same periodic axis.
+        if distance+abs(r-s)>1.e-8 or 'circle' in (a['kind'],b['kind']):return None
+        def interval(arc):
+            v=_sub(arc['start'],c)
+            start=math.atan2(v[1],v[0])
+            return sorted((start,start+arc['sweep']))
+        left,right=interval(a)
+        low,high=interval(b)
+        hits=[]
+        for shift in range(-2,3):
+            x=max(left,low+shift*math.tau)
+            y=min(right,high+shift*math.tau)
+            if (y-x)*r>1.e-8:return None
+            if (y-x)*r>=-TOL:hits.append([c[0]+r*math.cos(x),c[1]+r*math.sin(x)])
+        return hits
     if distance > r + s + TOL or distance < abs(r - s) - TOL:
         return []
     x = (r * r - s * s + distance * distance) / (2 * distance)
@@ -622,6 +638,10 @@ def _boundary_sides(boundary, seed, faces, rectangle=False):
 def _extended_region(a, feature, faces):
     seed = faces[feature['seed_face_tags'][0]]
     boundary = analyze_face_boundary(a, seed['tag'])
+    if 'arc_loop_nesting_not_proven' in boundary['diagnostics']:
+        # Use the same exact analytic containment proof as floor decomposition.
+        from xc_feature_decomposition import analyze_boundary
+        boundary = analyze_boundary(a, seed['tag'])
     result = dict(feature_id=feature['id'], seed_face_tags=[seed['tag']], boundary=boundary,
                   independent_kind='unknown', original_family=None, original_subtype=None,
                   original_mapping='unproven; retain v046 family separately', executable=False,

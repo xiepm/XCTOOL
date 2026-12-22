@@ -261,6 +261,7 @@ def plan(part,config,core):
                     nx_classification.supplement(a,graph,recognition,items,bound)
                     if 'frame' in supplements:
                         nx_classification.preview_supplements(a,recognition,items,catalog,matches,template_match)
+            recovered=regions.recover_planes(a,graph,items,bound,out.get('nx_feature_recognition',{}))
             for it in items:
                 if (it.get('block') or '').startswith('XC补-'):
                     supplements.add(it['role'])
@@ -291,6 +292,10 @@ def plan(part,config,core):
             from xc_hole_strategy import load_hole_table
             ht=load_hole_table(bound['hole']['path'],expected_sha256=bound['hole']['sha256'],interpretation_units='mm')
             review=[]
+            if recovered:
+                review.append('已补识别 %d 组闭合水平面，请核对装夹及工艺候选'%len(recovered))
+            if not any(it.get('face_tags') for it in items):
+                review.append('所选原表没有匹配到加工面，请查看边界诊断、模板筛选条件和加工方向')
             if supplements:
                 review.append('XC 增补表仅供工艺预览，请核对装夹、选面、刀具和各段深度，未生成刀路')
             native=out.get('nx_feature_recognition',{})

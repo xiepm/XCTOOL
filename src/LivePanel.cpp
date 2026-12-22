@@ -168,7 +168,6 @@ void Panel::buildLive() {
         actions({{L"生成资料包",call(L"v4.package")}});
         actions({{L"预览资料",call(L"v4.preview")},{L"打开目录",call(L"v4.folder")}});
     }
-    actions({{L"解除等待",call(L"v4.cancel")}});
     actions({{more_?L"收起更多设置":L"更多设置",[this]{more_=!more_;rebuild();}}});
     if(more_) {
         if(stage==0) {

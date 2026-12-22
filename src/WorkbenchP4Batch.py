@@ -16,6 +16,10 @@ def signature(plan):
     signature=dict(rules=lookup['rules_sha256'],resources=plan['workbench_binding']['resources'],rows=sorted(rows),
                 setup=[plan['config'].get(k)for k in ('mcs_origin','fixture_offset','stock_side','stock_top','stock_bottom','clearance')])
 
+    binding=plan['config'].get('setup_binding') or {}
+    if binding.get('blank'):
+        import xc_setup_binding as sb
+        signature['setup'].append([binding['blank']['kind'],[round(sb.offsets(binding)[k],7) for k in sb.AXES]])
     import WorkbenchCsvFrame as frame
     csv=[]
     for item in frame.selection(lookup):
@@ -242,6 +246,7 @@ def worker(job):
     sys.path.insert(0,str(Path(__file__).resolve().parent))
     from WorkbenchPaths import XC
     sys.path.insert(1,str(XC))
+    import xc_setup_binding as sb
     import WorkbenchAutoCam as auto,WorkbenchXctool as xc,xc_part_process_config as cfg,WorkbenchP4 as p4
     s=nx.Session.GetSession()
     if not s.IsBatch or s.Parts.Work is not None:raise ValueError('只能在独立的 NX 批处理会话中验证')
@@ -256,7 +261,7 @@ def worker(job):
     state=dict(events=[],preferred_provider='XCTOOL')
     for key,v in data['choices'].items():xc.confirm(cfg,state,key,v)
     _,ctx=auto.make_context(cfg,state,nx)
-    ctx.body,=[b for b in p.Bodies if b.IsSolidBody and not b.IsBlanked]
+    ctx.body=sb.selected_target(p,nx,ctx.setup_binding)
     ctx.check_body(ctx.body)
     status(folder,'正在核对零件和工艺',source.name,True)
     config=data['config']
@@ -284,7 +289,7 @@ def worker(job):
             (folder/'sharp_input.json').write_text(json.dumps(plan,ensure_ascii=False),'utf8')
             apply_sample_finish(nx,p,plan,folder)
             _,ctx=auto.make_context(cfg,state,nx)
-            ctx.body,=[b for b in p.Bodies if b.IsSolidBody and not b.IsBlanked]
+            ctx.body=sb.selected_target(p,nx,ctx.setup_binding)
             ctx.check_body(ctx.body)
             plan=json.loads(ctx.api.invoke('plan',json.dumps(config)))
             if not plan.get('process_lookup') or piece.fingerprint(plan)!=SLOTS_NOMINAL:

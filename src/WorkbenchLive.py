@@ -123,6 +123,23 @@ def get_setup(session, part):
             return None
 
 
+def enter_cam(session,part):
+    """An already loaded PRT can still be in Gateway with no CAM session."""
+    if part is None:raise ValueError('请先打开并保存本地 PRT 零件')
+    try:
+        if not session.IsBatch and session.ApplicationName!='UG_APP_MANUFACTURING':
+            session.ApplicationSwitchImmediate('UG_APP_MANUFACTURING')
+        if not session.IsCamSessionInitialized():session.CreateCamSession()
+    except Exception as exc:
+        raise ValueError('进入加工未完成，请在 NX 完成加工初始化，再重试。'+str(exc)) from exc
+    if not session.Parts.Work or session.Parts.Work.Tag!=part.Tag:
+        raise ValueError('切换加工时工作部件发生变化，请重新选择零件')
+    setup=get_setup(session,part)
+    if not setup or not setup.Tag:
+        raise ValueError('请完成 NX 的加工环境设置，建立 MCS 和 WORKPIECE 后重试')
+    return setup
+
+
 def prepare(session, part, c, choice):
     lines = []
     if part is None:
@@ -156,20 +173,36 @@ def prepare(session, part, c, choice):
 def recognition(part):
     import complex_cam as core
     import xc_feature_recognition as xr
-    result = core.analyze(part)
+    import NXOpen as nx
+    import xc_native_features as native
+    import WorkbenchAutoCam as auto
+    if part is None:raise ValueError('请先打开零件')
+    binding=None
+    if get_setup(nx.Session.GetSession(),part):
+        binding=auto.setup_values(part,nx).get('setup_binding')
+    result = core.analyze(part,setup_binding=binding)
     if not result['ok']:
         raise ValueError(str(result['errors']))
     a = result['analysis']
     body = next(b for b in part.Bodies if int(b.Tag)==a['body_tag'])
-    a['edges'] = xr.native_edges(body)
-    features = xr.recognize(a)['features']
+    native.enrich(body,a)
+    graph=xr.recognize_extended(a)
+    features=graph['features']
+    regions={i['feature_id']:i for i in graph['extensions']['horizontal_regions']}
     labels = {'closed_pocket':'封闭型腔','open_pocket':'开放型腔','blind_bore_floor':'盲孔底面',
               'horizontal_region':'水平区域','cylindrical_hole':'圆柱孔','curved_surface_region':'曲面区域',
               'boss_or_top_plane':'凸台或顶面','platform_with_islands':'带岛平台','circular_boss_top':'圆形凸台顶面'}
     lines = [row('XC 识别 · %d 个候选特征 · %d 个孔 · 仅 +Z' % (len(features),len(a['holes'])))]
+    labels.update(rounded_rectangular_pocket='圆角矩形型腔',capsule_slot='腰型槽',closed_planar_region='闭合平面',
+                  single_island_floor='单岛型腔',multi_island_floor='多岛型腔',concave_planar_region='凹形平面')
     for f in features:
-        lines.append(row('%s · %s · 深度 %s mm · 面 %s' %
-                         (f['id'],labels.get(f['kind'],f['kind']),f.get('depth_mm','未知'),f.get('seed_face_tags',[])), 'faces:'+','.join(str(t) for t in f.get('seed_face_tags',[]))))
+        region=regions.get(f['id'],{})
+        kind=region.get('independent_kind')
+        if kind not in labels:kind=f['kind']
+        tags=f.get('seed_face_tags') or f.get('face_tags') or []
+        note=' · 边界待核对' if region and region['boundary']['status']!='proven' else ''
+        lines.append(row('%s · %s · 深度 %s mm · 面 %s%s' %
+                         (f['id'],labels.get(kind,kind),f.get('depth_mm','未知'),tags,note), 'faces:'+','.join(map(str,tags))))
     return lines
 
 

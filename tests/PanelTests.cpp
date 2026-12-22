@@ -95,7 +95,7 @@ int main() {
         live.connect([&](auto action,auto,auto){++liveCalls;last=action;return std::wstring(L"\\tresult");});
         auto liveWindow=live.create(instance,parent);
         SetWindowPos(liveWindow,nullptr,0,0,340,700,SWP_NOZORDER);
-        Expect(FindControl(liveWindow,L"打开教学示例") && FindControl(liveWindow,L"解除等待"),"example and recovery visible");
+        Expect(FindControl(liveWindow,L"打开教学示例") && !FindControl(liveWindow,L"解除等待"),"example visible without manual release");
         Invoke(liveWindow,L"帮助");
         Expect(last==L"v4.help","illustrated help route");
         Invoke(liveWindow,L"设置毛坯（NX）");

@@ -200,9 +200,10 @@ def clear_geometry_selection(ui,part):
         for face in body.GetFaces():face.Unhighlight()
 
 
-def select_target_part(ui,part):
-    bodies=[b for b in part.Bodies if b.IsSolidBody and not b.IsBlanked]
-    m.require(len(bodies)==1,'请在 NX 隐藏其他实体，保留一个目标实体')
+def select_target_part(ui,part,binding=None):
+    import NXOpen as nx,NXOpen.Layer
+    import xc_setup_binding as sb
+    bodies=[sb.selected_target(part,nx,binding)]
     clear_geometry_selection(ui,part)
     ui.SelectionManager.RequestSelections(bodies)
     selected={int(ui.SelectionManager.GetSelectedTaggedObject(i).Tag)
@@ -353,7 +354,7 @@ def resolve_pending(event,now,cancel=False,dialog_closed=False):
     elif release and event['action_id']=='stock':
         message='毛坯未生成或未修改，请核对 WORKPIECE 的毛坯设置'
     elif release:message=label+'：未检测到工程变化，已保留原状态，可继续下一项'
-    else:message=label+'：尚未检测到结果；窗口已关闭时可点“解除等待”继续'
+    else:message=label+'：请在原生窗口确定或取消，关闭后继续操作'
     return updated,release,message
 
 
@@ -415,7 +416,7 @@ def before_command(action,live):
         for key in ('number_plan','draft','post_binding'):state.pop(key,None)
         state['session_identity']=identity;m.write_json(path,state)
     if not state.get('pending') or action in ('v4.help','v4.library_status'):return []
-    # Explicit refresh/release handles its own response, so users see it just once.
+    # Refresh (including the legacy refresh alias) handles its own response, so users see it just once.
     if action in ('v4.refresh','v4.cancel'):return []
     lines=reconcile_native(state,nx,part,live,'next_command')
     m.require(not state.get('pending'),lines[0] if lines else pending_message(state))
@@ -468,8 +469,9 @@ def open_example(live,nx,session,provider='MOSHENG',c=None):
                          ('shape','installed::外形加工-示范配置-吸盘')]:
             xc.confirm(c,state,role,key)
         m.write_json(task_path(live,p),state)
+        live.enter_cam(session,p)
         return ['已打开教学副本，示例预选 XCWB_V9_Complex 及吸盘组合。',
-                '进入加工后先保存教学副本，再选“特征与工艺 → XCTOOL 自动编程 → 整件自动编程（副本）”。',
+                '已初始化加工，选“特征与工艺 → XCTOOL 自动编程 → 整件自动编程（副本）”。',
                 '示例使用虚拟装夹，仅供软件练习。',str(target)]
     source=project_root()/'examples/complex/02_COMPLEX_CAM_READY.prt'
     manifest=json.loads((source.parent/'manifest.json').read_text(encoding='utf8'))
@@ -649,6 +651,9 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         if state['pending']:return done(['请先结束当前动作并刷新结果，再切换来源'])
         state['preferred_provider']=provider
         return done(['功能来源已切换；当前工程和五阶段状态保持不变'])
+    if provider=='XCTOOL' and action in ('create','source_create','origin_pick','stock','clearance_pick'):
+        m.require(not state['pending'],pending_message(state))
+        live.enter_cam(session,part)
     if action=='clearance_pick' or (action in ('origin_pick','stock') and provider=='XCTOOL'):
         m.require(not state['pending'],pending_message(state))
         try:return done(invoke_clearance(provider,state,nx,session,part,live,action))
@@ -681,7 +686,11 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         return done(['已高亮当前对象'])
     if action=='select_part':
         m.require(part is not None,'请先在顶部 NX打开 选择零件')
-        select_target_part(nx.UI.GetUI(),part)
+        binding=None
+        if provider=='XCTOOL' and live.get_setup(session,part):
+            import WorkbenchAutoCam
+            binding=WorkbenchAutoCam.setup_values(part,nx).get('setup_binding')
+        select_target_part(nx.UI.GetUI(),part,binding)
         return done(['已选中当前目标实体 · '+part.Leaf,
                      '进入加工后，点“设置毛坯（NX）”，在 WORKPIECE 中指定部件和毛坯'])
     if action=='save':

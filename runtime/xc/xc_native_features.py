@@ -6,6 +6,37 @@ import xc_feature_recognition as fr
 def _distance(a,b):return math.sqrt(sum((x-y)**2 for x,y in zip(a,b)))
 
 
+def _straight_spline(vertices,length,poles):
+    """Certify a line from the entire unweighted control polygon, not a chord."""
+    tol=1.e-7
+    if len(vertices)!=2 or len(poles)<8 or len(poles)%4:return False
+    if not all(math.isfinite(v) for v in [length,*vertices[0],*vertices[1],*poles]):return False
+    if any(w!=1. for w in poles[3::4]):return False
+    a,b=vertices
+    span=math.dist(a,b)
+    if span<=fr.TOL or abs(length-span)>tol:return False
+    points=[poles[i:i+3] for i in range(0,len(poles),4)]
+    if math.dist(points[0],b)<=tol:points.reverse()
+    if math.dist(points[0],a)>tol or math.dist(points[-1],b)>tol:return False
+    axis=[(v-u)/span for u,v in zip(a,b)]
+    prev=-tol
+    for p in points:
+        t=sum((v-u)*d for u,v,d in zip(a,p,axis))
+        if t<prev or t>span+tol or math.dist(p,[u+t*d for u,d in zip(a,axis)])>tol:return False
+        prev=t
+    return True
+
+
+def _linear_edge(uf,edge,record):
+    ev=uf.Eval.Initialize(edge.Tag)
+    if not uf.Eval.IsSpline(ev):return False
+    spline=uf.Eval.AskSpline(ev)
+    if spline.IsPeriodic or spline.IsRational:return False
+    count,poles=uf.Eval.AskSplineControlPts(ev)
+    return (count==spline.NumControl and len(poles)==4*count and
+            _straight_spline(record['vertices'],edge.GetLength(),poles))
+
+
 def enrich(body,analysis):
     import NXOpen as nx
     import NXOpen.UF
@@ -14,7 +45,13 @@ def enrich(body,analysis):
         raise ValueError('Native geometry owner changed')
     edges=fr.native_edges(body);native={int(e.Tag):e for e in body.GetEdges()}
     for e in edges:
-        if not e['circular']:continue
+        if not e['circular']:
+            # Only enrich this analysis snapshot. Keep native kind, tag and topology.
+            if not e['linear'] and len(e['vertices'])==2:
+                try:e['linear']=_linear_edge(uf,native[e['tag']],e)
+                except (nx.NXException,AttributeError,TypeError,ValueError,OverflowError):
+                    e['linear']=False
+            continue
         # Python returns a PointerWrapper and exposes no Eval.Free method.
         # Lifetime is binding-managed; no native ownership claim is inferred.
         evaluator=uf.Eval.Initialize(native[e['tag']].Tag)

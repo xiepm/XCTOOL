@@ -17,8 +17,50 @@ def xyz(p):return [float(p.X),float(p.Y),float(p.Z)]
 def tags(geometry):
     return sorted({int(o.Tag) for s in geometry.GeometryList.GetContents() if s for o in s.GetItems()})
 
+def exact_bounds(body,uf):
+    """UF exact extrema in ABS, even if the user has rotated the WCS."""
+    identity=[1.,0.,0.,0.,1.,0.,0.,0.,1.]
+    def aligned(dirs):
+        return all(abs(a-b)<1.e-12 for a,b in zip([v for row in dirs for v in row],identity))
+    minimum,dirs,span=uf.ModlGeneral.AskBoundingBoxExact(body.Tag,0)
+    if not aligned(dirs):
+        matrix=uf.Csys.CreateMatrix(identity)
+        frame=uf.Csys.CreateTempCsys([0.,0.,0.],matrix)
+        try:minimum,dirs,span=uf.ModlGeneral.AskBoundingBoxExact(body.Tag,frame)
+        finally:uf.Obj.DeleteObject(frame)
+    require(aligned(dirs) and all(math.isfinite(v) for v in minimum) and
+            all(math.isfinite(v) and v>0 for v in span),'NX 无法精确测量实体的绝对坐标包络')
+    return list(minimum)+[a+b for a,b in zip(minimum,span)]
+
+
+def verify_envelope(box,target):
+    # Measurement noise only. Never use the modeling tolerance as extra stock.
+    errors=[]
+    for i in range(3):
+        for j,gap in enumerate((box[i]-target[i],target[i+3]-box[i+3])):
+            if not math.isfinite(gap) or gap>1.e-5:
+                errors.append('%s%s 少 %.7g mm'%('XYZ'[i],'-+'[j],gap))
+    require(not errors,'NX 毛坯未包容目标实体，'+'，'.join(errors)+'。请核对 WORKPIECE 毛坯和六向余量')
+
+
+def visible_targets(part,nx,binding):
+    excluded=excluded_bodies(binding)
+    visible=[b for b in part.Bodies if not b.IsBlanked and part.Layers.GetState(b.Layer)!=nx.Layer.State.Hidden
+             and int(b.Tag) not in excluded]
+    if len(visible)!=1 or not visible[0].IsSolidBody or visible[0].IsOccurrence:return []
+    target=(binding or {}).get('body')
+    if target and int(visible[0].Tag)!=target['tag']:return []
+    return visible
+
+
+def selected_target(part,nx,binding):
+    targets=visible_targets(part,nx,binding)
+    require(len(targets)==1,'请显示 WORKPIECE 的目标实体，将包容块绑定到毛坯几何并隐藏无关实体或片体')
+    return targets[0]
+
+
 def body_record(body,uf,rectangular=False):
-    bounds=list(map(float,uf.ModlGeneral.AskBoundingBox(body.Tag)))
+    bounds=exact_bounds(body,uf)
     faces=[]
     for f in body.GetFaces():
         data=uf.Modeling.AskFaceData(f.Tag)
@@ -26,14 +68,21 @@ def body_record(body,uf,rectangular=False):
     if rectangular:
         require(len(faces)==6,'绑定的毛坯目前须为完整的六面长方体；不能用包围盒替换任意实体毛坯')
         planes=set()
+        # Check planar location against exact extrema. UF face boxes can be padded.
+        tol=min(.001,max(1.e-5,uf.Modeling.AskDistanceToleranceOfPart(body.OwningPart.Tag)))
+        coordinates=list(bounds)
         for _,typ,point,normal,box,_,_,_ in faces:
             require(typ==22,'实体毛坯须为平面长方体')
             axis=max(range(3),key=lambda i:abs(normal[i]))
             require(abs(abs(normal[axis])-1)<1e-8 and sum(abs(normal[i]) for i in range(3) if i!=axis)<1e-8,
                     '实体毛坯须与绝对 XYZ 对齐')
             side=min((0,1),key=lambda side:abs(point[axis]-bounds[axis+3*side]))
-            require(abs(point[axis]-bounds[axis+3*side])<1e-5 and abs(box[axis+3]-box[axis])<1e-5,'毛坯平面与外包络不一致')
+            k=axis+3*side
+            require(abs(point[axis]-bounds[k])<=tol,'毛坯平面与精确包络不一致，偏差 %.7g mm'%abs(point[axis]-bounds[k]))
+            # Use the conservative limit of the supporting plane and the solid.
+            coordinates[k]=(min if side else max)(point[axis],bounds[k])
             planes.add((axis,side))
+        bounds=coordinates
         require(len(planes)==6,'毛坯六个外平面不完整')
     return dict(tag=int(body.Tag),bounds=bounds,faces=sorted(faces))
 
@@ -104,7 +153,7 @@ def capture(part,nx,mcs_tag):
         out['body']=body_record(visible[0],uf)
     if out['blank']:
         box=out['blank']['bounds'];target=out['body']['bounds']
-        require(all(box[i]<=target[i]+1e-5 and box[i+3]>=target[i+3]-1e-5 for i in range(3)), 'NX 毛坯未包容目标实体')
+        verify_envelope(box,target)
     return out
 
 def validate_request(binding):

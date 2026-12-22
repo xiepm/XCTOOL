@@ -95,7 +95,8 @@ class BoundApi:
                 response=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
         if action=='plan' and response.get('ok') is not True:self.planned_holders=None
         response['workbench_binding']=dict(resources=self.bound,setup=self.setup,tool_assemblies=self.planned_holders or {},hole_intents=self.threads)
-        if action=='plan' and response.get('template_matches'):
+        if (action=='plan' and isinstance(response.get('template_matches'),list)
+                and (response.get('template_matches') or response.get('status')=='template_review')):
             import WorkbenchMatch as match
             import WorkbenchCsvPilot as pilot
             pilot.capture(self.part,self.nx,response)
@@ -162,6 +163,8 @@ def review_lines(receipt,library,file):
         seq=lookup.get('sequence_review')
         held=[p for p in (seq or {}).get('paths',[]) if any(w.startswith('原表暂缓 · ')for w in p.get('issues',[]))]
         return ['XCTOOL 五级匹配 · '+library+' · 未生成刀路',
+                *__import__('xc_part_autocam_ui').plan_diagnostics(receipt)[1:4],
+                *(['诊断摘要 · '+str(file.with_suffix('.txt'))] if file.with_suffix('.txt').is_file() else []),
                 '已检索 %d 份表，去重 %d 份，读取异常 %d 份'%(inv['files'],inv['unique'],len(inv['skipped'])),
                 match.summary(lookup),'P1 专用 / P2 通用 / P3 跨库 / P4 XC 工艺 / P5 建议',
                 *(['工艺链 %d 组，含 %d 处关联过渡面，无步骤 %d 组。优化准则见特征列表。'%(
@@ -229,8 +232,8 @@ def run(c,state,live,nx):
             if not self.error:
                 # Use a real native selection; this is a visible editable suggestion.
                 import NXOpen.Layer
-                bodies=[b for b in self.c.part.Bodies if b.IsSolidBody and not b.IsBlanked and
-                        self.c.part.Layers.GetState(b.Layer)!=nx.Layer.State.Hidden and int(b.Tag) not in __import__('xc_setup_binding').excluded_bodies(context.setup_binding)]
+                import xc_setup_binding as sb
+                bodies=sb.visible_targets(self.c.part,nx,context.setup_binding)
                 if len(bodies)==1:self.blocks['selectionPart'].SetSelectedObjects(bodies)
     import WorkbenchPlanar as region, WorkbenchWhole as piece
     class Plan(BoundControls,ui.PlanDialog):
@@ -308,6 +311,12 @@ def run(c,state,live,nx):
 
         def _populate(self,receipt):
             super()._populate(receipt)
+            summary=ui.plan_diagnostics(receipt)
+            for line in summary[:5]:
+                self.row('treeFeat','识别与工艺',line)
+            for line in summary[5:]:
+                if line.startswith(('边界未证实','面组待核对','独立过渡面','未归属面','已绑定毛坯')):
+                    self.row('treeFeat','几何核对',line)
             counts=region.preview(receipt)
             if counts:
                 self.row('treeFeat','平面自动编程',region.message(counts))

@@ -289,7 +289,9 @@ def analyze(part, *, setup_binding=None):
         body = visible[0]
         if int(body.OwningPart.Tag) != int(part.Tag):
             raise Unsupported("Workpiece must be owned by the current part")
-        box = list(map(float, uf.ModlGeneral.AskBoundingBox(body.Tag)))
+        if setup_binding and int(body.Tag)!=setup_binding['body']['tag']:
+            raise Unsupported("可见实体与 WORKPIECE 目标不一致，请检查零件和毛坯的绑定")
+        box = list(setup_binding['body']['bounds']) if setup_binding else _setup.exact_bounds(body,uf)
         a.update(body_tag=int(body.Tag), bounds=box)
         # MS 1B29A0 ->119CC0 ->183310 consumes this UF list in list order.
         # Body.GetFaces can return a different order, including in the same NX
