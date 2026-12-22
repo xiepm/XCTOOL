@@ -131,7 +131,7 @@ void Panel::initControls() {
 void Panel::refreshShell() {
     if (live_) {
         SetWindowTextW(nxStatus_,(L"NX "+context_.version+L"  ·  "+(context_.part.empty()?L"未打开部件":context_.part)).c_str());
-        SetWindowTextW(draftStatus_, L"XCTOOL 独立版 · NX 2412 · v0.6.1");
+        SetWindowTextW(draftStatus_, L"XCTOOL 独立版 · NX 2412 · v0.6.2");
         for (int i=0;i<StageCount;++i) {
             SetWindowTextW(stages_[i],ShortTitles[i]);
             EnableWindow(stages_[i],i<5);
@@ -393,6 +393,7 @@ void Panel::list(const std::vector<std::wstring>& labels, int selection, int row
     SendMessageW(box, LB_SETITEMHEIGHT, 0, px(22));
     for (const auto& text : labels) SendMessageW(box, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
     if (selection >= 0) SendMessageW(box, LB_SETCURSEL, selection, 0);
+    else SendMessageW(box, LB_SETTOPINDEX, 0, 0);
     items_.push_back({box,12,y_,width_-42,rows*22+3,Style::ListBox,[box, onSelect] {
         const auto index = SendMessageW(box, LB_GETCURSEL, 0, 0);
         if (index >= 0) onSelect(static_cast<int>(index));

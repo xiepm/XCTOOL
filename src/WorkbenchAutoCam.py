@@ -236,7 +236,52 @@ def run(c,state,live,nx):
                 bodies=sb.visible_targets(self.c.part,nx,context.setup_binding)
                 if len(bodies)==1:self.blocks['selectionPart'].SetSelectedObjects(bodies)
     import WorkbenchPlanar as region, WorkbenchWhole as piece
+    import WorkbenchCurrent as current
     class Plan(BoundControls,ui.PlanDialog):
+        def current_mode(self):
+            return bool(getattr(self,'_planar_ready',False) and
+                        self.blocks['enumGenerateType'].ValueAsString==current.MODE)
+        def check_current(self):
+            if not self.c.plan or not self.p4_active():raise ValueError('请先刷新分析与计划')
+            if self.blocks['enumOperTemplName'].ValueAsString!=self.template_choice():
+                raise ValueError('加工模板已变化，请重新匹配')
+            self.read_automatic_options()
+            self.read_advanced()
+            check=self.c.advanced_config(ui.config_from_values(self.c.values,self.c.prefix,self.c.setup_binding))
+            check.update(ui.automatic_options(self.c.automatic_rough_family,self.c.automatic_hole_method,self.c.hole_strategy_profile))
+            if any(self.c.config.get(k)!=v for k,v in check.items()):
+                raise ValueError('加工选项已变化，请刷新分析与计划')
+        def make_current(self):
+            if self.c.executed:return 0
+            if self.busy or not self.current_mode() or getattr(self.c,'p4_job',None):return 1
+            try:
+                self.busy=True
+                self.check_current()
+                self.blocks['buttonOperAll'].Enable=False
+                self.blocks['labelInfo'].Label='正在当前工程生成，请等待 NX 完成。'
+                info=current.generate(self.c,nx,ui.ROOT)
+                self.blocks['enumGenerateType'].Enable=False
+                self.blocks['labelInfo'].Label='已生成 %d 道工序，请点确定关闭并查看工序导航器。'%len(info['operations'])
+                self.blocks['label3'].Label='请复核全部工序及虚拟装夹。未自动保存，未放行。'
+                return 0
+            except Exception as exc:
+                self.report(exc)
+                return 1
+            finally:
+                self.busy=False
+                if not self.c.executed:self.refresh_queue_control()
+        def ok(self):
+            if self.current_mode() and not self.c.executed:
+                if not self.enable_ok():return 1
+                try:self.check_current()
+                except Exception as exc:
+                    self.report(exc)
+                    return 1
+                # Execute after NX releases its modal dialog and selection lock.
+                self.c.current_requested=True
+                return 0
+            return self.apply()
+
         def planar_mode(self):
             return bool(getattr(self,'_planar_ready',False) and
                         self.blocks['enumGenerateType'].ValueAsString==region.MODE)
@@ -246,7 +291,8 @@ def run(c,state,live,nx):
                         self.blocks['enumGenerateType'].ValueAsString==piece.MODE)
 
         def enable_ok(self):
-            if getattr(self.c,'p4_job',None):return not self.busy
+            if getattr(self.c,'p4_job',None) or getattr(self.c,'current_job',None):return not self.busy
+            if self.current_mode():return bool(not self.busy and self.c.plan and self.p4_active())
             if self.whole_mode():
                 return bool(not self.busy and not self.c.executed and piece.eligible(self.c.plan or {}))
             if self.planar_mode():
@@ -255,6 +301,7 @@ def run(c,state,live,nx):
 
         def apply(self):
             if getattr(self.c,'p4_job',None):return 0
+            if self.current_mode():return self.make_current()
             if self.planar_mode() or self.whole_mode():return self.clear_pending()
             return super().apply()
 
@@ -262,7 +309,7 @@ def run(c,state,live,nx):
             if getattr(self,'_planar_ready',False) and block==self.blocks['enumGenerateType']:
                 if not self.syncing:
                     self.refresh_queue_control()
-                    if not self.planar_mode() and not self.whole_mode():
+                    if not self.current_mode() and not self.planar_mode() and not self.whole_mode():
                         self.blocks['label3'].Label='已切回原有方式。原表及 P4 试验使用单独副本。'
                         self.blocks['labelInfo'].Label='操作范围恢复为完整分析。请先核对特征及工序列表。'
                 return 0
@@ -272,13 +319,13 @@ def run(c,state,live,nx):
             count=region.preview(self.c.plan or {})
             self._planar_ready=False
             whole=piece.eligible(self.c.plan or {})
-            if not self.p4_active() or not (count or whole):return
+            if not self.p4_active():return
             gen=self.blocks['enumGenerateType']
             self.syncing=True
             try:
                 gen.Show=True
                 gen.Enable=True
-                modes=([piece.MODE] if whole else [])+([region.MODE] if count else [])+[ui.GENERATE_MODES[0]]
+                modes=[current.MODE]+([piece.MODE] if whole else [])+([region.MODE] if count else [])+[ui.GENERATE_MODES[0]]
                 gen.SetEnumMembers(modes)
                 gen.SetEnumSensitivity([1]*len(modes))
                 gen.ValueAsString=modes[0]
@@ -344,6 +391,16 @@ def run(c,state,live,nx):
                         and getattr(self.c.api,'p4_config',None) is not None)
         def refresh_queue_control(self):
             super().refresh_queue_control()
+            if self.current_mode():
+                button=self.blocks['buttonOperAll']
+                button.Show=True
+                button.Label='生成到当前工程'
+                button.Enable=self.enable_ok() and not self.c.executed
+                button.BalloonTooltipText='直接生成当前范围的 NX 工序和刀路。保留当前零件，完成后请复查。'
+                if not self.c.executed:
+                    self.blocks['labelInfo'].Label='当前工程 · '+current.scope(self.c.plan or {})+' · 点确定生成，保留原打开部件。'
+                    self.blocks['label3'].Label='含测试刀具与隐藏模拟底板。需复核，不自动保存。可下拉选择副本。'
+                return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']
                 button.Show=True
@@ -382,6 +439,7 @@ def run(c,state,live,nx):
             super().populate(receipt)
             self.refresh_queue_control()
         def clear_pending(self):
+            if self.current_mode():return self.make_current()
             if self.planar_mode() or self.whole_mode():return self.launch_planar()
             if not self.p4_active():return super().clear_pending()
             if self.busy or self.c.executed or getattr(self.c,'p4_job',None):return 1
@@ -419,7 +477,18 @@ def run(c,state,live,nx):
             if not self.error:self.planar_controls()
     selector=Select(context);response=selector.run();error=selector.error
     if response==nx.BlockStyler.BlockDialog.DialogResponse.Ok and context.plan is not None:
-        planner=Plan(context);planner.run();error=planner.error
+        planner=Plan(context);answer=planner.run();error=planner.error
+        if (answer==nx.BlockStyler.BlockDialog.DialogResponse.Ok and getattr(context,'current_requested',False)
+                and not context.executed):
+            current.generate(context,nx,ui.ROOT)
+    if getattr(context,'current_job',None):
+        folder,info=context.current_job
+        import WorkbenchThreads as threads
+        threads.invalidate(state)
+        rows=current.finish(context,nx)
+        state['xc_last_execution']=dict(mode='current_part',attempted=True,directory=str(folder),
+            receipt=str(folder/'current.json'),result=info,resources=copy.deepcopy(context.automatic_sources))
+        return rows
     receipt=context.result or {}
     file=ui.ROOT/'reports'/(context.prefix+('_execute.json' if context.executed else '_plan.json'))
     state['xc_last_execution']=dict(mode='geometry_automatic',attempted=context.executed,

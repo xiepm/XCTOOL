@@ -1,4 +1,4 @@
-"""Bind P4 recipe stages to their exact registered source template. NX batch copies only."""
+"""Bind P4 recipe stages to their exact registered source template. Batch qualification and transactional active-workpiece generation."""
 from pathlib import Path
 import hashlib,json,math,traceback,time
 import WorkbenchP4 as p4
@@ -848,9 +848,16 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
 
 
 def run(part,nx,r,folder,*,csv_frames=False,planar_only=False,whole=False):
-    import WorkbenchGouge as gouge, WorkbenchMaterial as mat
     s=nx.Session.GetSession()
     if not s.IsBatch:raise RuntimeError('Batch qualification only')
+    return _generate(part,nx,r,folder,csv_frames=csv_frames,planar_only=planar_only,whole=whole)
+
+
+def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
+    import WorkbenchGouge as gouge, WorkbenchMaterial as mat
+    from WorkbenchCurrent import allowed
+    s=nx.Session.GetSession()
+    if not allowed(nx,part,folder):raise RuntimeError('当前工作部件或任务目录不匹配')
     rows=p4.build(r)
     result=dict(rows=rows,operations=[],production_release=False,version='v543')
     result['catalog']=register(nx,rows)

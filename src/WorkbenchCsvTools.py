@@ -72,7 +72,8 @@ class Library:
 def create_tool(part,nx,row,prefix):
     """Bind one unmodified catalog item. The caller owns the undo mark and checks availability."""
     import complex_cam as cc
-    if not nx.Session.GetSession().IsBatch:raise ValueError('原刀库复核仅支持 NX 独立会话')
+    from WorkbenchCurrent import allowed
+    if not allowed(nx,part):raise ValueError('原刀库复核仅支持 NX 独立会话')
     if row['reasons']:raise ValueError(str(row['reasons']))
     setup=part.CAMSetup
     if hashlib.sha256(Path(row['source']).read_bytes()).hexdigest()!=row['sha256']:raise ValueError('刀库哈希已改变')

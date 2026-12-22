@@ -12,35 +12,43 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 .screens{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 .screens figure{margin:0}.screens img{display:block;width:100%;border:1px solid #c4d3de}
 .screens figcaption{font-size:14px;color:#244f6d;margin:6px 0}
-</style><main><header><small>XCTOOL 0.6.1　/　NX 2412 CAM　/　独立版</small>
+</style><main><header><small>XCTOOL 0.6.2　/　NX 2412 CAM　/　独立版</small>
 <h1>从打开教学件到查看刀路</h1>用随包的 CONTROL 教学件练习，程序会为你新建副本。</header>
 <section><h2>01　启动并准备教学件</h2>
 <nav><b class="on">XC工作台</b> → <b>XC工作台</b> → <b>输入准备</b> → <b>打开教学示例</b></nav>
-<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.1</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
+<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.2</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
 <li>工作台会自动进入加工。如果 NX 提示初始化，请先完成加工环境设置。若左侧切到了工序导航器，再点顶部的工作台图标。</li>
 <li>点工作台底部的 <strong>保存</strong>，保存当前教学副本。使用自己的模型时，先另存副本，核对 WORKPIECE、毛坯、MCS 与安全平面。</li></ol></section>
 <section><h2>02　核对已确认的资源</h2><table><tr><th>教学件绑定</th><th>名称</th></tr>
 <tr><td>刀库</td><td>XCWB_V9_Complex · V9 · 199 条</td></tr><tr><td>外形</td><td>外形加工-示范配置-吸盘</td></tr>
 <tr><td>框槽</td><td>XC增补-V9复杂吸盘框</td></tr><tr><td>孔加工</td><td>XC增补-V9复杂吸盘孔</td></tr></table>
 <p>更换刀库时在「选择刀具库」里选一行，点 <strong>确认使用</strong>。核对面板上方的当前刀库，再用「查看刀具」核对尺寸。到「特征与工艺 → 打开工序模板」逐类选择并确认。切换刀库不会重写已有工序。</p></section>
-<section><h2>工作台入口</h2><div class="screens">
-<figure><a href="xc061/01-control.png"><img alt="XC 工作台输入准备页，当前刀库为 XCWB V9 Complex" src="xc061/01-control.png"></a><figcaption>① 打开教学示例后核对当前刀库。</figcaption></figure>
-<figure><a href="xc061/02-program.png"><img alt="特征与工艺页中的 XCTOOL 自动编程按钮" src="xc061/02-program.png"></a><figcaption>② 点「特征与工艺」，再点左下的「XCTOOL 自动编程」。</figcaption></figure>
-</div><p>上图用于定位按钮。开始计算时，NX 标题栏应显示「加工」。</p></section>
-<section><h2>03　选择整件副本</h2><nav><b>特征与工艺</b> → <b>XCTOOL 自动编程</b> → <b>确定</b> → <b class="on">整件自动编程</b></nav>
-<p>选择唯一可见实体，保留教学件的余量，点确定后等待分析。在「特征与工序」检查刀库、加工方向和检索结果。示例应显示检索 49 份表、去重 40 份、读取异常 0 份。</p>
-<p>检查生成方式为 <span class="field">整件自动编程（副本） ▾</span>，点击工序列表下方的「整件自动编程」。不要重复点击。NX 将启动独立批处理会话。</p>
-<aside>只有已保存、无现有工序、满足适配条件的零件能运行整件副本。只出现候选时，查看未匹配原因。模板可读取并不保证任意几何都能生成刀路。</aside></section>
-<section><h2>04　获取工程和报告</h2>
+<section><h2>03　检查面，选加工零点</h2>
+<nav><b>输入准备</b> → <b>优化面（可选）</b> → <b>设置毛坯（NX）</b> → <b class="on">设置加工零点</b> → <b>设置安全平面</b></nav>
+<p>导入 STEP 后，若本应为平面的区域被识别为样条，可先在工作副本上点「优化面」。默认整件，取消「整个目标实体」即可选择局部面。按图纸要求核对容差，允许范围 0.00001 至 0.01 mm。局部模式关闭整件清理。确认会调用 NX 原生优化面，关闭后检查面数、体积变化、孔口及关键尺寸。若不符合要求，立即用 NX 撤销。已满足要求的工件可直接跳过此步。</p>
+<div class="screens">
+<figure><a href="xc062/optimize.png"><img src="xc062/optimize.png" alt="优化面，选择范围、距离容差和清理实体"></a><figcaption>CONTROL 有 45 个面，本次未测得几何变化，已撤销空操作。</figcaption></figure>
+<figure><a href="xc062/picked.png"><img src="xc062/picked.png" alt="加工零点对话框显示中心的 XYZ 坐标"></a><figcaption>选球后核对坐标。确认写入加工坐标系 MCS，取消保留原位置。</figcaption></figure></div>
+<figure><a href="xc062/nine.png"><img style="max-width:100%" src="xc062/nine.png" alt="CONTROL 顶面九个可选的加工零点"></a><figcaption>青色标记四角和边中点，蓝色标记中心。点击图片可放大。</figcaption></figure>
+<p>优先用已绑定的 NX 毛坯包络顶面。未绑定时按零件顶面推荐，后续设置自动毛坯不会改动已选零点。支持毫米制、绝对 +Z 方向。需要任意位置、旋转方向或已有工序时，用「原生 MCS」检查并重算受影响工序。切换工作坐标系 WCS 不会代替设置 MCS。</p>
+<aside>优化面会修改当前部件的几何，请重新匹配。形状真实的自由曲面、开口、保护面和圆角仍需保留。容差检查不能保证每一点的尺寸偏差，不能用放宽容差来强行通过识别。</aside></section>
+<section><h2>04　在当前工程生成刀路</h2>
+<nav><b>特征与工艺</b> → <b>XCTOOL 自动编程</b> → <b>选择工件并确定</b> → <b class="on">当前工程生成</b> → <b>确定</b></nav>
+<ol><li>若弹出保存提示，可选「否」继续在当前工程计算。核对工件、毛坯和加工参数，点「确定」完成匹配。</li>
+<li>在第二屏核对特征、范围和模板。教学件支持「当前工程生成」。保持默认，点底部「确定」一次即可。若已点「生成到当前工程」，计算完只需点「确定」关闭窗口。等待 NX 返回工作台，勿重复启动。</li>
+<li>同一个零件标签页内，打开左侧「工序导航器 → 程序顺序」，展开程序组，查看 SRC_、CV_ 等工序及刀路。工作台「联动结果」列出待复核项。结果文件在安装目录 <code>runtime/xc/reports/Current/XC_…/</code>，先看 <code>current.json</code>，详细记录见 <code>stages.json</code>。复核后手动保存，或用 NX 撤销本次生成。</li></ol>
+<aside>CONTROL 顶面中心示例使用 X110、Y85、Z35 mm。当前工程实测 34 道有刀路，13 道 NX 检查待复核，其中 5 道特征框创建失败，8 道退化三角面。未追加补加工。模拟刀柄和隐藏的测试底板不能替代实际装夹，侧向加工有独立方向。禁止据此直接上机。</aside>
+<h2>可选　独立副本试算</h2>
+<p>还没在当前件生成时，先保存无现有工序的零件，选择 <span class="field">整件自动编程（副本） ▾</span>，点击「整件自动编程」。此方式使用独立会话和隔离刀库做保存、重开等检查。副本里的工序不会同步回当前件。只出现候选时，请查看几何、装夹和模板限制。</p>
 <p>打开工作台返回的 <code>status.html</code>，再看整件报告和 <code>P4_TEST.prt</code>。后台副本的工序保存在该文件内。结果目录在安装目录的 <code>runtime/xc/reports/P4</code> 下。</p>
 <p>打开结果副本后，可在「特征与工艺」接入已存工程。核对工序、用刀与装夹，再进入「工艺优化」及「仿真后处理」检查。后处理使用目标电脑已配置的 NX 资源。</p>
 <aside>教学件采用虚拟刀柄和装夹。材料对比限于采样范围，螺纹牙型、实机行程、碰撞及最终后处理须按实际设备另行验证。示例不作上机放行。</aside></section>
 <section><h2>05　使用自己的 STEP 或 PRT</h2>
-<nav><b>导入并保存 PRT</b> → <b>绑定工件与毛坯</b> → <b>核对 +Z 和安全平面</b> → <b>确认刀库和模板</b> → <b>自动匹配</b> → <b>副本试算</b> → <b>重开复查</b></nav>
+<nav><b>导入并保存 PRT</b> → <b>绑定工件与毛坯</b> → <b>核对 +Z 和安全平面</b> → <b>确认刀库和模板</b> → <b>自动匹配</b> → <b>当前工程生成或副本试算</b> → <b>检查刀路</b></nav>
 <ol><li>进入加工，选择当前工作部件的毫米制实体。点「设置毛坯（NX）」，在同一 MCS 的 WORKPIECE 中将零件和长方体毛坯分别指定。也可使用自动块。允许已绑定的实体毛坯与零件同时显示，请隐藏无关实体或片体。</li>
 <li>毛坯和 MCS 应按绝对 XYZ 对齐。核对六向余量和安全平面。若提示 X− 少 0.02 mm，请核实毛坯负 X 侧是否覆盖零件。包络计算使用 NX 精确极值，平面位置核对上限 0.001 mm，实际包容仅留 0.00001 mm 数值误差。此处不改变切削公差。</li>
 <li>原生窗口点确定或取消，关闭后可直接点下一项。原生窗口仍占用 NX 时需先结束该窗口。重新保存准备好的 PRT 后进入「特征与工艺」，确认刀库、外形、框槽和孔模板。点「XCTOOL 自动编程」并完成第一屏工件选择和工艺匹配。</li>
-<li>在第二屏核对特征与工序。P1 至 P4 为不同来源的候选，P5 为建议。主计划显示 0 道时也要查看副本候选。只在出现可用的生成按钮时启动，完成后按第 04 步看结果。整件副本未开放时，查看具体面组、方向、装夹、模板和刀具限制。</li></ol></section>
+<li>在第二屏核对特征与工序。P1 至 P4 为不同来源的候选，P5 为建议。主计划显示 0 道时还可查看已匹配的模板工序与实际可选范围。只在出现可用的生成按钮时启动，完成后按第 04 步看结果。整件副本未开放时，查看具体面组、方向、装夹、模板和刀具限制。</li></ol></section>
 <section><h2>06　识别异常怎么定位</h2>
 <p>在安装目录 <code>runtime/xc/reports</code> 找本次最新的 <code>XCUI_*_plan.txt</code>。文件记录水平面闭合结果、待核对面和边、独立过渡面、候选步骤和主计划工序。分享给支持人员前请检查内容。完整同名 JSON 可能包含路径、几何和工艺数据。</p>
 <table><tr><th>现象</th><th>核对位置</th></tr>

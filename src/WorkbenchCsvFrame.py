@@ -244,7 +244,8 @@ def resolve(plan,nx):
     rows=ordered(plan)
     if not rows:return [],{}
     s=nx.Session.GetSession()
-    if not s.IsBatch:raise ValueError('CSV verification must run in a batch copy')
+    from WorkbenchCurrent import allowed
+    if not allowed(nx):raise ValueError("原表仅支持试算副本或当前工程生成")
     import WorkbenchCsvPocket as pocket
     import WorkbenchCsvBores as bores
     standalone=pocket.independent(plan)
@@ -374,7 +375,8 @@ def zone(it,info):
 def append(ctx,nx,rows,source,folder,result,ops,flush,*,offset=0,planned=None):
     if not rows:return
     s=nx.Session.GetSession()
-    if not s.IsBatch:raise ValueError('batch only')
+    from WorkbenchCurrent import allowed
+    if not allowed(nx,ctx["part"],folder):raise ValueError("生成范围发生变化")
     part=ctx['part']
     import WorkbenchCsvMilling as milling
     import WorkbenchCsvExterior as exterior
@@ -397,6 +399,8 @@ def append(ctx,nx,rows,source,folder,result,ops,flush,*,offset=0,planned=None):
                 # must run the native CylinderMillingBuilder and milling checks.
                 if cycle and cycles.drills.bm.row(a) and a['process_type']=='13':cycle=False
                 ev=dict(name=name,tool=tool['selected_id'],source=a,feature=r['feature_id'],retained=False)
+                origin=ctx['cfg'].get('mcs_origin')
+                if origin and any(origin):ev['mcs_origin']=list(origin)
                 entries.append(ev)
                 report['steps'].append(ev)
                 import WorkbenchCsvChamfer as chamfer

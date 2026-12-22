@@ -121,7 +121,8 @@ def check_import(part,nx,op,body,fixtures,folder,segment=None,*,form_tool=False)
     setup=part.CAMSetup
     oc=setup.CAMOperationCollection
     s=nx.Session.GetSession()
-    if not s.IsBatch or part.Tag!=s.Parts.Work.Tag:raise ValueError('batch work part required')
+    from WorkbenchCurrent import allowed
+    if not allowed(nx,part,folder) or part.Tag!=s.Parts.Work.Tag:raise ValueError('batch work part required')
     def parents(obj):return [obj.GetParent(getattr(nx.CAM.CAMSetup.View,z)) for z in ('ProgramOrder','MachineMethod','MachineTool','Geometry')]
     original=parents(op)
     out=dict(source=op.Name,parents=[p.Name for p in original],passed=False,production_release=False)

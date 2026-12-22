@@ -471,7 +471,7 @@ def open_example(live,nx,session,provider='MOSHENG',c=None):
         m.write_json(task_path(live,p),state)
         live.enter_cam(session,p)
         return ['已打开教学副本，示例预选 XCWB_V9_Complex 及吸盘组合。',
-                '已初始化加工，选“特征与工艺 → XCTOOL 自动编程 → 整件自动编程（副本）”。',
+                '已初始化加工。选“特征与工艺 → XCTOOL 自动编程”，默认生成在当前工程。',
                 '示例使用虚拟装夹，仅供软件练习。',str(target)]
     source=project_root()/'examples/complex/02_COMPLEX_CAM_READY.prt'
     manifest=json.loads((source.parent/'manifest.json').read_text(encoding='utf8'))
@@ -651,9 +651,21 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         if state['pending']:return done(['请先结束当前动作并刷新结果，再切换来源'])
         state['preferred_provider']=provider
         return done(['功能来源已切换；当前工程和五阶段状态保持不变'])
-    if provider=='XCTOOL' and action in ('create','source_create','origin_pick','stock','clearance_pick'):
+    if provider=='XCTOOL' and action in ('create','source_create','origin_pick','native_origin','stock','clearance_pick'):
         m.require(not state['pending'],pending_message(state))
         live.enter_cam(session,part)
+    if provider=='XCTOOL' and action in ('optimize_faces','origin_pick'):
+        import WorkbenchFaces as faces,WorkbenchThreads as threads
+        m.require(not state['pending'],pending_message(state))
+        m.require(part is not None,'请先打开零件')
+        changed,lines=(faces.dialog if action=='optimize_faces' else faces.pick_origin)(part,nx)
+        if changed:
+            threads.invalidate(state)
+            for k in ('xc_last_execution','saved_part_sha256','draft'):state.pop(k,None)
+            state['events'].append(dict(action_id=action,actual_provider='XCTOOL',time=time.time(),result=lines))
+            lines.append('请重新匹配特征和工序，检查已有刀路及螺纹绑定。')
+        return done(lines)
+    if action=='native_origin' and provider=='XCTOOL':action='origin_pick'
     if action=='clearance_pick' or (action in ('origin_pick','stock') and provider=='XCTOOL'):
         m.require(not state['pending'],pending_message(state))
         try:return done(invoke_clearance(provider,state,nx,session,part,live,action))
@@ -812,7 +824,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         state['events'].append(dict(action_id='threads',actual_provider='INTERNAL',result=result,time=time.time()))
     if action=='create' and provider=='XCTOOL' and part is not None and part.IsModified and part.FullPath and Path(part.FullPath).is_file():
         reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 保存当前零件',nx.NXMessageBox.DialogType.Question,
-            '当前零件有修改。是否先保存 '+str(part.Leaf)+'，再开始自动编程？\n选择“否”可继续查看匹配结果，整件副本需要已保存的零件。')
+            '当前零件有修改。是否先保存 '+str(part.Leaf)+'，再开始自动编程？\n选择“否”仍可在当前工程生成，独立副本需先保存。')
         if reply==1:
             saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
             try:

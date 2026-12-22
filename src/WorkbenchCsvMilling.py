@@ -150,7 +150,8 @@ def make(ctx,nx,r,a,ev):
     inherit=kind=='13' and not bm.row(a) and a['csv_sha256'] in bores.PAIRS and a['csv_sha256'] not in bores.MIXED
     name=ev['name']
     tool=ctx['tools'][ev['tool']]
-    if not nx.Session.GetSession().IsBatch or not eligible(r):
+    from WorkbenchCurrent import allowed
+    if not allowed(nx,ctx['part']) or not eligible(r):
         raise ValueError('unsupported CAM context')
     op=oc.Create(ctx['program'],ctx['method'],tool,ctx['wp'],a['template'],a['subtype'],cam.OperationCollection.UseDefaultName.FalseValue,name)
     setup.SetTemplateStatus([op],False,False)
@@ -411,12 +412,23 @@ def valid_geometry(it,info):
         raise ValueError('孔段标识或几何尺寸不一致')
     return seg['depth']
 
+def checked_origin(lines,ev):
+    """CLSF points are local. The model, stock and segment centres are absolute."""
+    frames=[list(map(float,line[5:].split(','))) for line in lines if line.startswith('MSYS/')]
+    origin=ev.get('mcs_origin',[0.,0.,0.])
+    if (len(frames)!=1 or len(origin)!=3 or frames[0][3:]!=[1.,0.,0.,0.,1.,0.]
+            or not all(math.isfinite(v) for v in frames[0]+list(origin))
+            or any(abs(v-w)>.000051 for v,w in zip(frames[0][:3],origin))):
+        raise ValueError('刀位坐标系与本次 MCS 不一致')
+    return tuple(frames[0][:3])
+
+
 def validate_path(lines,ev,tool):
     # This is a nominal centreline check. Do not infer any production offset.
     if ev['source']['process_type']!='13':return
     d=tool['parameters']['TlDiameterBuilder']
     seg=ev['segment']
-    x,y,z=seg['center']
+    x,y,z=(v-o for v,o in zip(seg['center'],checked_origin(lines,ev)))
     r=(ev['effective']['target_diameter']-d)/2
     depth=ev['effective']['target_depth']
     if not r>0:raise ValueError('invalid feature diameter')

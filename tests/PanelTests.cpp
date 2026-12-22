@@ -100,6 +100,10 @@ int main() {
         Expect(last==L"v4.help","illustrated help route");
         Invoke(liveWindow,L"设置毛坯（NX）");
         Expect(last==L"v4.stock","stock button invokes native stock route");
+        Invoke(liveWindow,L"优化面");
+        Expect(last==L"v4.optimize_faces","native face optimizer");
+        Invoke(liveWindow,L"原生 MCS");
+        Expect(last==L"v4.native_origin","preserve manual MCS editing");
         Invoke(liveWindow,L"设置加工零点");
         Expect(last==L"v4.origin_pick","datum button invokes graphical native command without numeric draft");
         Invoke(liveWindow,L"设置安全平面");

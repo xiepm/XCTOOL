@@ -60,6 +60,8 @@ def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
     """Accept nominal CAM points solely for a bound CSV operation and verified zero-stock 3D replay."""
     import WorkbenchCsvCycles as cycles
     if src['source'].get('csv_sha256') in cycles.PAIRS or cycles.drills.row(src['source']):return cycles.path(lines,tool,src,bounds)
+    from WorkbenchCsvMilling import checked_origin
+    _,_,z0=checked_origin(lines,src)
     full=src['full']
     outer=src['source']['process_type'] in ('101','103','602','603','106','108','105')
     if src['source']['process_type'] in ('603','106','108','105'):
@@ -83,7 +85,7 @@ def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
             import WorkbenchCsvWalls as walls
             walls.validate(src)
         if not bounds:raise ValueError('outer stock datum missing')
-        minimum=min(numbers(line[5:])[2] for line in lines if line.startswith('GOTO/'))
+        minimum=min(z0+numbers(line[5:])[2] for line in lines if line.startswith('GOTO/'))
         if a['process_type']=='108':expected=bounds[2]
         elif a['process_type']=='105':expected=bounds[2]+src['writes']['cut_level_bottom_offset']
         else:expected=bounds[5]-src['actual']['Chamfer Z-Offset'] if a['process_type']=='603' else bounds[2]-src['actual']['bottom_offset']
@@ -110,7 +112,7 @@ def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
         import WorkbenchCsvPocket as pocket
         if src['source']['csv_sha256']==pocket.slot.TABLE:
             pocket.slot.validate(src)
-            zs=[numbers(x[5:])[2]for x in lines if x.startswith('GOTO/')]
+            zs=[z0+numbers(x[5:])[2]for x in lines if x.startswith('GOTO/')]
             if not zs or abs(min(zs)-bounds[2]+src['writes']['bottom_offset'])>.001:
                 raise ValueError('原通腰槽底部偏置与刀路不符')
         else:pocket.validate(src)
@@ -128,7 +130,7 @@ def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
         if milling.validate_path(lines,src,tool)!=src.get('levels_mm'):raise ValueError('hole levels changed')
     if lines.count('$$ centerline data')!=1:raise ValueError('CSV requires centerline data')
     m,=[numbers(x[5:])for x in lines if x.startswith('MSYS/')]
-    if m!=[0,0,0,1,0,0,0,1,0]:raise ValueError('unverified frame')
+    if len(m)!=9:raise ValueError('unverified frame')
     data,=[numbers(x[12:])for x in lines if x.startswith('TLDATA/MILL,')]
     if len(data)!=5 or any(abs(t-u)>.0001 for t,u in zip(data,[tool['parameters'][k] for k in
                    ('TlDiameterBuilder','TlCor1RadBuilder','TlHeightBuilder')]+[0.,0.])):
