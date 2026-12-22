@@ -12,11 +12,11 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 .screens{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 .screens figure{margin:0}.screens img{display:block;width:100%;border:1px solid #c4d3de}
 .screens figcaption{font-size:14px;color:#244f6d;margin:6px 0}
-</style><main><header><small>XCTOOL 0.6.3　/　NX 2412 CAM　/　独立版</small>
+</style><main><header><small>XCTOOL 0.6.4　/　NX 2412 CAM　/　独立版</small>
 <h1>从打开教学件到查看刀路</h1>用随包的 CONTROL 教学件练习，程序会为你新建副本。</header>
 <section><h2>01　启动并准备教学件</h2>
 <nav><b class="on">XC工作台</b> → <b>XC工作台</b> → <b>输入准备</b> → <b>打开教学示例</b></nav>
-<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.3</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
+<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.4</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
 <li>工作台会自动进入加工。如果 NX 提示初始化，请先完成加工环境设置。若左侧切到了工序导航器，再点顶部的工作台图标。</li>
 <li>点工作台底部的 <strong>保存</strong>，保存当前教学副本。使用自己的模型时，先另存副本，核对 WORKPIECE、毛坯、MCS 与安全平面。</li></ol></section>
 <section><h2>02　核对已确认的资源</h2><table><tr><th>教学件绑定</th><th>名称</th></tr>
@@ -38,6 +38,14 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 <li>在第二屏核对特征、范围和模板。教学件支持「当前工程生成」。保持默认，点底部「确定」一次即可。若已点「生成到当前工程」，计算完只需点「确定」关闭窗口。等待 NX 返回工作台，勿重复启动。</li>
 <li>同一个零件标签页内，打开左侧「工序导航器 → 程序顺序」，展开程序组，查看 SRC_、CV_ 等工序及刀路。工作台「联动结果」列出待复核项。结果文件在安装目录 <code>runtime/xc/reports/Current/XC_…/</code>，先看 <code>current.json</code>，详细记录见 <code>stages.json</code>。复核后手动保存，或用 NX 撤销本次生成。</li></ol>
 <figure><a href="xc063/plan.png"><img alt="NX 特征与工序窗口，生成方式默认为当前工程生成" style="max-width:100%" src="xc063/plan.png"></a><figcaption>先核对刀库、模板、加工范围，再点一次「确定」。</figcaption></figure>
+<h2>如果提示「有多套 MCS」</h2>
+<p>一个工程可能同时有编程时选定的加工坐标系、XCTOOL 生成的工序坐标系和侧向加工坐标系。工作台会记住你确认的基准，避免下次重新选择。</p>
+<nav><b>特征与工艺</b> → <b>切换加工基准</b> → <b>选中一行</b> → <b class="on">确认使用此基准</b></nav>
+<figure><a href="xc064/selection.png"><img src="xc064/selection.png" alt="CONTROL 示例的六套 MCS，当前选中 MCS_MAIN"></a><figcaption>点击图片放大。示例里主基准是 MCS_MAIN，原点 X110、Y85、Z35 mm。其他零件请按实际装夹核对。</figcaption></figure>
+<ol><li>在「输入准备」也能选基准。选择后核对名称、原点和夹具偏置。确认只记住选择，原工序和基准位置保持不变。保存 PRT 后，重新打开时会自动找回。</li>
+<li>旧版生成工序后，若来源和生成的坐标系及工件一致，工作台会自动找回唯一来源。如果原基准已删除或复制，请重新选择并确认。旋转坐标系需在「原生 MCS」中查看。</li>
+<li>已有本组工序时再点「XCTOOL 自动编程」，选「是」在原位置重算现有刀路，选「否」保持现状。重算沿用现有工序和刀具参数，不套用新模板。基准、工件或已绑定毛坯和安全平面不一致时，请先核对原来的加工设置。</li></ol>
+<aside>重算后需要重新检查过切、残料及碰撞。CONTROL 中有 10 道工序使用 4 把模拟刀具，独立仿真可继续，禁止输出 NC。旧报告只记录生成时的状态。</aside>
 <h2>生成完怎么看检查结果</h2>
 <p>点「特征与工艺 → 查看本批检查报告」。浏览器会打开本机报告。先看原工序诊断，再看独立复查的过切、刀柄碰撞和刀位回读。文档底部可以打开详细记录。报告保留生成时的结果，改动刀路或撤销后需要重新检查。</p>
 <p>教学件顶面中心为 X110、Y85、Z35 mm。在当前工程生成 34 道，独立三维复查 34 道通过，未追加补加工。<a href="xc063/CONTROL.html">查看本次 CONTROL 逐道复查示例</a></p>

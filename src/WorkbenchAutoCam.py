@@ -22,33 +22,12 @@ def setup_values(part,nx):
     try:setup=part.CAMSetup
     except nx.NXException:return {}
     if not setup or not setup.Tag:return {}
-    groups=[g for g in setup.CAMGroupCollection if type(g).__name__=='OrientGeometry']
-    if not groups:return {}
-    if len(groups)>1:
-        import NXOpen.UF
-        # Batch NX has no Operation Navigator. Still require an unambiguous
-        # active or main MCS using the same checks as an empty UI selection.
-        tags=[]
-        if not nx.Session.GetSession().IsBatch:
-            _,tags=nx.UF.UFSession.GetUFSession().UiOnt.AskSelectedNodes()
-        selected=[g for g in groups if g.Tag in (tags or [])]
-        if selected:groups=selected
-        else:
-            def has_operation(g):
-                return any(isinstance(x,nx.CAM.Operation) or
-                           (isinstance(x,nx.CAM.NCGroup) and has_operation(x)) for x in g.GetMembers())
-            used=[g for g in groups if has_operation(g)]
-            if len(used)==1:groups=used
-            else:
-                main=[]
-                for candidate in groups:
-                    b=setup.CAMGroupCollection.CreateMillOrientGeomBuilder(candidate)
-                    try:
-                        if b.GetCsysPurposeMode()==nx.CAM.OrientGeomBuilder.CsysPurposeModes.Main:main.append(candidate)
-                    finally:b.Destroy()
-                if len(main)==1:groups=main
-    m.require(len(groups)==1,'有多套 MCS，请先在 NX 几何导航器选中要用于自动编程的 MCS')
-    builder=setup.CAMGroupCollection.CreateMillOrientGeomBuilder(groups[0])
+    import WorkbenchDatum as datum
+    if not datum.frames(setup):
+        m.require(not datum.attribute(part,nx),'原加工基准已删除，请重新建立 MCS 并切换加工基准。')
+        return {}
+    group=datum.resolve(part,nx,setup)
+    builder=setup.CAMGroupCollection.CreateMillOrientGeomBuilder(group)
     try:
         cs=builder.Mcs;m.require(cs is not None,'选中 MCS 缺少坐标系')
         r=cs.Orientation.Element
@@ -57,7 +36,7 @@ def setup_values(part,nx):
                   '当前 XC 几何流程支持绝对 +Z；此 MCS 有旋转，不能静默改成绝对坐标')
         o=cs.Origin
         import xc_setup_binding
-        binding=xc_setup_binding.capture(part,nx,int(groups[0].Tag))
+        binding=xc_setup_binding.capture(part,nx,int(group.Tag))
         return dict(mcs_origin=[o.X,o.Y,o.Z],fixture_offset=int(builder.FixtureOffsetBuilder.Value),setup_binding=binding)
     finally:builder.Destroy()
 

@@ -357,11 +357,17 @@ def dispatch(action,selected,live,c,nx,session,part,context=None):
         if action=='existing':
             records=inspect([e[-1] for e in entries],nx.CAM,uf,index)
             require(records and len(records)==len(state['previous']),'本工程没有完整的工序列表')
-            require(all(r['library_matches']==1 and r['diameter'] is not None and abs(r['diameter']-r['v9_diameter'])<1e-6 for r in records),'有未匹配 '+label+' 名称或直径的刀具，拒绝整件接入')
+            matched=all(r['library_matches']==1 and r['diameter'] is not None and abs(r['diameter']-r['v9_diameter'])<1e-6 for r in records)
+            if not matched:
+                require(provider=='XCTOOL','有未匹配 '+label+' 名称或直径的刀具，拒绝整件接入')
+                import WorkbenchDatum as datum
+                state['simulation_only']=datum.simulation_scope(part,nx,[e[-1] for e in entries],records)
             state.update(previous=[],existing_tags=[r['tag'] for r in records],records=records)
         write_json(folder/'receipt.json',state)
         pointer.write_text(batch,encoding='ascii')
-        if action=='existing':return list(map(row,report(records,label)))+[row(str(folder))]
+        if action=='existing':
+            warning=[row(state['simulation_only'])] if state.get('simulation_only') else []
+            return warning+list(map(row,report(records,label)))+[row(str(folder))]
         if provider=='XCTOOL':return [row('已记录 XCTOOL 编程起点 · 原有 %d 道工序'%len(state['previous'])),row(str(folder))]
         return [row('已记录原有 %d 道工序 · 请在顶部点模圣自动编程'%len(state['previous'])),
             row('组合 '+PROFILE+' · 最后选 '+V9),row(str(folder))]
@@ -372,6 +378,7 @@ def dispatch(action,selected,live,c,nx,session,part,context=None):
     receipt=folder/'receipt.json'
     state=json.loads(receipt.read_text(encoding='utf8'))
     require(state['identity']==identity,'工作部件已变化')
+    if action=='post' and state.get('simulation_only'):raise ValueError(state['simulation_only'])
     if action=='folder':
         os.startfile(str(folder))
         return [row(str(folder))]
@@ -435,4 +442,5 @@ def dispatch(action,selected,live,c,nx,session,part,context=None):
         if out.get('blocked'):
             lines.insert(0,row('已隔离 · '+'；'.join(out.get('issues',[]))))
         return lines
-    return list(map(row,report(snap,label)))+[row(str(folder))]
+    warning=[row(state['simulation_only'])] if state.get('simulation_only') else []
+    return warning+list(map(row,report(snap,label)))+[row(str(folder))]

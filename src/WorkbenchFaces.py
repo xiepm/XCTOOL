@@ -151,6 +151,8 @@ def write_origin(part,nx,binding,point):
             require(math.dist(point,read['mcs_origin'])<=1.e-6,'加工零点回读失败')
             for key in ('body','blank','clearance','fixture_offset','workpiece_tag'):
                 require(read[key]==binding[key],'MCS 更新影响了绑定或安全平面，请用原生 MCS 复核')
+            import WorkbenchDatum as datum
+            datum.remember(part,nx,g)
             session.CAMSession.SetMcsDisplay(True)
         except Exception:
             rollback(session,mark)

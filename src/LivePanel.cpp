@@ -50,6 +50,9 @@ void Panel::liveCommand(const std::wstring& action) {
         for(size_t i=0;i<draft.size();++i) {if(i) token+=L"\t";token+=draft[i].value;}
         command=action+L".apply";
     }
+    if(action==L"v4.mcs_apply" && (resultKind_!=L"v4.mcs_list" || token.empty())) {
+        show(L"请先在列表中选中一套绝对 +Z 的加工基准。");return;
+    }
     if(action==L"v4.library_apply") {
         if(resultKind_!=L"v4.library_list" || token.empty()) {
             show(L"请先在刀库列表中选中一项，再点“确认使用”。");return;
@@ -139,6 +142,7 @@ void Panel::buildLive() {
         actions({{L"打开教学示例",call(L"v4.example")},{L"图文操作说明",call(L"v4.help")}});
         if(provider_==L"XCTOOL") {
             actions({{L"选择零件",call(L"v4.select_part")},{L"优化面",call(L"v4.optimize_faces")}});
+            actions({{L"切换加工基准",call(L"v4.mcs_list")}});
             actions({{L"设置毛坯（NX）",call(L"v4.stock")},{L"原生 MCS",call(L"v4.native_origin")}});
         } else actions({{L"选择零件",call(L"v4.select_part")},{L"设置毛坯（NX）",call(L"v4.stock")}});
         actions({{L"设置加工零点",call(L"v4.origin_pick")},{L"设置安全平面",call(L"v4.clearance_pick")}});
@@ -149,7 +153,7 @@ void Panel::buildLive() {
         actions({{L"打开特征几何",call(L"v4.recognize")},{L"打开工序模板",call(L"v4.methods")}});
         actions({{provider_==L"MOSHENG"?L"模圣自动编程":L"XCTOOL 自动编程",call(L"v4.create")},{L"接入已存工程",call(L"v4.existing")}});
         if(provider_==L"XCTOOL") actions({{L"设置螺纹孔",call(L"v4.thread_pick")},{L"查看螺纹设置",call(L"v4.thread_list")}});
-        if(provider_==L"XCTOOL") actions({{L"查看本批检查报告",call(L"v4.current_report")}});
+        if(provider_==L"XCTOOL") actions({{L"切换加工基准",call(L"v4.mcs_list")},{L"查看本批检查报告",call(L"v4.current_report")}});
         line(provider_==L"MOSHENG"?L"核对吸盘组合、对应 V9 刀库、工件与 MCS。":L"先优化面并确认零点，再预览工序。默认生成到当前工程，也可选副本试算。",Style::Muted,38);
     } else if(stage==2) {
         actions({{L"查看问题",call(L"v4.issues")},{L"修改工序",call(L"v4.edit")}});
@@ -208,11 +212,13 @@ void Panel::buildLive() {
         }
     }
     if (!liveRows_.empty()) {
-        section(resultKind_==L"v4.library_list"?L"选择刀库 · 选中后点确认使用":resultKind_==L"libraries"?L"选择刀库或组合 · 仅当前部件":resultKind_==L"compare"?L"点击刀库重新匹配 · 保留当前外形":L"联动结果");
+        section(resultKind_==L"v4.mcs_list"?L"选择加工基准 · 原点坐标（mm）":resultKind_==L"v4.library_list"?L"选择刀库 · 选中后点确认使用":resultKind_==L"libraries"?L"选择刀库或组合 · 仅当前部件":resultKind_==L"compare"?L"点击刀库重新匹配 · 保留当前外形":L"联动结果");
         std::vector<std::wstring> rows;
         for (const auto& item:liveRows_) rows.push_back(item.value);
         if(resultKind_==L"v4.library_list")
             actions({{L"确认使用",call(L"v4.library_apply")},{L"查看刀具",call(L"v4.tools")}});
+        if(resultKind_==L"v4.mcs_list")
+            actions({{L"确认使用此基准",call(L"v4.mcs_apply")}});
         list(rows,selected_,std::clamp(static_cast<int>(rows.size()),2,11),[this](int i){
             selected_=i;
             if ((resultKind_==L"libraries" || resultKind_==L"compare") && !liveRows_[i].label.empty()) {

@@ -61,6 +61,9 @@ def apply_geometry(kind,values,part,nx,session):
    cb=b.TransferClearanceBuilder
    cb.ClearanceType=nx.CAM.NcmClearanceBuilder.ClearanceTypes.Plane;cb.PlaneXform=plane
   b.Commit()
+  if kind=='origin' and all(abs(a-z)<1.e-8 for a,z in zip(v[3:9],[1.,0.,0.,0.,1.,0.])):
+   import WorkbenchDatum as datum
+   datum.remember(part,nx,g)
   session.CAMSession.SetMcsDisplay(True)
   if kind=='clearance':plane.SetVisibility(nx.SmartObject.VisibilityOption.Visible)
   ops=affected(setup,g,nx.CAM)
@@ -76,8 +79,8 @@ def dispatch(kind,mode,values,state,live,nx,session,part,snapshot):
  if mode=='read':
   if kind in ('origin','clearance'):
    setup=part.CAMSetup
-   names=[g.Name for g in setup.CAMGroupCollection if type(g).__name__=='OrientGeometry']
-   name='MCS_MAIN' if 'MCS_MAIN' in names else names[0] if names else 'MCS_MAIN'
+   import WorkbenchDatum as datum
+   name=datum.resolve(part,nx,setup).Name
    data=read_mcs(setup,name) if kind=='origin' else [name,'']
    if kind=='clearance':
     g,b=group(setup,name)

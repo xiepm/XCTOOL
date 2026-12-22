@@ -282,9 +282,18 @@ def invoke_clearance(provider,state,nx,session,part,live,action='clearance_pick'
         groups=[g for g in setup.CAMGroupCollection if type(g).__name__ in ('MillGeometry','FeatureGeometry') or
                 (type(g).__name__=='NCGroup' and g.Name.upper().startswith('WORKPIECE'))]
         chosen=[g for g in groups if g.Tag in (tags or [])]
+        if provider=='XCTOOL' and not chosen:
+            import WorkbenchDatum as datum
+            anchor=datum.resolve(part,nx,setup)
+            groups=[g for g in groups if datum.under(g,anchor)]
         candidates=chosen or groups
         m.require(len(candidates)==1,'请在几何视图选择一个 WORKPIECE 工件组，再设置毛坯。')
         target=candidates[0]
+    elif provider=='XCTOOL':
+        import WorkbenchDatum as datum
+        explicit=[g for g in datum.frames(setup) if g.Tag in (tags or [])]
+        m.require(len(explicit)<=1,'请只选择一套 MCS')
+        target=explicit[0] if explicit and action=='origin_pick' else datum.resolve(part,nx,setup)
     else:target=select_clearance_mcs(setup,tags or [],nx.CAM)
     ui=nx.UI.GetUI()
     uf.UiOnt.SwitchView(uf.UiOnt.TreeMode.GEOMETRY_MODE)
@@ -658,9 +667,19 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         if state['pending']:return done(['请先结束当前动作并刷新结果，再切换来源'])
         state['preferred_provider']=provider
         return done(['功能来源已切换；当前工程和五阶段状态保持不变'])
-    if provider=='XCTOOL' and action in ('create','source_create','origin_pick','native_origin','stock','clearance_pick'):
+    if provider=='XCTOOL' and action in ('create','source_create','origin_pick','native_origin','stock','clearance_pick','mcs_list','mcs_apply'):
         m.require(not state['pending'],pending_message(state))
         live.enter_cam(session,part)
+    if provider=='XCTOOL' and action in ('mcs_list','mcs_apply'):
+        import WorkbenchDatum as datum,WorkbenchThreads as threads
+        if action=='mcs_list':
+            items=datum.options(part,nx)
+            m.require(items,'请先建立加工坐标系')
+            return [row(provider,'@provider'),library_status()]+[row(label,token) for label,token in items]
+        name=datum.confirm(part,nx,selected)
+        threads.invalidate(state)
+        for key in ('saved_part_sha256','draft'):state.pop(key,None)
+        return done(['已确认加工基准 · '+name,'请保存 PRT 保留选择。已有工序和坐标值未修改。'])
     if provider=='XCTOOL' and action in ('optimize_faces','origin_pick'):
         import WorkbenchFaces as faces,WorkbenchThreads as threads
         m.require(not state['pending'],pending_message(state))
@@ -682,6 +701,14 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         if state.get('pending'):return done(lines)
         if not lines:lines=['已刷新当前工程，可继续操作']
         if action=='refresh' and provider=='XCTOOL' and part is not None and live.get_setup(session,part):
+            import WorkbenchDatum as datum
+            try:
+                anchor=datum.resolve(part,nx)
+                loc=datum.describe(part.CAMSetup,anchor,nx)
+                summary='当前加工基准 · '+anchor.Name+' · X%.6g Y%.6g Z%.6g'%loc['origin']
+                if lines==['已刷新当前工程，可继续操作']:lines[0]=summary
+                else:lines.append(summary)
+            except (ValueError,nx.NXException) as exc:lines.append('加工基准待核对 · '+str(exc))
             try:lines.extend(s.split('\t',1)[-1] for s in batch_dispatch('batch','',provider,state,live,c,nx,session,part))
             except ValueError as exc:lines.append('后处理批次未同步：'+str(exc)+'；请核对或重新接入已存工程')
         try:lines.extend(xc.summary(c,state) if provider=='XCTOOL' else [s.split('\t',1)[-1] for s in live.prepare(session,part,c,'')])
@@ -747,6 +774,10 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
             lines=verification.lines(result)+lines
         else:lines+=['刀路、选刀和补偿检查；点击“检查结果”运行 NX 原生过切检查']
         return done(lines)
+    if action in ('post','native_post') and provider=='XCTOOL':
+        import WorkbenchDatum as datum
+        m.require(part is not None and live.get_setup(session,part),'请先打开加工工程')
+        datum.verify_program_tools(part,nx)
     if action=='posts':return [row(state['preferred_provider'],'@provider'),library_status()]+batch_dispatch('posts','',provider,state,live,c,nx,session,part)
     if action=='post':
         m.require(not state['pending'],pending_message(state))
@@ -829,6 +860,30 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         import WorkbenchSemantics
         result=WorkbenchSemantics.transfer_threads(part,session)
         state['events'].append(dict(action_id='threads',actual_provider='INTERNAL',result=result,time=time.time()))
+    if action=='create' and provider=='XCTOOL':
+        import WorkbenchDatum as datum,WorkbenchThreads as threads
+        existing=datum.output(part.CAMSetup,nx)
+        if existing:
+            source=datum.resolve(part,nx)
+            reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 当前工程已有刀路',nx.NXMessageBox.DialogType.Question,
+                '当前基准为 %s，已有 %d 道 XCTOOL 工序。\n是否按现有工序和刀具参数原位重算刀路？\n'
+                '不追加工序，不重新套用模板或刀库，不自动保存。\n选择“否”保留现状。'%(source.Name,len(existing[3])))
+            if reply!=1:return done(['已保留原有工序和刀路，未重算。'])
+            name,count=datum.recalculate(part,nx)
+            threads.invalidate(state)
+            for key in ('saved_part_sha256','draft'):state.pop(key,None)
+            lines=['已原位重算 %d 道刀路 · %s · 未新增工序'%(count,name),
+                   '按已有刀具与工序参数重算，未保存。请重新检查过切、残料及干涉。']
+            state['events'].append(dict(action_id='recalculate',actual_provider='XCTOOL',time=time.time(),result=lines[:]))
+            m.write_json(path,state)
+            if len(list(part.CAMSetup.CAMOperationCollection))==count:
+                try:
+                    receipt=batch_dispatch('existing','',provider,state,live,c,nx,session,part)
+                    lines.insert(1,receipt[0].split('\t',1)[-1])
+                    lines.append('已接入本批，可继续工艺优化和仿真检查。')
+                except Exception as exc:lines.append('重算已完成，批次未接入 · '+str(exc))
+            else:lines.append('另有其他工序，未自动接入整件。请核对后再接入。')
+            return done(lines)
     if action=='create' and provider=='XCTOOL' and part is not None and part.IsModified and part.FullPath and Path(part.FullPath).is_file():
         reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 保存当前零件',nx.NXMessageBox.DialogType.Question,
             '当前零件有修改。是否先保存 '+str(part.Leaf)+'，再开始自动编程？\n选择“否”仍可在当前工程生成，独立副本需先保存。')

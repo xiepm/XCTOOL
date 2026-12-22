@@ -90,12 +90,29 @@ def choices(c,role):
     return result
 
 
+def same_bundled_asset(saved,current):
+    # Only the installation root may move. A matching filename is insufficient.
+    if current.get('origin') not in ('installed','supplement','reference'):return False
+    for key in ('origin','selection_key','name','sha256'):
+        if not current.get(key) or saved.get(key)!=current[key]:return False
+    try:
+        from WorkbenchPaths import ROOT
+        rel=Path(current['path']).resolve().relative_to(ROOT.resolve())
+        if rel.parts[0]!='runtime':return False
+        old=Path(saved['path'])
+        if not old.is_absolute() or old.parts[-len(rel.parts):]!=rel.parts:return False
+        line=current['sha256']+'  '+rel.as_posix()
+        return line in (ROOT/'payload.sha256').read_text('utf8').splitlines()
+    except (IndexError,OSError,KeyError,ValueError,TypeError):return False
+
+
 def selected_item(c,state,role):
     current=item(c,role,selection_key(c,state,role))
     saved=state.get('xc_selection',{}).get(role)
     if saved:
         m.require(current['sha256']==saved['sha256'],ROLES[role]+'已变化，请重新确认：'+saved['name'])
-        if 'path' in saved:m.require(current['path']==saved['path'],ROLES[role]+'来源已变化，请重新确认')
+        if 'path' in saved and current['path']!=saved['path']:
+            m.require(same_bundled_asset(saved,current),ROLES[role]+'来源已变化，请重新确认')
     return current
 
 
