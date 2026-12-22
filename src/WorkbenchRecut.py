@@ -116,7 +116,14 @@ def valid(a):
 def validate_path(block,box):
     pts=[[float(v)for v in line[5:].split(',')[:3]]for line in block.splitlines()if line.startswith('GOTO/')]
     if not pts or not all(len(p)==3 and all(map(math.isfinite,p))for p in pts):raise ValueError('补加工刀位为空或无效')
-    if min(p[2]for p in pts)<box[2]-.002:raise ValueError('补加工刀尖低于选定区域底界')
+    # Region limits are absolute. Rest milling is currently limited to +Z.
+    ms,=[list(map(float,line[5:].split(',')))for line in block.splitlines()if line.startswith('MSYS/')]
+    if len(ms)!=9 or not all(map(math.isfinite,ms)):raise ValueError('补加工坐标系无效')
+    u,v=ms[3:6],ms[6:]
+    if (max(abs(u[2]),abs(v[2]),abs(math.hypot(*u)-1.),abs(math.hypot(*v)-1.),
+            abs(sum(a*b for a,b in zip(u,v))),abs(u[0]*v[1]-u[1]*v[0]-1.))>1.e-6):
+        raise ValueError('补加工需要绝对 +Z 坐标系')
+    if min(ms[2]+p[2] for p in pts)<box[2]-.002:raise ValueError('补加工刀尖低于选定区域底界')
 
 def recut(ctx,nx,folder,state,ops,plan,tools,flush,*,whole=False):
     info=state['planar_recut']=dict(version=1,status='review',reason='原工序或材料检查未通过')

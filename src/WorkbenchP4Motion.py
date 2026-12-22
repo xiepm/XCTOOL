@@ -261,7 +261,14 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
         ev.update(reach_mm=depth,target_mm=expected,axis_match=dot(seg['axis'],axis)>.999999,
                   reached=depth>=expected-.01,within_flute=depth<=flute+.01,
                   overtravel_mm=max(0.,depth-expected))
-        if seg.get('ptp'):
+        if seg.get('explicit_nx_drill'):
+            import WorkbenchNativeDrill as native
+            verified=native.linear_check('\n'.join(lines),seg)
+            ev['single_moves']=verified
+            ev['ptp_match']=bool(verified['return_verified'] and not feeds and ev['axis_match'] and
+                                 ev['within_flute'] and abs(depth-expected)<.001)
+            if not ev['ptp_match']:ev['clear']=False
+        elif seg.get('ptp'):
             ev['ptp_match']=bool(legacy and len(feeds)==1 and ev['axis_match'] and ev['within_flute']
                 and all(abs(c-v)<.001 for c,v in zip(seg['center'],feeds[0][0]))
                 and abs(feeds[0][1]+expected)<.001 and abs(depth-expected)<.001)

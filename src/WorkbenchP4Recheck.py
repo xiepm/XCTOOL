@@ -19,6 +19,9 @@ def canonical(text):
 
 def cycle_motion(text,segment):
     """Only one co-axial drill, bore or countersink per block, GOTO and depth in the active MSYS."""
+    if segment and segment.get('explicit_nx_drill'):
+        from WorkbenchNativeDrill import linear_check
+        return text,linear_check(text,segment)
     if 'CYCLE/' not in text:return text,None
     lines=text.splitlines()
     start,end=[i for i,s in enumerate(lines) if s.startswith('CYCLE/')]

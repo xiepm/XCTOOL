@@ -56,6 +56,10 @@ def readback(nx,folder,path,record,dest):
                 fields=lib['parameters']
                 factory='CreateMillToolBuilder'
                 if 'TlPointAngBuilder'in fields:factory='CreateDrillStdToolBuilder'
+                if 'TlPilotDiaBuilder' in fields:factory='CreateDrillCounterboreToolBuilder'
+                if lib.get('catalog'):
+                    import WorkbenchCatalogCutters as catalog
+                    catalog.verify(tool,lib['catalog'])
                 if lib.get('spot_drill'):factory='CreateDrillSpotdrillToolBuilder'
                 if 'TlLowCorRadBuilder'in fields:factory='CreateTToolBuilder'
                 if 'TlPitchBuilder'in fields:factory='CreateDrillTapToolBuilder' if 'TlIncludedAngBuilder'in fields else 'CreateDrillThreadMillToolBuilder'

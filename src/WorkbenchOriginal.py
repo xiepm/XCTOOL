@@ -177,6 +177,9 @@ def slot_levels(row,fs,box):
     offsets=[lower[0][0]+d['D']/2,lower[1][0]-d['D']/2]
     if offsets[1]<offsets[0] or offsets[0]-t['shank']/2<=top[0][0] or offsets[1]+t['shank']/2>=top[1][0]:
         raise ValueError('T tool is outside neck clearance')
+    if t.get('catalog_code'):
+        if (max(top[0][0]-lower[0][0],lower[1][0]-top[1][0])>t['max_radial_mm']+1.e-6
+                or box[5]-bottom>=t['stickout']):raise ValueError('T 刀切深或可达性不足')
     count=int(math.ceil(h/fl))
     zs=[bottom+(h-fl)*i/max(count-1,1) for i in range(count)]
     return [dict(slot=True,x=x[0],side=j,z=z,lo=box[1]-d['D']*1.25,hi=box[4]+d['D']*1.25,tool=t)
@@ -509,6 +512,7 @@ def groove_targets(row,fs,box,t):
 
 def prepare(r,rows):
     import xc_hole_tools as ht
+    import WorkbenchCatalogCutters as cat
     refs=r['process_lookup']['tool_library']
     catalog=ht.catalog(refs['path'])
     if catalog['sha256']!=refs['sha256']:raise ValueError('V9 drill SHA changed')
@@ -518,6 +522,9 @@ def prepare(r,rows):
     for i,row in enumerate(rows,1):
         segs=p4.cylinders(preview,row)
         row.update(segments=segs,native=[])
+        modern=cat.route(refs,row,segs)
+        if row['kind']=='t_slot' and refs.get('sha256')==cat.V9:
+            row['undercut_tool']=cat.spec('899840')
         for j,stage in enumerate(row['stages'],1):
             sub=stage['subtype']
             a=dict(name='SRC_%03d_%02d'%(i,j),stage=stage,index=j,attempts=[],status='PENDING')
@@ -609,7 +616,8 @@ def prepare(r,rows):
                         else:
                             t=next((v for v in mills if v['sourcekind']=='flat' and abs(v['dimensions_mm']['D']-d)<.0001
                                 and v['dimensions_mm']['FL']>=h+.01),None) or envelope(d,h,role)
-                    a.setdefault('targets',[]).append(dict(segment=z,tool=t))
+                    if modern:t=cat.select(row,sub,z,t)
+                    a.setdefault('targets',[]).append(dict(segment=z,tool=t,feature_drill=modern))
                     extra.append(dict(kind='tool',tools=[t]))
             elif sub=='THREAD_MILLING':pass
             else:
@@ -798,6 +806,11 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
                         elif target.get('slot') or target.get('ring'):
                             ev['side_profile']=target
                             op=mill(ctx,nx,row,t,ev)
+                        elif target.get('feature_drill'):
+                            import WorkbenchNativeDrill as native_drill
+                            if any(previous['status']!='CHECKED' for previous in row['native'][:a['index']-1]):
+                                raise ValueError('前序点钻、底孔或粗沉孔未核实，不能继续')
+                            op=native_drill.make(ctx,nx,row,t,ev,target['segment'])
                         elif target:op=legacy(ctx,nx,row,t,ev,target['segment'])
                         elif sub in LEGACY:raise ValueError('no qualified bore')
                         elif sub=='THREAD_MILLING':
@@ -817,6 +830,8 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
                         cls=folder/(name+'_'+str(ti)+'.cls')
                         ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
                         ev['clsf_sha256']=sha(cls)
+                        if target.get('feature_drill'):
+                            ev['motion_readback']=native_drill.linear_check(cls.read_text('gb18030'),ev['segment'])
                         import WorkbenchPlanarCheck as planar
                         with planar.prepared(ctx,nx,row,ev,op,folder,transient=True):
                             if ctx.get('solid_kits') and int(nx.UF.UFSession.GetUFSession().Oper.AskOperType(op.Tag))==450:

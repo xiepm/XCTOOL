@@ -378,7 +378,7 @@ def run(c,state,live,nx):
                 button.BalloonTooltipText='直接生成当前范围的 NX 工序和刀路。保留当前零件，完成后请复查。'
                 if not self.c.executed:
                     self.blocks['labelInfo'].Label='当前工程 · '+current.scope(self.c.plan or {})+' · 点确定生成，保留原打开部件。'
-                    self.blocks['label3'].Label='含测试刀具与隐藏模拟底板。需复核，不自动保存。可下拉选择副本。'
+                    self.blocks['label3'].Label='请复核刀具与模拟装夹。当前工程不自动保存，可下拉选择副本。'
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

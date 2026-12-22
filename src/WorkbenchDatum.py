@@ -189,7 +189,10 @@ def recalculate(part,nx):
     require(not a['blank'] or a['blank']==b['blank'],'已有刀路与来源毛坯不同，未重算')
     require(not a['clearance'] or a['clearance']==b['clearance'],'已有刀路与来源安全平面不同，未重算')
     owned={int(op.Tag) for op in ops}
-    require(all(re.fullmatch(r'(?:SRC_(?:STOCK|\d+(?:_\d+)*)|CV_\d+(?:_\d+)*)',op.Name) for op in ops),
+    import WorkbenchRecut as rest
+    def is_rest(op):
+        return re.fullmatch(r'REST_\d+',op.Name) and op.GetStringAttribute('XC_P4_RULE')==rest.RULE
+    require(all(is_rest(op) or re.fullmatch(r'(?:SRC_(?:STOCK|\d+(?:_\d+)*)|CV_\d+(?:_\d+)*)',op.Name) for op in ops),
             '程序组含其他名称的工序，未自动重算。请核对后使用工艺优化。')
     views=nx.CAM.CAMSetup.View
     def snapshot():
@@ -220,6 +223,8 @@ def verify_program_tools(part,nx):
     # An NX name/diameter match must never authorize a simulation cutter.
     for op in part.CAMSetup.CAMOperationCollection:
         tool=op.GetParent(nx.CAM.CAMSetup.View.MachineTool)
+        if tool and (tool.Name.startswith('XC_CATALOG_') or attribute(tool,nx,'XC_CATALOG_STATUS') or attribute(tool,nx,'XC_TOOL_SOURCE_ID').startswith('catalog:')):
+            raise ValueError('含厂家目录刀具 '+tool.Name+'，未确认实物、装夹及伸出量，禁止输出 NC。')
         if tool and any(attribute(tool,nx,key) for key in ('XC_TEST_TOOL','XC_TEST_VENDOR')):
             raise ValueError('当前工程含模拟刀具 '+tool.Name+'，禁止输出 NC。请换用已核实刀具并重新验证。')
 

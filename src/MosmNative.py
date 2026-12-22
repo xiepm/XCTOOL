@@ -228,7 +228,7 @@ def report(records,library_label='V9'):
         sum(r['library_matches']==1 for r in records))]+conflicts(records)+[
         '%s · %s · %s · %s'%(r['name'],r['tool'] or '未指定',
             ('有效 %.2f mm'%r['length']) if r['valid'] else '待复核 / 需重算',
-            (library_label+' 原库＋螺纹参数' if r.get('library_match',{}).get('basis')=='original_source_plus_explicit_thread_intent' else library_label+' 原库尺寸匹配' if r.get('library_match') else library_label+' 同名同径') if r['library_matches']==1 and r['diameter'] is not None and
+            ('厂家目录尺寸匹配 · 实物待核' if r.get('library_match',{}).get('basis')=='manufacturer_catalog' else library_label+' 原库＋螺纹参数' if r.get('library_match',{}).get('basis')=='original_source_plus_explicit_thread_intent' else library_label+' 原库尺寸匹配' if r.get('library_match') else library_label+' 同名同径') if r['library_matches']==1 and r['diameter'] is not None and
             abs(r['diameter']-r['v9_diameter'])<1e-6 else '刀具待核对') for r in records]
 
 
@@ -422,6 +422,8 @@ def dispatch(action,selected,live,c,nx,session,part,context=None):
         require(all(r['valid'] for r in snap),'本批存在空刀路或需重算工序，停止输出')
         post=None
         if action=='post':
+            require(not any(r.get('library_match',{}).get('basis')=='manufacturer_catalog' for r in snap),
+                    '含未实测的厂家目录刀具，停止输出 NC。')
             post=next((p for p in posts(c,root) if p[0] and p[0]==selected),None)
             require(post,'请重新选择有效后处理器')
         if post:

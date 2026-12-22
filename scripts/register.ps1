@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 if (-not $NxUserDir -or -not (Test-Path -LiteralPath $NxUserDir -PathType Container)) { throw 'Pass -NxUserDir.' }
 $root=Split-Path -Parent $PSScriptRoot
-$owner='! XCTOOL Portable v0.6.4'
+$owner='! XCTOOL Portable v0.6.5'
 $command='XCWB_PORTABLE_OPEN'
 $files=[ordered]@{}
 $dll=(Join-Path $root 'dist/v0523/XCtoolWorkbench.dll').Replace('\','/')
@@ -47,7 +47,7 @@ foreach($key in $files.Keys){
     $path=Join-Path $NxUserDir $key
     if(Test-Path -LiteralPath $path){
         $header=Get-Content -LiteralPath $path -TotalCount 1
-        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3'))){throw "Not an XCTOOL Portable file: $path"}
+        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4'))){throw "Not an XCTOOL Portable file: $path"}
     }
 }
 foreach($key in $files.Keys){

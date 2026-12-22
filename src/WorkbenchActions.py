@@ -540,6 +540,13 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         import WorkbenchHolders as holders
         tools=holders.catalog_rows(c,state)
         lines=['当前刀库共 %d 条，刀柄选择请进入“工艺优化 → 刀柄装配”。'%len(tools)]
+        import WorkbenchCatalogCutters as cutters
+        if xc.selected_item(c,state,'tool_library')['sha256']==cutters.V9:
+            lines.append('另有 4 把厂家目录刀具 · 未核实库存与装夹')
+            for code in cutters.CODES:
+                t=cutters.spec(code)
+                d=t['dimensions_mm']
+                lines.append('%s · D%g 刃长%g 总长%g 柄径%g · %s'%(t['name'],d['D'],d['FL'],d['L'],t['shank'],t['source']))
         for tool,why in tools:
             d=tool['dimensions_mm']
             lines.append(holders.display(tool)+' · D%g R%g L%g FL%g'%(d['D'],d['R'],d['L'],d['FL'])+(' · '+why if why else ''))
@@ -865,8 +872,12 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         existing=datum.output(part.CAMSetup,nx)
         if existing:
             source=datum.resolve(part,nx)
+            legacy=any(op.GetParent(nx.CAM.CAMSetup.View.MachineTool).Name.startswith('P4_TEST_')
+                       for op in existing[3] if op.GetParent(nx.CAM.CAMSetup.View.MachineTool))
+            note=('含旧模拟刀。CONTROL 新版刀具请从“输入准备 → 打开教学示例”新建副本再编程。\n'
+                  if legacy and 'CONTROL' in part.Leaf.upper() else '')
             reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 当前工程已有刀路',nx.NXMessageBox.DialogType.Question,
-                '当前基准为 %s，已有 %d 道 XCTOOL 工序。\n是否按现有工序和刀具参数原位重算刀路？\n'
+                note+'当前基准为 %s，已有 %d 道 XCTOOL 工序。\n是否按现有工序和刀具参数原位重算刀路？\n'
                 '不追加工序，不重新套用模板或刀库，不自动保存。\n选择“否”保留现状。'%(source.Name,len(existing[3])))
             if reply!=1:return done(['已保留原有工序和刀路，未重算。'])
             name,count=datum.recalculate(part,nx)

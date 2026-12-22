@@ -240,7 +240,17 @@ def finish(ctx,nx):
     lines.append('初检采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
         '未查' if v is None else v for v in scan.values()))
     if info['held']:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
-    return lines+['点“查看本批检查报告”核对逐道结果。含模拟刀具与隐藏底板，未放行。','回执 · '+str(folder/'current.json')]
+    catalog=active_catalog(folder)
+    if catalog:lines.append('厂家目录刀具 · '+'、'.join(t['name'] for t in catalog)+' · 实物待核')
+    return lines+['点“查看本批检查报告”核对逐道结果。含模拟装夹，未放行。','回执 · '+str(folder/'current.json')]
+
+
+def active_catalog(folder):
+    record=folder/'stages.json'
+    if not record.is_file():return []
+    data=json.loads(record.read_bytes())
+    used={q.get('tool') for q in source_entries(data)}
+    return [i['catalog'] for i in data['tools'] if i.get('catalog') and i.get('source_id') in used]
 
 
 def write_report(folder,info):
@@ -252,6 +262,15 @@ def write_report(folder,info):
     require(hashlib.sha256(raw).hexdigest()==replay['sha256'],'检查记录发生变化')
     data=json.loads(raw)
     require(data['expected']==info['operations'],'检查记录工序不一致')
+    extra=''
+    catalog=active_catalog(folder)
+    if catalog:
+        parts=[]
+        for t in catalog:
+            dims=t['dimensions_mm']
+            desc='刀径 %g　刃长或刃宽 %g　总长 %g　柄径 %g　试算伸出 %g'%(dims['D'],dims['FL'],dims['L'],t['shank'],t['stickout'])
+            parts.append('<tr><td>'+escape(t['name'])+'</td><td>'+desc+'</td></tr>')
+        extra='<section><b>厂家目录补充刀具（mm）</b><p>目录尺寸已经回读。库存、夹持和切削参数待核。沉孔刀尖按外包圆柱作干涉检查。</p><table>'+''.join(parts)+'</table></section>'
     rows=[]
     for name in info['operations']:
         q=data['checks'][name]
@@ -283,13 +302,13 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.6.4　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.6.5　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
 <section><b>材料去除采样</b>　{escape(summary)}
 <p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{escape('、'.join(info['held']) or '本次未记录')}</p>
 这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
-<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
+{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
 {''.join(rows)}</table></section><section><a href="current.json">本批摘要</a>　<a href="current_full/checks.json">逐道复查</a>　<a href="stages.json">原始诊断</a>　<a href="plan.json">匹配计划</a></section></main></html>"""
     path=folder/'report.html'
     path.write_text(text,encoding='utf8')

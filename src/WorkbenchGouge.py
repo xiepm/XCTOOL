@@ -28,7 +28,17 @@ def stock_policy(op, nx, *, legacy_user_stock=True):
     if not tool or not any(a and a.Title == title for a in tool.GetUserAttributes()):
         return fallback
     original = tool.GetStringUserAttribute(title, -1)
-    if not re.fullmatch(r"[0-9a-fA-F]{64}:[0-9]+:[0-9]+(?::override:[0-9a-fA-F]{64})?", original):
+    if name == "HoleDrilling" and original.startswith("catalog:"):
+        # An explicit stock override is incompatible with NX feature drilling.
+        # Qualify the actual tool and feature first, then read both allowances.
+        import WorkbenchCatalogCutters as catalog
+        cutter=catalog.spec(tool.GetStringUserAttribute("XC_CATALOG_CODE",-1))
+        catalog.verify(tool,cutter)
+        if (cutter["subtype"] not in ("STD_DRILL","COUNTER_BORE") or
+                op.GetStringAttribute("XC_P4_ADAPTER") not in
+                ("hole_making/DRILLING","hole_making/BORING_REAMING","hole_making/SPOT_DRILLING")):
+            raise ValueError("目录刀具的钻孔类型未核实")
+    elif not re.fullmatch(r"[0-9a-fA-F]{64}:[0-9]+:[0-9]+(?::override:[0-9a-fA-F]{64})?", original):
         return fallback
     # The public UF_PARAM_STOCK_FLOOR / STOCK_PART fields are in part units.
     # On the face-mill template the second one is NOT a side-cut allowance.

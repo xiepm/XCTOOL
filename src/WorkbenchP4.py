@@ -339,6 +339,8 @@ def context(part,nx,r,rows,prefix):
     for spec in external:
         used=cc._reserved_tool_numbers(setup,nx,nx.UF.UFSession.GetUFSession())
         creator=create_drill if spec['auto_tool']['sourcekind']=='drill' else create_special
+        if spec['auto_tool'].get('catalog_code'):
+            from WorkbenchCatalogCutters import create as creator
         session=nx.Session.GetSession()
         flag=session.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XC special cutter')
         try:creator(ctx,nx,spec['auto_tool'],cc._next_tool_number(used),spec['tool_assembly'])

@@ -12,11 +12,11 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 .screens{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 .screens figure{margin:0}.screens img{display:block;width:100%;border:1px solid #c4d3de}
 .screens figcaption{font-size:14px;color:#244f6d;margin:6px 0}
-</style><main><header><small>XCTOOL 0.6.4　/　NX 2412 CAM　/　独立版</small>
+</style><main><header><small>XCTOOL 0.6.5　/　NX 2412 CAM　/　独立版</small>
 <h1>从打开教学件到查看刀路</h1>用随包的 CONTROL 教学件练习，程序会为你新建副本。</header>
 <section><h2>01　启动并准备教学件</h2>
 <nav><b class="on">XC工作台</b> → <b>XC工作台</b> → <b>输入准备</b> → <b>打开教学示例</b></nav>
-<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.4</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
+<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.5</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
 <li>工作台会自动进入加工。如果 NX 提示初始化，请先完成加工环境设置。若左侧切到了工序导航器，再点顶部的工作台图标。</li>
 <li>点工作台底部的 <strong>保存</strong>，保存当前教学副本。使用自己的模型时，先另存副本，核对 WORKPIECE、毛坯、MCS 与安全平面。</li></ol></section>
 <section><h2>02　核对已确认的资源</h2><table><tr><th>教学件绑定</th><th>名称</th></tr>
@@ -45,11 +45,15 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 <ol><li>在「输入准备」也能选基准。选择后核对名称、原点和夹具偏置。确认只记住选择，原工序和基准位置保持不变。保存 PRT 后，重新打开时会自动找回。</li>
 <li>旧版生成工序后，若来源和生成的坐标系及工件一致，工作台会自动找回唯一来源。如果原基准已删除或复制，请重新选择并确认。旋转坐标系需在「原生 MCS」中查看。</li>
 <li>已有本组工序时再点「XCTOOL 自动编程」，选「是」在原位置重算现有刀路，选「否」保持现状。重算沿用现有工序和刀具参数，不套用新模板。基准、工件或已绑定毛坯和安全平面不一致时，请先核对原来的加工设置。</li></ol>
-<aside>重算后需要重新检查过切、残料及碰撞。CONTROL 中有 10 道工序使用 4 把模拟刀具，独立仿真可继续，禁止输出 NC。旧报告只记录生成时的状态。</aside>
+<aside>重算后需要重新检查过切、残料及碰撞。旧工程会保留原刀具。需要使用新刀具时请打开新版 CONTROL 教学副本，再从零点设置开始编程。旧报告只记录生成时的状态。</aside>
 <h2>生成完怎么看检查结果</h2>
 <p>点「特征与工艺 → 查看本批检查报告」。浏览器会打开本机报告。先看原工序诊断，再看独立复查的过切、刀柄碰撞和刀位回读。文档底部可以打开详细记录。报告保留生成时的结果，改动刀路或撤销后需要重新检查。</p>
-<p>教学件顶面中心为 X110、Y85、Z35 mm。在当前工程生成 34 道，独立三维复查 34 道通过，未追加补加工。<a href="xc063/CONTROL.html">查看本次 CONTROL 逐道复查示例</a></p>
-<aside>5 道钻孔原工序仍报告特征框创建失败。另有 8 道铣削使用临时网格复查，网格已恢复，重开后需再查。独立复查无法替代原工序警告处理或实际刀柄、夹具和机床验证。禁止据此直接上机。</aside>
+<p>教学件顶面中心为 X110、Y85、Z35 mm。选择当前工程，生成 36 道工序并保留 2 道补加工，独立三维复查 38 道通过。<a href="xc065/CONTROL.html">查看 CONTROL 逐道复查报告</a></p>
+<figure><a href="xc065/preview.png"><img src="xc065/preview.png" alt="确认当前工程与整件范围"></a><figcaption>确认特征与工序预览，生成方式选择「当前工程生成」。</figcaption></figure>
+<figure><a href="xc065/control.png"><img src="xc065/control.png" alt="NX 生成 38 道工序，保留两道补加工"></a><figcaption>检查结果后保存。教学副本里的模拟底板用于软件验证。</figcaption></figure>
+<figure><a href="xc065/attached.png"><img src="xc065/attached.png" alt="接入工程后 38 道刀路有效且匹配刀具"></a><figcaption>点「接入已有工程」，回读刀库匹配数。接入不改写原工序。</figcaption></figure>
+<p>5 道孔加工已绑定 NX 孔特征。T 槽、沉孔和点钻引入 4 把厂家目录刀具。原 V9 库保持 199 条。确认 XCWB_V9_Complex 后可在工作台查看补充型号。更换刀库或修改刀具参数后应重新核对。</p>
+<aside>本次保存件在独立副本复查 8 道临时网格工序后，重开核对了 38 道工序。自己的零件仍需另行验证。刀柄、底板和伸出量按模拟配置，未核验车间实物，不允许直接输出 NC。</aside>
 <h2>可选　独立副本试算</h2>
 <p>还没在当前件生成时，先保存无现有工序的零件，选择 <span class="field">整件自动编程（副本） ▾</span>，点击「整件自动编程」。此方式使用独立会话和隔离刀库做保存、重开等检查。副本里的工序不会同步回当前件。只出现候选时，请查看几何、装夹和模板限制。</p>
 <p>打开工作台返回的 <code>status.html</code>，再看整件报告和 <code>P4_TEST.prt</code>。后台副本的工序保存在该文件内。结果目录在安装目录的 <code>runtime/xc/reports/P4</code> 下。</p>
