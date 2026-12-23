@@ -141,6 +141,9 @@ def generate(ctx,nx,root):
     require(auto.resources(api.c,api.state)==api.bound and auto.setup_values(part,nx)==api.setup and
             api.threads==api.thread_resolver(),'资源、加工坐标、毛坯或螺纹发生变化，请重新匹配')
     require(plan['workbench_binding']['resources']==api.bound,'模板或刀库不一致')
+    import WorkbenchStrategy as strategy
+    require(strategy.context(part,api.state)==plan['process_lookup'].get('context',{}),'材料或装夹已变化，请重新匹配')
+    require(not strategy.rear(api.state),'钢件反面仅允许在预钻毛坯副本验证')
     mode=scope(plan)
     require(mode,'尚未匹配到可生成的工序')
     whole=mode=='整件'
@@ -261,6 +264,9 @@ def write_report(folder,info):
     raw=(folder/'current_full'/'checks.json').read_bytes()
     require(hashlib.sha256(raw).hexdigest()==replay['sha256'],'检查记录发生变化')
     data=json.loads(raw)
+    import WorkbenchStrategy as strategy
+    plan_file=folder/'plan.json'
+    comparison=strategy.html(json.loads(plan_file.read_bytes()).get('process_lookup') or {}) if plan_file.is_file() else ''
     require(data['expected']==info['operations'],'检查记录工序不一致')
     extra=''
     catalog=active_catalog(folder)
@@ -302,13 +308,13 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.6.6　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.6.7　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
 <section><b>材料去除采样</b>　{escape(summary)}
 <p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{escape('、'.join(info['held']) or '本次未记录')}</p>
 这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
-{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
+{comparison}{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
 {''.join(rows)}</table></section><section><a href="current.json">本批摘要</a>　<a href="current_full/checks.json">逐道复查</a>　<a href="stages.json">原始诊断</a>　<a href="plan.json">匹配计划</a></section></main></html>"""
     path=folder/'report.html'
     path.write_text(text,encoding='utf8')

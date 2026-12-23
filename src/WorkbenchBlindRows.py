@@ -1,7 +1,7 @@
 """Exact G81/G83 and entrance chamfer blocks in original blind-hole tables."""
 LIBRARIES={'b694af540641432889f042e923a49047d098017bfa4dd45d03baa46620899150': '671a5d82af5805e91871d9e845355f06f72c29216f4ceabfe86ebf397a2def2d',
  '375fd5751c2f93b8bfc26bcf4661b42093ed3b2152128873e47bb1e6c65930c2': '8501c29ee00e3eff9cd4ad89eb1b30e1776e5391ec63f821ffb3e4c690cfd72f',
- 'fc189a011f443b872dabc5fdd506f6e87517af47253f37c36aa53a23668e27b7': '8501c29ee00e3eff9cd4ad89eb1b30e1776e5391ec63f821ffb3e4c690cfd72f',
+ '35ddec24b68439e46d6798bbc7f5fd4f5d7e0e9fecb31852ba96862dc2199155': '8501c29ee00e3eff9cd4ad89eb1b30e1776e5391ec63f821ffb3e4c690cfd72f',
  '7e8aa450daec4cf38ed9f28e71793cfbcc0379f5889265c3c48d29bc16795b6a': '8501c29ee00e3eff9cd4ad89eb1b30e1776e5391ec63f821ffb3e4c690cfd72f',
  '5c4ac90cdb36583a77fb61fad86c520a2f2905568fd5ef3d0ada07657be36c43': '8501c29ee00e3eff9cd4ad89eb1b30e1776e5391ec63f821ffb3e4c690cfd72f',
  '4140ad4bc13a83984d0e9e67e6e5a67c71faeb3164339e5270ef8536f74646b6': '5f68456b2736bd422bbb526c0dd404e03a17f26bec5562f93490c62d4d8abde3',
@@ -123,7 +123,7 @@ GROUPS={'b694af540641432889f042e923a49047d098017bfa4dd45d03baa46620899150': {897
                                                                             ('4932202314158a69e9d8509a5579e93ca03df9707d0c30d06e460b29b90e43c0',
                                                                              '93443eab59dd220f9d174259f246a5867b44d57b4ea77699b0426a2aac666864',
                                                                              '0a9279d21e68967c6c62db63e8f536751263eefb8bc1b559ce6d00f5767d39e7'))},
- 'fc189a011f443b872dabc5fdd506f6e87517af47253f37c36aa53a23668e27b7': {806: ('盲孔1-2.4',
+ '35ddec24b68439e46d6798bbc7f5fd4f5d7e0e9fecb31852ba96862dc2199155': {806: ('盲孔1-2.4',
                                                                             (0.99, 2.49),
                                                                             ('8c86fd43723019792ca44e0ba40ecb3e9d3fcc49e6c3a4a6bddae692948edc43',
                                                                              'b73d9c6e6c78f202969df277692a2ebee02af3955178d5c7d1ddb138d9be81b2',

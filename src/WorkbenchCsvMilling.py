@@ -45,8 +45,14 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
     hole=(h,a['line']) in ((HOLE,34),(INSTALLED_HOLE,32))
     wall=(h in pk.WIDE_IDS and a['line'] in ((1206,1222) if h==pk.MAIN_TABLE else (1140,1155))
           or h=='84d1ff0fc91cfc02aa23e634501edfe87ad5b91c6f232a7fe18d45efd3e4ff2a' and a['line']==352)
+    # Identical pinned operation rows also occur in the base V9 tables.
+    from WorkbenchCsvFrame import V9,FRAME6
+    if h in FRAME6 and a['line'] in (123,168,352,1095) and a['row_sha256']==pk.WIDE_IDS[h][-1]:
+        wall=True
     extra=PLANAR_FINISH.get(h,{}).get(a['line'])
-    narrow=h=='84d1ff0fc91cfc02aa23e634501edfe87ad5b91c6f232a7fe18d45efd3e4ff2a' and a['line'] in (323,324)
+    if h in V9 and not extra and not wall:
+        extra=next((v[a['line']]for v in PLANAR_FINISH.values() if a['line'] in v),None)
+    narrow=h in V9 and a['line'] in (323,324)
     small=h==HOLE and a['line'] in (25,42)
     if not (hole or wall or extra or narrow or small):return 0
     dia=6.
@@ -57,7 +63,7 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
             323:('700594fd4f8f5b7cb86f100b0fa681677b6f12baf4010083aaf4bf0cbb99e458','D10-粗',':24:11086',1300.,6.),
             324:('abd96537e50e01d9bff79632c6c6ffbb1f5c31b90007f1b8724288200c15702e','D10-精',':37:17074',1200.,8.)
         }[a['line']]
-        expected=LIBRARY+index
+        expected=pk.TABLES[h]+index
         if (a['row_sha256']!=row or a['process_type']!='503' or a['native_sha256']!='6a1ae33db1f21e99492b9c141f3af18e247fd2588d6eec55c2a823cf3cef05dd'
             or a['nx_builder']!='VolumeBased25DMillingOperationBuilder' or a['subtype']!='底侧精'
             or a['tool']!=tool_name or ev['actual']['cut_feed']!=feed or ev['actual']['spindle_rpm']!=8000.
@@ -97,12 +103,19 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
             or not ev['actual']['area'] or ev['actual']['walls_only'] or not ev['actual']['auto_wall']):
             raise ValueError('底侧精加工原表或区域不符')
         expected=pk.uid(a)
+    proof=a.get('equivalent')
+    if proof:
+        import WorkbenchStrategy as strategy
+        if (h not in V9|FRAME6 or not strategy.check_pair(proof,expected,a['tool'])
+                or proof['dimensions']['D']!=dia):
+            raise ValueError('等效刀来源、偏移或直径不匹配')
+        expected=proof['target']
     require_guard(ev)
     p=tool['parameters'];n=p['TlNumberBuilder']
     if not (type(n)is int and n>0 and n==p['TlAdjRegBuilder'] and p['TlDiameterBuilder']==dia and
             tool['assembly']['native_verified'] and tool['assembly']['builder_readback_matches'] and
             ev['tool']==expected==tool['source_id']==tool['source_metadata']['source_id'] and
-            a['tool']==tool['source_name'] and a['nx_subtype'] and a['unique_tool'] and
+            (proof['target_name'] if proof else a['tool'])==tool['source_name'] and a['nx_subtype'] and a['unique_tool'] and
             ([x for x in lines if x.startswith('LOAD/')] or modal_load)==['LOAD/TOOL,%d,ADJUST,%d'%(n,n)]):
         raise ValueError('精铣刀具或 T/H 不匹配')
     comp=[x for x in lines if x.startswith('CUTCOM/')]
@@ -116,12 +129,14 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
     # approach line, R1 arc and tangent point may use that initial feed.
     steel=wall and a['row_sha256']=='31e2ee748312678277711a0b29184bce0b2b0d2f69e8bcd51964665c0e697d34'
     if steel and (ev['actual']['cut_feed']!=800. or ev['actual']['spindle_rpm']!=3200. or
-        [l for l in lines if l.startswith('FEDRAT/')]!=['FEDRAT/MMPM,720.0000','FEDRAT/800.0000']):
+        [l for l in lines if l.startswith('FEDRAT/')]!=['FEDRAT/MMPM,720.0000','FEDRAT/800.0000']+['FEDRAT/720.0000','FEDRAT/800.0000']*(count-1)):
         raise ValueError('钢件进刀或切削进给不符')
     feed=None;active=False;levels=[];lead=[];cut=False
     for x in lines:
         if x.startswith('FEDRAT/'):feed=float(x.split('/')[-1].split(',')[-1])
-        if x.startswith('CUTCOM/LEFT'):active=True;arcs=set()
+        if x.startswith('CUTCOM/LEFT'):
+            active=True;arcs=set()
+            lead=[];cut=False
         if active and x.startswith(('CIRCLE/','GOTO/')):
             if steel and feed==720. and not cut:
                 lead.append(x.partition('/')[0])
@@ -133,11 +148,11 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
                 c=list(map(float,x[7:].split(',')))
                 if abs(c[6]-radius)<.0003:arcs.add(c[2])
         if x=='CUTCOM/OFF':
+            if steel and (not cut or lead!=['GOTO','CIRCLE','GOTO']):raise ValueError('钢件分层进刀路径不符')
             if hole:
                 z,=arcs
                 levels.append(z)
             active=False
-    if steel and (not cut or lead!=['GOTO','CIRCLE','GOTO']):raise ValueError('钢件进刀路径不符')
     if hole and levels!=ev['levels_mm']:raise ValueError('精铣刀补与分层不符')
     return n
 

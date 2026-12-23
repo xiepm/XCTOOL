@@ -54,7 +54,7 @@ def fingerprint(plan):
     faces={f['tag']:[f['uf_type'],*[round(x,5) for x in f['bounds']]]for f in plan['analysis']['faces']}
     entries=[]
     for v in plan['process_lookup']['items']:
-        steps=[(t['subtype'],t.get('row_sha256'),t.get('native_sha256'),t.get('tool'))for t in v['stages']]
+        steps=[(t['subtype'],t.get('row_sha256'),t.get('native_sha256'),t.get('tool'))+((json.dumps(t['equivalent'],sort_keys=True),)if 'equivalent'in t else ())for t in v['stages']]
         threads=[(faces[t['face_tag']],*[t[k]for k in ('major_mm','minor_mm','pilot_mm','pitch_mm','thread_depth_mm','angle_deg','hand')])for t in v['thread_data']]
         entries.append([v['kind'],v['level'],v['name'],sorted(faces[k]for k in v['face_tags']),steps,sorted(threads)])
     data=[sorted(faces.values()),sorted(entries)]

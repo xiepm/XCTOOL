@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import MosmNative as m
 import WorkbenchXctool as xc
+import WorkbenchStrategy as strategy
 
 
 def resources(c,state):
@@ -45,12 +46,14 @@ class BoundApi:
     def __init__(self,api,c,state,part,nx,bound,setup,thread_resolver=None):
         self.api,self.c,self.state,self.part,self.nx=api,c,state,part,nx
         self.bound,self.setup=bound,setup
+        self.conditions=strategy.context(part,state)
         self.holders=copy.deepcopy(state.get('xc_tool_assemblies',{}))
         self.planned_holders=None
         self.thread_resolver=thread_resolver or (lambda:[])
         self.threads=copy.deepcopy(self.thread_resolver())
     def __getattr__(self,key):return getattr(self.api,key)
     def invoke(self,action,text):
+        m.require(strategy.context(self.part,self.state)==self.conditions,'材料或装夹已变化，请重新匹配')
         m.require(resources(self.c,self.state)==self.bound,'工作台资源已变化，请重新打开自动编程')
         m.require(setup_values(self.part,self.nx)==self.setup,'加工坐标、毛坯或安全平面已变化，请重新打开自动编程')
         m.require(self.state.get('xc_tool_assemblies',{})==self.holders,'刀柄装配已变化，请重新打开自动编程')
@@ -85,7 +88,7 @@ class BoundApi:
             bm.capture(response)
             import WorkbenchIslands
             WorkbenchIslands.capture(response)
-            lookup=response['process_lookup']=match.search(self.c,response,self.bound)
+            lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
             if lookup.get('counts',{}).get('P4'):
                 import WorkbenchP4 as p4
                 try:p4.preview(response)
@@ -115,6 +118,8 @@ def make_context(c,state,nx):
     state['xc_threads']=threads.load(part)
     context=ui.Context(nx,BoundApi(api,c,state,part,nx,bound,setup,resolver))
     context.p4_saved=saved
+    if strategy.rear(state):
+        for key in ui.XY_STOCK+('doubleBlankStockZ1','doubleBlankStockZ2'):context.values[key]=0.
     context.automatic=True
     context.automatic_sources=copy.deepcopy(bound)
     binding=setup.get('setup_binding');context.setup_binding=copy.deepcopy(binding)
@@ -271,6 +276,7 @@ def run(c,state,live,nx,*,quick=None):
 
         def enable_ok(self):
             if getattr(self.c,'p4_job',None) or getattr(self.c,'current_job',None):return not self.busy
+            if strategy.rear(state):return bool(not self.busy and self.bore_only() and self.p4_active())
             if self.current_mode():return bool(not self.busy and self.c.plan and self.p4_active())
             if self.whole_mode():
                 return bool(not self.busy and not self.c.executed and piece.eligible(self.c.plan or {}))
@@ -281,6 +287,7 @@ def run(c,state,live,nx,*,quick=None):
         def apply(self):
             if getattr(self.c,'p4_job',None):return 0
             if self.current_mode():return self.make_current()
+            if strategy.rear(state):return self.clear_pending() if self.enable_ok() else 1
             if self.planar_mode() or self.whole_mode():return self.clear_pending()
             return super().apply()
 
@@ -305,6 +312,7 @@ def run(c,state,live,nx,*,quick=None):
                 gen.Show=True
                 gen.Enable=True
                 modes=[current.MODE]+([piece.MODE] if whole else [])+([region.MODE] if count else [])+[ui.GENERATE_MODES[0]]
+                if strategy.rear(state):modes=[ui.GENERATE_MODES[0]]
                 gen.SetEnumMembers(modes)
                 gen.SetEnumSensitivity([1]*len(modes))
                 gen.ValueAsString=modes[0]
@@ -342,6 +350,10 @@ def run(c,state,live,nx,*,quick=None):
                 selected=xc.selections(c,state)
                 for key,label in [('tool_library','刀库'),('shape','外形'),('frame','框槽'),('hole','孔')]:
                     if key in context.automatic_sources:self.row('treeFeat',label,selected[key])
+            lookup=receipt.get('process_lookup') or {}
+            ctx=lookup.get('context') or {}
+            self.row('treeFeat','匹配条件',ctx.get('material','材料未指定')+' · '+ctx.get('fixture','装夹按所选模板'))
+            for tag,message in strategy.report(lookup):self.row('treeFeat',tag,message)
             summary=ui.plan_diagnostics(receipt)
             for line in summary[:5]:
                 self.row('treeFeat','识别与工艺',line)
@@ -431,6 +443,7 @@ def run(c,state,live,nx,*,quick=None):
         def clear_pending(self):
             if self.current_mode():return self.make_current()
             if self.planar_mode() or self.whole_mode():return self.launch_planar()
+            if strategy.rear(state) and not (self.bore_only() and self.p4_active()):return 1
             if not self.p4_active():return super().clear_pending()
             if self.busy or self.c.executed or getattr(self.c,'p4_job',None):return 1
             try:

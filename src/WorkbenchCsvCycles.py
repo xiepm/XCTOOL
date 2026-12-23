@@ -554,14 +554,22 @@ def path(lines,tool,ev,bounds):
         twelve=ten and drills.bm.row(a)
         require((ten or (a['csv_sha256']==TABLE and a['line']==528 and a['row_sha256']==KEYS[2]))
             and not any(x.startswith('CYCLE/') for x in lines),'错误的平面倒角')
-        if ten:
+        radius=4.3 if ten else .45
+        if drills.rim.contour(a):
+            # 90 degree DJ6. The nominal contour lies C0.3 outside the pre-bore.
+            diameter=ev['cycle_origin']['diameter']
+            lo,hi=drills.rim.CONTOURS[a['line']-8][1]
+            require(lo<=diameter<=hi and close(float(f['bottom_offset']),2.3)
+                    and close(float(f['side_stock']),-.3),'反面孔口尺寸不符')
+            radius=diameter*.5+.3-2.3
+        elif ten:
             require(close(ev['cycle_origin']['diameter'],12. if twelve else 10.) and close(float(f['bottom_offset']),2. if twelve else 1.)
                 and close(float(f['side_stock']),-.3),'精孔原始倒角要求不符')
         u,v,z=ev['cycle_origin']['center']
         arcs=[numbers(x[7:]) for x in lines if x.startswith('CIRCLE/')]
         orbit=[c for c in arcs if math.dist(c[:2],[u,v])<.0001]
         levels=[numbers(x[5:])[2]for x in lines if x.startswith('GOTO/')]
-        require(len(orbit)>=3 and all(math.dist(c[:7],[u,v,ev['actual']['floor'],0.,0.,-1.,4.3 if ten else .45])<.00015 for c in orbit)
+        require(len(orbit)>=3 and all(math.dist(c[:7],[u,v,ev['actual']['floor'],0.,0.,-1.,radius])<.00015 for c in orbit)
             and abs(min(levels)-z+float(f['bottom_offset']))<.00015
             and [float(x.split(',')[1])for x in lines if x.startswith('FEDRAT/MMPM,')]==[ev['actual']['feed']],
             '原平面倒角刀位、半径、深度或进给改变')

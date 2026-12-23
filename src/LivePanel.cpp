@@ -148,6 +148,7 @@ void Panel::buildLive() {
         actions({{L"设置加工零点",call(L"v4.origin_pick")},{L"设置安全平面",call(L"v4.clearance_pick")}});
         actions({{L"记录机床和夹具",call(L"v4.resources")},{L"选择刀具库",[this]{liveCommand(L"v4.library_list");}}});
     } else if(stage==1) {
+        if(provider_==L"XCTOOL") actions({{L"材料和加工要求",call(L"v4.requirements")},{L"夹具和装夹条件",call(L"v4.resources")}});
         if(provider_==L"XCTOOL") actions({{L"优化面",call(L"v4.optimize_faces")},{L"选择刀具库",[this]{liveCommand(L"v4.library_list");}}});
         else actions({{L"选择刀具库",[this]{liveCommand(L"v4.library_list");}}});
         actions({{L"打开特征几何",call(L"v4.recognize")},{L"打开工序模板",call(L"v4.methods")}});

@@ -1,8 +1,8 @@
 """Original back-face DRILL_CHAMFER records. A row without its named tool is never executable."""
-REAR={'fc189a011f443b872dabc5fdd506f6e87517af47253f37c36aa53a23668e27b7': 15,
+REAR={'35ddec24b68439e46d6798bbc7f5fd4f5d7e0e9fecb31852ba96862dc2199155': 15,
  'deecdc733da1976d37f36d5d9af4af48bdd2729a6e171ec87d8ba4199558526f': 20,
  'bbda19d65ef112fb3694b00629e3ba1b4718135b4b3ff1fb4db39f4f8c91ddaa': 22}
-GROUPS={'fc189a011f443b872dabc5fdd506f6e87517af47253f37c36aa53a23668e27b7': {679: ('通孔1-2.4',
+GROUPS={'35ddec24b68439e46d6798bbc7f5fd4f5d7e0e9fecb31852ba96862dc2199155': {679: ('通孔1-2.4',
                                                                             (0.99, 2.49),
                                                                             ('5c2d0b1052885cf86ab9c239b899943932117009b9f015114eb5ebf3d8d21a90',)),
                                                                       692: ('通孔2.6-3.2',
@@ -65,3 +65,19 @@ FIELDS={'5c2d0b1052885cf86ab9c239b899943932117009b9f015114eb5ebf3d8d21a90': ('DK
 NATIVE={'DK-45': 'a22a5c0cec34ce72f2efd21d878a900aa65844a7ca34d95916f60a9994d51f22',
  'DK-6061': 'f5c3323af51c540de97eab5f64a558f99a5ef4fb32d8ef047aedc931c4e40a5a',
  'ms_cam_hole': 'a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19'}
+
+# Keep original block positions. 778, 790, 802 extend the adjacent DK-45
+# rear contour row 765. Always require a real, matching pre-bored blank.
+STEEL='35ddec24b68439e46d6798bbc7f5fd4f5d7e0e9fecb31852ba96862dc2199155'
+CONTOUR='591b0b3b321bbb448417c3e694b41ead988b1ada1ffa654e2c3ba60a7d8bd871'
+CONTOURS={757:('通孔8.6-12',(8.51,11.99)),
+          770:('通孔12-18',(12.01,18.8)),
+          782:('通孔19-45',(18.9,45.9)),
+          794:('通孔46-120',(45.91,120.))}
+GROUPS[STEEL].update({line:(name,diameters,(CONTOUR,)) for line,(name,diameters) in CONTOURS.items()})
+FIELDS[CONTOUR]=('DK-45','PLANAR_CHAMFER','DJ6','18')
+
+def contour(stage):
+    return (stage.get('csv_sha256')==STEEL and stage.get('line',0)-8 in CONTOURS
+            and stage.get('row_sha256')==CONTOUR and stage.get('process_type')=='18'
+            and stage.get('subtype')=='PLANAR_CHAMFER')

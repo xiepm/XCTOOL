@@ -17,13 +17,24 @@ RIM_NOTICE='反面倒角仅加工已贯通孔口，要求预钻实体毛坯逐�
 NOTICE='孔口 C0.3，NX 原生特征与柱段、通孔总深同时复核。按各孔独立选刀，包含钻尖和穿透量，限副本试算。'
 # The first stage of a plate check is per opening. No operations are created
 # until every opening has passed the complete plate and source-row checks.
+def rear_top(p,m):
+    # Without a shape table NX returns the already-finished top as a planar
+    # reference. Require one full top face on this specific rear plate.
+    if m.get('kind')!='top_region' or m.get('rows') or m.get('status')!='unsupported':return False
+    b=p.get('workbench_binding',{}).get('resources',{})
+    if 'shape'in b or b.get('hole',{}).get('sha256')!=rim.STEEL:return False
+    a=p['analysis'];box=a['bounds']
+    up=[f for f in a['faces'] if f['uf_type']==22 and (f.get('normal')or [0,0,0])[2]>.99999]
+    return (len(up)==1 and m['face_tags']==[up[0]['tag']]==m['descriptor'].get('seed_face_tags')
+            and same(up[0]['bounds'],[box[0],box[1],box[5],*box[3:]]))
+
 def plate_scope(p):
     # The existing multi-feature workflows retain their own region assignments.
     if blind.scope(p):return True
     openings=0
     for m in p['template_matches']:
         if m['kind']=='countersunk_through_bore' and m['role']=='hole':openings+=1
-        elif m['kind']=='exterior':continue
+        elif m['kind']=='exterior' or rear_top(p,m):continue
         elif m['kind']=='surface' and m['status']=='no_match' and not m['face_tags'] and not m['rows']:continue
         else:return False
     return 1<=openings<=12 and len(p['analysis']['faces'])==6+openings*2
@@ -102,6 +113,9 @@ def eligible(r):
     if ream.sequence(h,line):return ream.eligible(r)
     if rear:
         a,=r['stages'];width=float(a['parameter_source']['side_stock'])
+        if rim.contour(a):
+            return (close(width,-.3) and close(float(a['parameter_source']['bottom_offset']),2.3)
+                    and d['depth_mm']>2. and dia>6. and not r['thread_data'])
         finish_rim=back.sequence(h,line)
         if finish_rim and not back.eligible(r):return False
         expected=back.width(name) if finish_rim else .3
@@ -193,7 +207,7 @@ def check_plate(p,rows):
         and all(common(a)==lib['sha256'] for r in rows for a in r['stages']),'孔表与刀库配对不符')
     matches=[x for x in p['template_matches']if not (x['kind']=='surface' and x['status']=='no_match'
         and x['face_tags']==[] and x['rows']==[])]
-    require(len(rows)==len(matches)-1 and sum(x['kind']=='exterior'for x in matches)==1 and len({r['feature_id']for r in rows})==len(rows)
+    require(len(rows)==len(matches)-1 and sum(x['kind']=='exterior' or rear_top(p,x) for x in matches)==1 and len({r['feature_id']for r in rows})==len(rows)
         and all(group(r)for r in rows),'孔板含待核对区域')
     pointed=all(blind.active(r)for r in rows)
     require(pointed or not any(blind.active(r)for r in rows),'不同终止类型需分别核对')

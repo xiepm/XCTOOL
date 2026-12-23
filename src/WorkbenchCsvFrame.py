@@ -134,6 +134,13 @@ FRAME6=frozenset((
 
 def matched_frame(lookup,r):
     digest=r['source']['sha256']
+    if r.get('transfer_required') and not all('equivalent' in a for a in r['stages']):return False
+    if r.get('level')=='P3' or r.get('transfer_required'):
+        return (digest in V9|FRAME6 and bool(r['stages']) and all(
+            s.get('unique_tool') is True and s.get('nx_subtype') is True and s.get('csv_sha256')==digest
+            and s.get('row_sha256') and s.get('native_sha256')
+            and (digest in V9 or 'equivalent' in s or lookup['tool_library']['sha256']==FBSJ6)
+            for s in r['stages']))
     if digest in V9:return True
     return (digest in FRAME6 and bool(r.get('stages')) and r.get('level')in ('P1','P2')
             and lookup.get('tool_library',{}).get('sha256')==FBSJ6
@@ -235,7 +242,8 @@ def ordered(plan):
                 sorted(face(t) for t in r['face_tags']),r['source']['sha256'],r['source']['line'])
     rows.sort(key=key)
     if any(key(a)==key(b) for a,b in zip(rows,rows[1:])):raise ValueError('重复框槽工艺与区域')
-    return optimize_pockets(plan,rows)
+    import WorkbenchStrategy as strategy
+    return strategy.optimize_chains(optimize_pockets(plan,rows),info)
 
 def resolve(plan,nx):
     import WorkbenchCsvTools as ct,WorkbenchCsv as cv,WorkbenchMatch as match,xc_part_process_config as cfg
@@ -258,6 +266,8 @@ def resolve(plan,nx):
     ref=lookup['tool_library']
     library=ct.Library(ref)
     data,_=match.catalog(cfg,{})
+    import WorkbenchStrategy as strategy
+    mapping=strategy.CutterMap(cfg,ref)
     source={}
     checked={}
     db=cv.native_map()
@@ -294,14 +304,23 @@ def resolve(plan,nx):
                 any(a['uf_type']!=22 or abs(a['normal'][2])>.00001 or abs(a['bounds'][5]-top['bounds'][5])>.00001 or
                      abs(a['bounds'][2]-bottom['bounds'][2])>.00001 for a in walls)):
                 raise ValueError('贯通槽入口、出口或侧壁不连续')
+        meta,table=data[role,h]
+        transfer=role=='frame' and h in V9|FRAME6 and meta['library']!=Path(ref['path']).stem
+        if (role=='frame' and r['level']=='P3' and
+            match.compatible(meta,plan['workbench_binding']['resources'],lookup.get('context',{})) not in ('','刀库不同')):
+            raise ValueError('材料或夹具条件不符')
+        if transfer:
+            for stage in r['stages']:
+                if stage.get('equivalent')!=mapping.bind(meta,stage['tool'],r['dimensions']):
+                    raise ValueError('跨库刀具身份或尺寸变化')
+        elif any('equivalent'in s for s in r['stages']):raise ValueError('意外跨库映射')
         if h not in checked:
-            meta,table=data[role,h]
             main=(role=='frame' and standalone and (h,meta['library']) in (
                 (pocket.MAIN_TABLE,'产品加工刀库'),(pocket.slot.TABLE,'MSaaa'))
                 and pocket.confirm_main(plan))
             if drilling and role=='hole' and (h==bores.OVERRIDE or h in bores.pilot.TABLES) and meta['library']=='铝-自动钻孔刀库':
                 main=bores.confirm(plan)
-            if (not main and meta['library'] and meta['library']!=Path(ref['path']).stem) or Path(r['source']['path']).resolve()!=Path(meta['path']).resolve():
+            if (not transfer and not main and meta['library'] and meta['library']!=Path(ref['path']).stem) or Path(r['source']['path']).resolve()!=Path(meta['path']).resolve():
                 raise ValueError('声明刀库或表路径与选择不符')
             checked[h]=cv.validate_rows(meta,table,match.checked(meta))
         for a in r['stages']:
@@ -311,7 +330,7 @@ def resolve(plan,nx):
             src=row['source']
             if (src['row_sha256']!=a['row_sha256'] or a['csv_sha256']!=h or
                 row['fields']!=a['parameter_source'] or row['fields']['tool_name']!=a['tool'] or
-                row['fields']['subtype']!=a['subtype'] or row['fields']['template']!=key or
+                cv.native_key(row)!=(key,a['subtype']) or
                 row['fields']['process_type']!=a['process_type'] or (src.get('block_line') or src['line'])!=(a['line'] if outer or edge else r['source']['line']) or
                 db[key,a['subtype']]['builder']!=a['nx_builder'] or db[key,a['subtype']]['sha256']!=a['native_sha256'] or
                 qc.sha(file)!=a['native_sha256']):raise ValueError('原表、原工序或来源不符 '+str(a['line']))
@@ -319,7 +338,8 @@ def resolve(plan,nx):
             if key not in cs.GetTemplateTypes():cs.AddTemplateType(file)
             if a['subtype'] not in cs.GetTemplateSubtypes(key,nx.CAM.CAMSession.ObjectSubtype.Operation):
                 raise ValueError('NX 中未注册的源工序')
-            t=bores.cycles.source(row,a,r,library,ref) if cycle else library.read(a['tool'])
+            t=bores.cycles.source(row,a,r,library,ref) if cycle else library.read(a.get('equivalent',{}).get('target_name',a['tool']))
+            if transfer and t['selected_id']!=a['equivalent']['target']:raise ValueError('等效刀来源不符')
             family=t.get('sourcekind')==('ball' if role=='shape' and not outer else 'flat')
             if edge:
                 bevel=a['process_type']=='603'
@@ -346,7 +366,7 @@ def resolve(plan,nx):
             if drilling and t['selected_id']!=bores.uid(a):raise ValueError('孔模板刀具指纹不符')
             if t['reasons'] or not family or t['dimensions_mm']['FL']<reach:
                 raise ValueError('原刀具未通过检查')
-            source[t['selected_id'] if cycle else a['tool']]=t
+            source[t['selected_id'] if cycle or transfer else a['tool']]=t
     return rows,source
 
 def zone(it,info):
@@ -394,7 +414,7 @@ def append(ctx,nx,rows,source,folder,result,ops,flush,*,offset=0,planned=None):
                 name='CV_%02d_%02d'%(idx+1,j+1)
                 import WorkbenchCsvCycles as cycles,WorkbenchCsvBores as bores
                 cycle=a['csv_sha256'] in cycles.PAIRS or cycles.drills.group(r)
-                tool=source[bores.uid(a) if cycle else a['tool']]
+                tool=source[bores.uid(a) if cycle else a.get('equivalent',{}).get('target',a['tool'])]
                 # The group shares the cycle tool bindings, but its wall passes
                 # must run the native CylinderMillingBuilder and milling checks.
                 if cycle and cycles.drills.bm.row(a) and a['process_type']=='13':cycle=False
@@ -494,6 +514,7 @@ def verify_reopen(op,tool,nx,plan,ev):
     import xc_setup_binding as sb
     import complex_cam as cc
     a=ev['source']
+    if 'equivalent' in a and a['equivalent']['target']!=ev['tool']:return False
     import WorkbenchCsvPocket as pocket
     if a['csv_sha256']==pocket.MAIN_TABLE:
         if not (pocket.confirm_main(plan) and pocket.independent(plan) and pocket.uid(a)==ev['tool']):return False

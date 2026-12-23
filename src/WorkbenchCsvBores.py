@@ -99,7 +99,7 @@ PAIRS={'375fd5751c2f93b8bfc26bcf4661b42093ed3b2152128873e47bb1e6c65930c2': ('FBS
                                                                        34: (38,
                                                                             ('6d743236e0426c4e73f62514b60602826dcfa15c5f02afaed66e2916092f89a8',
                                                                              'c562e737e0e171f6bfcdf18399e7ba885a912d7cccf0d8adcae4952e68199a75'))}),
- 'fc189a011f443b872dabc5fdd506f6e87517af47253f37c36aa53a23668e27b7': ('FBSJ自动钻孔刀库',
+ '35ddec24b68439e46d6798bbc7f5fd4f5d7e0e9fecb31852ba96862dc2199155': ('FBSJ自动钻孔刀库',
                                                                       '8501c29ee00e3eff9cd4ad89eb1b30e1776e5391ec63f821ffb3e4c690cfd72f',
                                                                       {911: (919,
                                                                              ('46491b39591126adfa6e0de00515140b12d77c86971f9ad6de2821a3b2a4a1ed',

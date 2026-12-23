@@ -16,6 +16,7 @@ def signature(plan):
     signature=dict(rules=lookup['rules_sha256'],resources=plan['workbench_binding']['resources'],rows=sorted(rows),
                 setup=[plan['config'].get(k)for k in ('mcs_origin','fixture_offset','stock_side','stock_top','stock_bottom','clearance')])
 
+    if lookup.get('context'):signature['conditions']=lookup['context']
     binding=plan['config'].get('setup_binding') or {}
     if binding.get('blank'):
         import xc_setup_binding as sb
@@ -25,7 +26,7 @@ def signature(plan):
     for item in frame.selection(lookup):
         if not set(item['face_tags'])<=faces.keys():
             raise ValueError('原表对应的加工面不完整，请重新识别特征后再匹配模板')
-        stages=[[a['csv_sha256'],a['line'],a['row_sha256'],a['native_sha256'],a['subtype'],a['tool']] for a in item['stages']]
+        stages=[[a['csv_sha256'],a['line'],a['row_sha256'],a['native_sha256'],a['subtype'],a['tool']]+([a['equivalent']] if 'equivalent'in a else []) for a in item['stages']]
         csv.append([item['kind'],item['level'],sorted(faces[t]for t in item['face_tags']),stages])
     if not rows and not standalone(plan):raise ValueError('没有 P4 工艺或可独立验证的外形、框槽、孔加工原表')
     pending=frame.pending(lookup)
@@ -65,14 +66,14 @@ def signature(plan):
 
 
 def bound_frames(plan):
-    """Allow a frame-only program with an NX-bound blank and a complete V9 selection."""
+    """Allow a frame-only program with an NX-bound blank and complete V9 or pinned FBSJ V6 selection."""
     import WorkbenchCsvFrame as frame,WorkbenchPlanar as planes
     try:
         q=plan['process_lookup']
         a=plan['analysis']
         binding=plan['config']['setup_binding']
         table=plan['workbench_binding']['resources']['frame']['sha256']
-        if (a['units']!='mm' or a['unclassified_surface_tags'] or table not in frame.V9
+        if (a['units']!='mm' or a['unclassified_surface_tags'] or table not in frame.V9|frame.FRAME6
             or not binding['blank'] or not binding['clearance'] or binding['part_tag']!=a['part_tag']
             or binding['body']['tag']!=a['body_tag'] or binding['mcs_origin']!=plan['config']['mcs_origin']):
             return False
@@ -81,7 +82,8 @@ def bound_frames(plan):
             and sum(r['kind']=='exterior' and r['state']=='reference' for r in q['items'])==1
             and all(reason in ('','基准') for r,reason in planes.split(plan))
             and all(r['kind'] in ('open_pocket','rounded_rectangular_pocket','capsule_slot','through_capsule_slot')
-                    and r['level'] in ('P1','P2') and r['source']['sha256']==table
+                    and ((r['level'] in ('P1','P2') and r['source']['sha256']==table)
+                         or (r['level']=='P3' and r['source']['sha256'] in frame.V9|frame.FRAME6))
                     and all(s['process_type'] in ('301','503') for s in r['stages']) for r in rows))
     except (KeyError,TypeError,AttributeError,IndexError,ValueError):
         return False

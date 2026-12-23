@@ -103,6 +103,8 @@ def sequence(h,line):
     return line in GROUPS.get(h,{})
 
 def planar(a):
+    import WorkbenchRimRows as rim
+    if rim.contour(a):return True
     import WorkbenchCsvBoreMill as bm
     if bm.row(a):return a['line']==512 and a['process_type']=='18' and a['subtype']=='PLANAR_CHAMFER'
     # Same row text may occur for other diameters. Never authorize by text alone.

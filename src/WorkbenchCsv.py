@@ -29,15 +29,31 @@ def native_map():
     if digest(raw)!=MANIFEST_SHA:raise ValueError('NX 模板工序目录已变化，需重新回读')
     return {(p['template'],p['subtype']):p for p in json.loads(raw)['entries']}
 
+def native_key(row):
+    """Keep original CSV bytes and fields; resolve only the pinned legacy references."""
+    source=row['source']
+    f=row['fields']
+    raw=f['template'],f['subtype']
+    if (source['sha256']=='bbda19d65ef112fb3694b00629e3ba1b4718135b4b3ff1fb4db39f4f8c91ddaa'
+        and source['line'] in (28,43,59,75,91,107,123,138,251,296,341,386,431)
+        and raw==('ms_cam_hole2','孔铣-精') and f['process_type']=='13'):
+        return 'DK-6061','孔铣-精'
+    if (source['sha256']=='ca649a667f84c3ef7edf00c19214025832401247267f63902b3edf8e817a8845'
+        and source['line']==171 and raw==('ms_cam_frame','登高往复') and f['process_type']=='303'):
+        # Sloped open step only. This never qualifies a closed pocket for open cutting.
+        return 'ms_cam_frame','等高开放往复'
+    return raw
+
 def inspect(index,native,names,selected):
     db=native_map()
     rows={}
     for key,(meta,table) in index.items():
         items=validate_rows(meta,table,Path(meta['path']).read_bytes())
         rows[key]=items
-        counts=dict(nx_readback=0,missing_subtype=0,unverified_builder=0,automatic=0,unique=0,unresolved=0)
+        counts=dict(nx_readback=0,redirected=0,missing_subtype=0,unverified_builder=0,automatic=0,unique=0,unresolved=0)
         for v in items.values():
-            f=v['fields'];k=f['template'];sub=f['subtype']
+            f=v['fields'];k,sub=native_key(v)
+            if (k,sub)!=(f['template'],f['subtype']):counts['redirected']+=1
             p=db.get((k,sub))
             if sub not in native.get(k,{}).get('subtypes',[]):counts['missing_subtype']+=1
             elif not p or native[k]['sha256']!=p['sha256']:counts['unverified_builder']+=1
@@ -115,7 +131,12 @@ def bind(stage,source,row,native,db,role,dimensions,selected,profile,flags):
     if (meta['line']!=source['line'] or source.get('row_sha256',meta['row_sha256'])!=meta['row_sha256']
         or any(f[k]!=source[name] for k,name in [('name','name'),('template','template'),('subtype','subtype'),('tool_name','tool')])):
         raise ValueError('工序预览与原表不符，第 %s 行'%source['line'])
-    k=f['template'];p=db.get((k,f['subtype']))
+    k,sub=native_key(row)
+    if (k,sub)!=(f['template'],f['subtype']):
+        stage.update(original_native=[f['template'],f['subtype']],template=k,subtype=sub,
+                     nx_subtype=sub in native.get(k,{}).get('subtypes',[]))
+        flags.append('第 %d 行旧版工序转接到 %s / %s，需核对加工区及切削参数'%(meta['line'],k,sub))
+    p=db.get((k,sub))
     verified=bool(stage['nx_subtype'] and p and p['sha256']==native[k]['sha256'])
     stage.update(csv_sha256=meta['sha256'],row_sha256=meta['row_sha256'],process_type=f['process_type'],
                  native_sha256=native.get(k,{}).get('sha256'),nx_builder=p['builder'] if verified else None,
@@ -134,5 +155,5 @@ def bind(stage,source,row,native,db,role,dimensions,selected,profile,flags):
 def summary(inv):
     q=[v['csv_preflight']for v in inv['sources']if 'csv_preflight' in v]
     if not q:return ''
-    return 'NX 工序类型回读 %d / %d 行，%d 份表有未验证行。'%(
-        sum(a['nx_readback']for a in q),inv['rows'],sum(bool(a['missing_subtype'] or a['unverified_builder'])for a in q))
+    return 'NX 类型映射 %d / %d 行，含旧表转接 %d 行，%d 份表有未验证行。'%(
+        sum(a['nx_readback']for a in q),inv['rows'],sum(a.get('redirected',0)for a in q),sum(bool(a['missing_subtype'] or a['unverified_builder'])for a in q))

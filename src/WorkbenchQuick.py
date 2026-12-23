@@ -12,15 +12,23 @@ DEFAULTS=(('tool_library','installed::XCWB_V9_Complex'),
           ('shape','installed::外形加工-示范配置-吸盘'))
 
 
-def proposal(c,state):
+def proposal(c,state,ctx=None):
     """Stage only missing choices. Validate existing choices and preserve provenance."""
     trial=copy.deepcopy(state)
     chosen=trial.get('xc_selection',{})
     for role in chosen:xc.selected_item(c,trial,role)
     standard=chosen.get('tool_library',{}).get('name','XCWB_V9_Complex')=='XCWB_V9_Complex'
-    for role,key in DEFAULTS:
-        if role not in chosen and standard:
+    import WorkbenchStrategy as strategy
+    ctx=ctx or {}
+    use_preset=not chosen or (set(chosen)=={'tool_library'} and
+        chosen['tool_library']['name']=='FBSJ自动钻孔刀库' and ctx.get('material'))
+    preset=strategy.defaults(ctx,DEFAULTS) if use_preset else DEFAULTS
+    for role,key in preset:
+        if role not in chosen and (standard or preset!=DEFAULTS):
             xc.confirm(c,trial,role,key)
+    for role,value in trial.get('xc_selection',{}).items():
+        why=strategy.conflict(value,ctx) if role!='tool_library' else ''
+        if why:raise ValueError(value['name']+' · '+why+'，请重新选择工艺表')
     xc.contract(c,trial,True)
     return trial
 
@@ -123,9 +131,15 @@ def launch(part,nx,live,c,state):
         require(datum.output(setup,nx),'工程已有其他工序，未改动。请接入已有工程，或在无工序的副本中自动编程。')
         return None
     require(not s.IsBatch,'快速编程需要在 NX 界面核对零点与工序')
-    trial=proposal(c,state)
+    import WorkbenchStrategy as strategy
+    trial=proposal(c,state,strategy.context(part,state))
     trial.pop('xc_last_execution',None)
     trial.pop('saved_part_sha256',None)
+    if strategy.rear(trial):
+        require(any(b.Name=='XC_PREBORE_BLANK' and b.IsBlanked for b in part.Bodies),'钢件反面需要隐藏的预钻实体 XC_PREBORE_BLANK')
+        lines=auto.run(c,trial,live,nx)
+        state.clear();state.update(trial)
+        return lines
     # Application switches can clear undo history. Initialize first and protect
     # all subsequent edits with a mark in the manufacturing application.
     setup,fresh=start(part,nx,live)

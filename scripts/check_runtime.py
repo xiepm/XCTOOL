@@ -59,6 +59,17 @@ def check():
     choices = {'tool_library':'installed::XCWB_V9_Complex', 'shape':'installed::外形加工-示范配置-吸盘',
                'frame':'supplement::XC增补-V9复杂吸盘框', 'hole':'supplement::XC增补-V9复杂吸盘孔'}
     print('NX templates:', len(native))
+    import WorkbenchMatch as wm, WorkbenchCsv as cv
+    from collections import Counter
+    index,inv=wm.catalog(cfg,bound)
+    require(not inv['skipped'] and inv['unique']==40 and inv['rows']==5273,'Process table inventory changed')
+    blocks=[b for m,t in index.values()for b in t.get('blocks',[])]
+    require(len(blocks)==1588 and all(b['row_lines']for b in blocks),'Empty or missing process block')
+    _,rows=cv.inspect(index,native,Counter(),bound['tool_library'])
+    types={cv.native_key(v)for t in rows.values()for v in t.values()}
+    require(len(types)==130 and all(m['csv_preflight']['nx_readback']==m['rows'] for m,t in index.values()),
+            'Unverified operation type or template reference')
+    print('Process inventory: 40 tables, 1588 non-empty blocks, 5273 rows, 130 NX subtype bindings')
     for role, counts in expected.items():
         records = xc.choices(cfg,role)
         unique = {r['sha256']:r for r in records}

@@ -83,16 +83,16 @@ def catalog(cfg, bound):
 
 def compatible(meta, bound, context):
     # These are template constraints. Never infer the actual material from a file name.
-    if meta['library'] and meta['library']!=Path(bound['tool_library']['path']).stem:
-        return '刀库不同'
+    import WorkbenchStrategy as strategy
     selected=' '.join(Path(v['path']).stem for k,v in bound.items() if k!='tool_library')
     known=fixtures(context.get('fixture') or selected)
     expected=fixtures(meta['name'])
-    if expected and expected!=known:return '装夹条件不一致'
-    mat=family(meta['name'])
+    if expected and (not expected<=known or known-expected-{'胶'}):return '装夹条件不一致'
+    mat=strategy.expected_material(meta) if context.get('material') else family(meta['name'])
     material=context.get('material') or selected
-    if mat and (mat!=family(material) or ('钢' in material and '铝' in material)):
+    if mat and (mat!=strategy.material(material) or ('钢' in material and '铝' in material)):
         return '材料组不同或未知'
+    if meta['library'] and meta['library']!=Path(bound['tool_library']['path']).stem:return '刀库不同'
     return ''
 
 
@@ -324,14 +324,28 @@ def search(cfg,r,bound,context=None,*,recipes=()):
     threads={q['face_tag']:q for q in r.get('nx_feature_recognition',{}).get('threads',[])}
     faces={f['tag']:f for f in a['faces']}
     available=defaultdict(list)
+    import WorkbenchStrategy as strategy
+    from WorkbenchCsvFrame import V9,FRAME6
+    mapping=strategy.CutterMap(cfg,bound['tool_library'])
+    last=[None]
     for (role,digest),(meta,table) in index.items():
-        why='当前表' if bound.get(role,{}).get('sha256')==digest else compatible(meta,bound,context)
+        current=bound.get(role,{}).get('sha256')==digest
+        why=compatible(meta,bound,context)
+        if current:
+            why=strategy.conflict(meta,context)
+            if why:raise ValueError(meta['name']+' · '+why+'，请重新选择工艺表')
+            why='当前表'
+        elif why=='刀库不同':
+            why='逐刀核对' if role=='frame' and digest in V9|FRAME6 else '异库待核'
         meta['screen']=why or '可检索'
-        if not why:available[role].append((meta,table))
+        if why in ('','逐刀核对','异库待核'):available[role].append((meta,table))
     import WorkbenchToolFit as fit
     tool_index=fit.Index(bound['tool_library'])
     def native_ok(role,meta,rows):
-        return rows and all(t['subtype'] in native.get(t['template'],{}).get('subtypes',[])
+        def resolved(t):
+            k,sub=csv_binding.native_key(csv_rows[role,meta['sha256']][t['line']])
+            return sub in native.get(k,{}).get('subtypes',[]) and db.get((k,sub),{}).get('sha256')==native[k]['sha256']
+        return rows and all(resolved(t)
                             and names[t['tool']]==1 and tool_index.check(
                                 role,csv_rows[role,meta['sha256']][t['line']]['fields'])[0]=='named' for t in rows)
     def route(item):
@@ -488,6 +502,10 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                     return fallback('上段孔加工原行或刀具未能核实')
                 except (KeyError,IndexError,TypeError,ValueError) as ex:
                     return fallback('反面两段孔未通过复核，需单孔板件和隐藏底孔毛坯 XC_PREBORE_BLANK。'+str(ex))
+        if kind=='top_region':
+            import WorkbenchCsvDrills as drill_table
+            if drill_table.rear_top(r,item) and drill_table.plate_scope(r):
+                return dict(rec,kind='exterior',level='REF',state='reference',name='已加工顶面，仅作反面倒角基准')
         if kind=='exterior':
             import WorkbenchCsvExterior as exterior
             import WorkbenchCsvChamfer as chamfer
@@ -512,36 +530,74 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                 except (ValueError,RuntimeError,KeyError,TypeError,IndexError,OSError) as e:
                     flags.append('外形未采用 '+str(e)[:160])
             return dict(rec,level='REF',state='reference',name='外形基准，未绑定侧壁')
-        # Retain the selected source winner, including the source-specific condition order.
+        # Evaluate complete sequences, keeping source row order and selector restrictions.
+        offers=[]
+        def consider(level,resource,name,line,rows):
+            import WorkbenchCsvFrame as cf
+            meta=index[role,resource['sha256']][0]
+            before=len(flags)
+            v=from_csv(level,resource,name,line,rows)
+            v['limits']=list(flags)
+            del flags[before:]
+            valid=native_ok(role,meta,rows)
+            why='' if valid else '原操作或刀具未唯一绑定'
+            if (role=='frame' and meta['sha256'] in V9|FRAME6 and meta['library']!=Path(bound['tool_library']['path']).stem):
+                v['transfer_required']=True
+                try:
+                    for stage in v['stages']:
+                        proof=mapping.bind(meta,stage['tool'],d)
+                        effective=dict(stage['parameter_source'],tool_name=proof['target_name'])
+                        if (not stage['nx_subtype'] or not stage['nx_builder'] or
+                            tool_index.check(role,effective)[0]!='named'):raise ValueError('目标刀用途或原生工序不符')
+                        stage['equivalent']=proof
+                    for stage in v['stages']:stage['unique_tool']=True
+                    valid=True
+                    why='等效刀通过尺寸复核，待 NX 验证'
+                    v['limits']=list(flags)+[why]
+                except (ValueError,TypeError,KeyError,IndexError,OSError) as exc:
+                    valid=False
+                    for stage in v['stages']:stage.pop('equivalent',None)
+                    why='等效刀未通过 · '+str(exc)[:65]
+            if meta['screen']=='异库待核':
+                valid=False
+                why='异库专用刀具需核对原刀身份及装配'
+            if role=='frame' and valid:
+                valid=bool(cf.selection(dict(items=[v],tool_library=bound['tool_library'])))
+                if not valid:why='需专用加工区域或原生构造器'
+            if level=='P3' and role!='frame' and valid:
+                valid=False
+                why='专用序列须绑定对应主表'
+            offers.append((v,meta,valid,why or '已核对尺寸及刀具，待 NX 验证'))
         if (key not in recipes and ref and item['status']=='matched' and item['rows']
                 and item.get('thread_coverage') not in ('pilot_only','no_symbolic_thread') and prev.get('reason')!='pilot_only'
                 and item['source']['sha256']==ref['sha256']):
             if item.get('execution_ready') is False:flags.append('所选原表仅匹配预览')
             table=index[role,ref['sha256']][1]
             level=selected_tier(item,table,r)
-            return from_csv(level,ref,item.get('block') or Path(ref['path']).stem,
-                            item.get('block_line') or item['rows'][0]['line'],item['rows'])
-        offers=[]
+            consider(level,ref,item.get('block') or Path(ref['path']).stem,
+                     item.get('block_line') or item['rows'][0]['line'],item['rows'])
         if rule and not prev.get('thread_faces'):
             rec['alternatives']=alternatives(item,d,available[role])
-        # No substitutions across unresolved selectors, threads or partial geometric ownership.
-        if key not in recipes and not prev.get('thread_faces') and item['status'] not in ('unknown','ambiguous','partitioned'):
+        if (key not in recipes and not prev.get('thread_faces') and prev.get('reason')!='pilot_only'
+                and item.get('thread_coverage')!='pilot_only' and item['status'] not in ('unknown','ambiguous','partitioned')):
             for meta,table in available[role]:
-                try:offer=other_rows(item,meta,table,frame,hole,a,faces)
+                try:
+                    offer=other_rows(item,meta,table,frame,hole,a,faces)
+                    if not offer:continue
+                    name,line,rows=offer
+                    if any(t['subtype'] in ('G84','TAPPING','THREAD_MILLING') for t in rows):continue
+                    consider('P3',meta,name,line,rows)
                 except (ValueError,KeyError,TypeError,IndexError,OSError,RuntimeError) as e:
                     flags.append(meta['name']+' '+str(e)[:120])
-                    continue
-                if not offer:continue
-                name,line,rows=offer
-                if not native_ok(role,meta,rows):
-                    flags.append(meta['name']+' 原操作或刀具未唯一绑定')
-                    continue
-                if any(t['subtype'] in ('G84','TAPPING','THREAD_MILLING') for t in rows):continue
-                rank=(0 if meta['origin']=='installed' else 1 if meta['origin']=='reference' else 2,meta['name'],line)
-                offers.append((rank,meta,offer))
         if offers:
-            _,meta,(name,line,rows)=min(offers,key=lambda offer:offer[0])
-            return from_csv('P3',meta,name,line,rows)
+            winner,ranked=strategy.choose(offers,context,last[0])
+            rec['ranked_plans']=ranked
+            if winner:
+                winner.update(ranked_plans=ranked,alternatives=rec['alternatives'])
+                final=winner['stages'][-1]
+                last[0]=final.get('equivalent',{}).get('target_name',final['tool'])
+                return winner
+            flags.append('跨库候选待核对，未替换原工序')
         if not rule:return fallback('当前库未覆盖此类几何')
         if item['status'] in ('unknown','ambiguous','partitioned'):flags.append('原表附加条件未决')
         if item['status']=='dimension_candidate':flags.append('保留原表尺寸候选，独立匹配 XC 工艺')
