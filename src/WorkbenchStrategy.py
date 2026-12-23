@@ -76,24 +76,84 @@ def fingerprint(lib,t):
     if not all(math.isfinite(v) for v in geometry.values()):raise ValueError('刀具尺寸无效')
     return dict(codes=signature,geometry=geometry,purpose=t['purpose'],units=t['interpretation_units'])
 
-# Each column encodes one use, index and offset in the three pinned libraries.
-def identity(lib,name):
+def _role(lib,t):
+    """Only the two documented FBSJ layouts share these position-coded rough/finish aliases."""
     import WorkbenchCsvFrame as frame,WorkbenchCsvPocket as pk
-    if lib==frame.FBSJ6:
-        entries={'D10':('rough10',':24:11082'),'E6':('finish6',':39:17946'),'E10':('finish10',':37:17031')}
-    elif lib in {pk.TABLES[h] for h in frame.V9}:
-        entries={'D10-粗':('rough10',':24:11086'),'D6-精':('finish6',':39:17995'),'D10-精':('finish10',':37:17074')}
-    else:raise ValueError('刀库不在已核实的等效范围')
-    for key,(use,offset) in entries.items():
-        if key==name or use==name:return use,key,lib+offset
-    raise ValueError('原刀用途未核实')
+    h=lib.ref['sha256']
+    i=t['index']
+    if h==frame.FBSJ6 or h in {pk.TABLES[k] for k in frame.V9}:
+        d='%g'%t['dimensions_mm']['D']
+        if t.get('sourcekind')=='flat' and 21<=i<=43:
+            rough=i<34
+            expected=(('D' if rough else 'E')+d if h==frame.FBSJ6 else 'D'+d+('-粗' if rough else '-精'))
+            if t['name']==expected:return ('FBSJ',i,rough,d)
+    return ('literal',t['name'])
+
+def catalog_key(lib,t):
+    """Canonical cutter plus cutting-data identity. T/H/D registers are reassigned and read back by NX."""
+    import json,hashlib
+    rec=lib.data['records'][t['index']]
+    dim=t['dimensions_mm']
+    if t.get('reasons') or t.get('interpretation_units')!='mm':raise ValueError('原刀字段不完整')
+    if not (dim['D']>0 and dim['L']>=dim['FL']>0 and rec['fields_by_memory_offset']['2B8']['value']>0):
+        raise ValueError('刀径、刃数或刃长无效')
+    if len(lib.named[t['name']])!=1:raise ValueError('刀具名称不唯一')
+    if any(rec.get(k,{}).get('count',{}).get('value') for k in ('auxiliary_a','auxiliary_b')):
+        raise ValueError('附加参数待核')
+    children=[(s['code']['value'],s['label']['value'],s['numeric_raw_hex']) for s in rec['children']]
+    if len(children)!=rec['child_count']['value']:raise ValueError('子工艺缺失')
+    spec=dict(role=_role(lib,t),family=t.get('family'),kind=t.get('sourcekind'),purpose=t.get('purpose'),
+              dims=dim,codes=[e['value'] for e in rec['integers_a']],
+              text=[e['value']for e in rec.get('strings_a',[]) + rec.get('strings_b',[])],
+              category=rec.get('category_text',{}).get('value'),params=children,
+              fields={k:v['value'] for k,v in rec['fields_by_memory_offset'].items()})
+    return hashlib.sha256(json.dumps(spec,sort_keys=True,ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+
+class Equivalents:
+    """Catalog lookup only. Cutting eligibility additionally requires a bound stage, region and assembly."""
+    def __init__(self,lib):
+        self.lib=lib
+        self.keys={}
+        self.errors={}
+        self.ids={}
+        for rec in lib.data['records']:
+            key='%s:%d:%d'%(lib.ref['sha256'],rec['index'],rec['offset'])
+            try:
+                t=lib._read(rec,browse=True)
+                signature=catalog_key(lib,t)
+            except (ValueError,TypeError,KeyError,IndexError) as exc:
+                self.errors[key]=str(exc)
+                continue
+            self.keys[key]=signature
+            self.ids.setdefault(signature,[]).append(key)
+
+    def resolve(self,source,key):
+        if self.lib.ref['sha256']==source.lib.ref['sha256']:raise ValueError('相同刀库')
+        if key not in source.keys:raise ValueError(source.errors.get(key,'无此原刀'))
+        targets=self.ids.get(source.keys[key],[])
+        if len(targets)!=1:raise ValueError('多个候选' if targets else '无相同刀型、用途及参数')
+        return targets[0]
+
+def prove(origin,target,name,donor):
+    src=origin.lib.read(name)
+    selected=target.resolve(origin,src['selected_id'])
+    t=target.lib.read_source(selected)
+    sig=catalog_key(origin.lib,src)
+    if sig!=catalog_key(target.lib,t):raise ValueError('源刀与目标刀不等效')
+    return dict(source=src['selected_id'],target=t['selected_id'],name=name,target_name=t['name'],
+                donor=donor,spec=sig,dimensions=t['dimensions_mm'])
 
 def check_pair(proof,source,name):
-    a,b=source[:64],proof['target'][:64]
-    use,source_name,origin=identity(a,name)
-    _,target_name,target=identity(b,use)
-    return (a!=b and proof['source']==source==origin and proof['target']==target
-            and proof['name']==source_name==name and proof['target_name']==target_name)
+    import WorkbenchXctool as xc,xc_part_process_config as cfg
+    if proof.get('source')!=source or proof.get('name')!=name:return False
+    try:
+        libs={r['sha256']:r for r in xc.choices(cfg,'tool_library')}
+        target=libs[proof['target'].split(':')[0]]
+        mapping=CutterMap(cfg,target)
+        donor=libs[source.split(':')[0]]
+        return proof==mapping.transfer(donor['name'],name,donor['sha256'])
+    except (KeyError,OSError,TypeError,ValueError,IndexError,AttributeError):
+        return False
 
 class CutterMap:
     def __init__(self,cfg,ref):
@@ -102,40 +162,37 @@ class CutterMap:
         self.libs={}
         self.index=None
         self.matches={}
-    def library(self,name):
+    def library(self,name,digest=None):
         import WorkbenchCsvTools as ct,WorkbenchXctool as xc
-        if name not in self.libs:
-            if self.index is None:
-                self.index={}
-                for r in xc.choices(self.cfg,'tool_library'):
-                    self.index.setdefault(r['name'],{})[r['sha256']]=r
-            sources=self.index.get(name,{})
+        if self.index is None:
+            self.index={}
+            for r in xc.choices(self.cfg,'tool_library'):
+                self.index.setdefault(r['name'],{})[r['sha256']]=r
+        sources=self.index.get(name,{})
+        if digest is None:
             if len(sources)!=1:raise ValueError('声明刀库不唯一或缺失')
-            self.libs[name]=ct.Library(next(iter(sources.values())))
-        return self.libs[name]
+            digest=next(iter(sources))
+        if digest not in sources:raise ValueError('声明刀库哈希不符')
+        if digest not in self.libs:self.libs[digest]=Equivalents(ct.Library(sources[digest]))
+        return self.libs[digest]
+    def transfer(self,donor,name,digest=None):
+        key=(donor,name,digest)
+        if key not in self.matches:
+            target=self.library(Path(self.ref['path']).stem,self.ref['sha256'])
+            self.matches[key]=prove(self.library(donor,digest),target,name,donor)
+        return self.matches[key]
     def bind(self,meta,name,d):
-        import WorkbenchCsvFrame as frame
         import WorkbenchCsvPocket as pk
-        if (meta['role']!='frame' or meta['sha256'] not in frame.V9|frame.FRAME6
-            or self.ref['sha256'] not in {pk.TABLES[h]for h in frame.V9|frame.FRAME6}):
+        import WorkbenchCsvFrame as frame
+        if meta['role']!='frame' or meta['sha256'] not in frame.V9|frame.FRAME6:
             raise ValueError('此原表需专用刀具核验')
-        pair=meta['library'],name
-        if pair not in self.matches:
-            origin=self.library(meta['library'])
-            src=origin.read(name)
-            spec=fingerprint(origin,src)
-            target=self.library(Path(self.ref['path']).stem)
-            if target.ref['sha256']!=self.ref['sha256']:raise ValueError('目标库身份不符')
-            use,_,source_id=identity(pk.TABLES[meta['sha256']],name)
-            _,target_name,target_id=identity(self.ref['sha256'],use)
-            t=target.read(target_name)
-            if src['selected_id']!=source_id or t['selected_id']!=target_id:raise ValueError('刀具索引或偏移不符')
-            if fingerprint(target,t)!=spec:raise ValueError('刀型、刀刃参数或用途不同')
-            self.matches[pair]=dict(source=src['selected_id'],target=t['selected_id'],name=name,target_name=target_name,
-                                    donor=meta['library'],spec=spec,dimensions=t['dimensions_mm'])
-        proof=self.matches[pair]
+        proof=self.transfer(meta['library'],name,pk.TABLES[meta['sha256']])
+        # Native frame stage builder consumes only verified independent flat mills.
+        for key in ('source','target'):
+            lib=self.libs[proof[key][:64]].lib
+            fingerprint(lib,lib.read_source(proof[key]))
         dim=proof['dimensions']
-        if not 0<d['depth_mm']<=dim['FL'] or any(dim['D']>=d[k] for k in ('opening_mm','width_mm') if k in d):
+        if not 0<d['depth_mm']<=dim['FL'] or any(not dim['D']<d[k] for k in ('opening_mm','width_mm') if k in d):
             raise ValueError('刃长或开口宽度不满足')
         return proof
 

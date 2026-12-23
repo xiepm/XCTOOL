@@ -309,6 +309,70 @@ def match_hole(feature, *, source_profile, selection_policy='strict'):
     return result
 
 
+def _step_cone(analysis,h,f,c,top,edges):
+    """NX STEP may split the junction into two semicircles and retain both seams.
+    Use measured seam endpoints and UF arcs. Loose UF bounds are never dimensions.
+    """
+    if not top or top['uf_type']!=22 or len(f['edge_tags'])!=4 or len(c['edge_tags'])!=3:return h
+    ft,ct=set(f['edge_tags']),set(c['edge_tags'])
+    junction=ft&ct
+    entry=ft&set(top['edge_tags'])
+    if len(junction)!=2 or len(entry)!=1 or entry&junction:return h
+    tags=ft|ct
+    if any(tag not in edges or edges[tag].get('body_tag')!=analysis['body_tag'] for tag in tags):return h
+    def near(x,y):return abs(x-y)<1.e-6
+    def same(p,q):return len(p)==len(q)==3 and math.dist(p,q)<1.e-6
+    x,y,z=h['center'];s=h['segments'][0];b=s['bottom_z'];r=s['diameter']/2
+    if not (r>0 and z>b and near(analysis['bounds'][5],z) and near(top['point'][2],z)
+            and same(top.get('normal',[]),[0,0,1]) and same(f['point'][:2]+[z],[x,y,z])):return h
+    def vertices(e):
+        vs=e.get('vertices',[])
+        if len(vs)!=2 or not all(len(p)==3 and all(math.isfinite(v) for v in p) for p in vs):return []
+        return sorted(vs,key=lambda p:p[2])
+    for t in (f,c):
+        if t['sense']!=-1 or not near(t['uv_bounds'][1]-t['uv_bounds'][0],2*math.pi):return h
+        if not (near(t['point'][0],x) and near(t['point'][1],y) and near(t['direction'][0],0)
+                and near(t['direction'][1],0) and near(abs(t['direction'][2]),1)):return h
+    (es,)=entry
+    points=[]
+    for tag in sorted(junction)+[es]:
+        e=edges[tag];arc=e.get('arc_geometry',{});vs=vertices(e)
+        cap=top if tag==es else c
+        level=z if tag==es else b
+        if (not vs or not e.get('circular') or set(e['face_tags'])!={f['tag'],cap['tag']} or
+            not arc or not same(arc['center'],[x,y,level]) or not near(arc['radius'],r)
+            or not near(abs(arc['axis'][2]),1.) or not near(arc['sweep_radians'],math.pi*(2 if tag==es else 1))
+            or not all(near(p[2],level) and near(math.hypot(p[0]-x,p[1]-y),r) for p in vs)):return h
+        if tag==es:
+            if not same(*vs):return h
+            start=vs[0]
+        else:
+            if not near(math.dist(*vs),2*r):return h
+            if points and not (same(points[0],vs[1]) and same(points[1],vs[0])):return h
+            points=vs
+    seams=[]
+    for t,ids in [(c,ct-junction),(f,ft-junction-entry)]:
+        if len(ids)!=1:return h
+        e=edges[next(iter(ids))];vs=vertices(e)
+        if not vs or not e.get('linear') or e['face_tags']!=[t['tag']]:return h
+        seams.append(vs)
+    (tip,q),(p,u)=seams
+    apex=tip[2];angle=c['radius2']
+    if not (same(u,start) and same(p,start[:2]+[b]) and same(tip,[x,y,apex])
+            and any(same(q,a) and same(p,d) for a,d in (points,points[::-1]))
+            and analysis['bounds'][2]<apex<c['point'][2]<b and 0<angle<math.pi/2
+            and near((b-apex)*math.tan(angle),r) and near((c['point'][2]-apex)*math.tan(angle),c['radius'])
+            and len(c.get('normal',[]))==3 and near(c['normal'][2],math.sin(angle))):return h
+    # NX pads the bounding box of a STEP cone. Check containment, never use the padding as stock.
+    bounds=[x-r,y-r,apex,x+r,y+r,b]
+    if not all(-1.e-6<=(t-d)*(1 if i>=3 else -1)<=.005 for i,(t,d) in enumerate(zip(c['bounds'],bounds))):return h
+    out=copy.deepcopy(h)
+    out.update(kind='blind',termination='blind',through=False,bottom_face_tags=[c['tag']],
+        conical_bottom=dict(face_tag=c['tag'],junction_edge_tag=min(junction),entry_edge_tag=es,
+            apex=[x,y,apex],junction_z=b,depth=b-apex,included_angle_degrees=math.degrees(2*angle),
+            source='NX STEP full circle; paired semicircles %s and both axial seams; cylinder depth only'%sorted(junction)))
+    return out
+
 def _conical_bottom(analysis, h):
     """Source312 family12: full axial cylinder closed by one complete cone.
 
@@ -330,7 +394,19 @@ def _conical_bottom(analysis, h):
     def near(a,b):return abs(a-b)<1.e-6
     for value in c['point']+c['direction']+c['bounds']+c['uv_bounds']+c.get('normal',[])+[c['radius'],c['radius2'],cx,cy,zt,zb,r]:
         _number(value,'conical bottom')
+    if len(c['edge_tags'])==3:return _step_cone(analysis,h,f,c,top,edges)
     angle=c['radius2'];apex=c['bounds'][2]
+    # Optimize Face can remove both seams but keep the padded STEP box.
+    # Accept an analytic apex only with the complete UF circle at the cylinder bottom.
+    if 0<angle<math.pi/2 and len(c['edge_tags'])==1:
+        arc=edges.get(c['edge_tags'][0],{}).get('arc_geometry') or {}
+        tip=zb-r/math.tan(angle)
+        if (not near(apex,tip) and 0.<tip-apex<=.005 and arc
+                and len(arc.get('center',[]))==3 and math.dist(arc['center'],[cx,cy,zb])<1.e-6
+                and near(arc.get('radius',-1),r) and near(arc.get('sweep_radians',0),2*math.pi)
+                and len(arc.get('axis',[]))==3 and near(abs(arc['axis'][2]),1.)
+                and near(c['point'][2]-c['radius']/math.tan(angle),tip)):
+            apex=tip
     if not (r>0 and c['sense']==-1 and 0<angle<math.pi/2 and
             near(c['point'][0],cx) and near(c['point'][1],cy) and
             near(c['direction'][0],0.) and near(c['direction'][1],0.) and near(abs(c['direction'][2]),1.) and

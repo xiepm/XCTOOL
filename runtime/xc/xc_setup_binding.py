@@ -135,7 +135,11 @@ def capture(part,nx,mcs_tag):
             blank=b.BlankGeometry;kind=blank.BlankDefinitionType
             if kind==nx.CAM.GeometryGroup.BlankDefinitionTypes.AutoBlock:
                 offsets={k:float(getattr(blank,'AutoBlockOffset'+k)) for k in AXES}
-                require(all(math.isfinite(v) and v>=0 for v in offsets.values()),'不支持负的自动毛坯偏置')
+                # Converting the committed top-centre MCS back to part space can
+                # return -8.88e-16 mm for zero bottom stock. Keep real negatives blocked.
+                offsets={k:(float(round(v)) if math.isfinite(v) and abs(v-round(v))<=1.e-12 else v)
+                         for k,v in offsets.items()}
+                require(all(math.isfinite(v) and v>=0 for v in offsets.values()),'不支持负的自动毛坯偏置 '+repr(offsets))
                 box=list(out['body']['bounds'])
                 for i in range(3):box[i]-=offsets[AXES[i*2]];box[i+3]+=offsets[AXES[i*2+1]]
                 out['blank']=dict(kind='auto_block',offsets=offsets,bounds=box)

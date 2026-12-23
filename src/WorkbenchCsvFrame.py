@@ -284,7 +284,7 @@ def resolve(plan,nx):
             specs=exterior.staged(plan,r)
             if set(r['face_tags'])!=set(specs[0]['shape_template']['rectangle']['outer_plane_tags']):
                 raise ValueError('外形面与所选工件不符')
-        mixed=bores.cycles.drills.ream.mixed_row(r)
+        mixed=not drilling and bores.cycles.drills.ream.mixed_row(r)
         if mixed:
             item,=[m for m in plan['template_matches'] if m['feature_id']==r['feature_id']]
             dk=bores.cycles.drills

@@ -12,6 +12,50 @@ def numbers(text):
     if not all(map(math.isfinite,a)):raise ValueError('CLSF non-finite coordinate')
     return a
 
+def spiral_finish(lines,start,end,center,rad,depth):
+    """NX helical entry plus spiral. Require an uninterrupted closed finish orbit
+    of four quarter turns at the programmed radius and floor. No inferred arc direction.
+    """
+    z=center[2]-depth
+    if not (0<rad and depth>0):raise ValueError('invalid spiral')
+    target=[]
+    for i in range(start+1,end):
+        s=lines[i]
+        if not s.startswith(('GOTO/','CIRCLE/')):continue
+        if s.startswith('GOTO/'):
+            target.append(('p',numbers(s[5:])))
+        else:
+            raw,_,repeat=s[7:].partition(',TIMES,')
+            target.append(('h' if repeat else 'a',numbers(raw)))
+    if sum(k=='h'for k,p in target)!=1:raise ValueError('spiral helix count')
+    helix=next(i for i,(k,p) in enumerate(target) if k=='h')
+    signs=[]
+    orbit=[]
+    for i,(kind,c) in enumerate(target):
+        if kind=='p':continue
+        if i==0 or i+1>=len(target) or target[i-1][0]!='p' or target[i+1][0]!='p':
+            raise ValueError('arc endpoints missing')
+        p=target[i-1][1];q=target[i+1][1]
+        if (len(c)<7 or len(p)<3 or len(q)<3 or c[3:6]!=[0.,0.,-1.] or c[6]<=0 or
+            math.dist(c[:2],center[:2])+c[6]>rad+.0002 or
+            any(abs(math.dist(v[:2],c[:2])-c[6])>.00021 for v in (p,q))):
+            raise ValueError('arc radius does not match endpoints')
+        if kind=='h':
+            # A final fractional turn (e.g. 4.45 mm descent at 1 mm pitch)
+            # ends at a different azimuth. Both points must be on the same
+            # centred cylinder, and the separate finish orbit must still close.
+            if (p[2]<center[2]-.00021 or abs(q[2]-z)>.00021 or p[2]<=q[2]
+                    or math.dist(c[:2],center[:2])>.00011 or c[6]>=rad):raise ValueError('invalid spiral entry')
+        elif i>helix:
+            if any(abs(v[2]-z)>.00021 for v in (p,q,c)):raise ValueError('spiral floor')
+            if abs(c[6]-rad)>.00011 or math.dist(c[:2],center[:2])>.00011:continue
+            if orbit and i!=orbit[-1][0]+2:raise ValueError('discontinuous finish')
+            if abs(math.dist(p[:2],q[:2])-math.sqrt(2)*rad)>.00025:raise ValueError('not a quarter orbit')
+            signs.append((p[0]-center[0])*(q[1]-center[1])>(p[1]-center[1])*(q[0]-center[0]))
+            orbit.append((i,p,q))
+    if len(orbit)!=4 or len(set(signs))!=1 or math.dist(orbit[0][1],orbit[-1][2])>.00021:
+        raise ValueError('full finish not proven')
+
 def nominal_bore(lines,seg,tool):
     """Only qualify the NX centreline for virtual IPW. No controller register is assumed available."""
     if not seg or not seg.get('helical_bore') or '$$ centerline data' not in lines:
@@ -31,7 +75,11 @@ def nominal_bore(lines,seg,tool):
     center=seg['center']
     if list(seg['axis'])!=[0.,0.,1.]:raise ValueError('unsupported compensation axis')
     ms,=[numbers(s[5:]) for s in lines if s.startswith('MSYS/')]
-    if ms!=[0,0,0,1,0,0,0,1,0]:raise ValueError('unsupported compensated frame')
+    if len(ms)!=9 or ms[3:]!=[1,0,0,0,1,0] or not all(map(math.isfinite,ms)):
+        raise ValueError('unsupported compensated frame')
+    # CL points and arc centres are expressed in MSYS. The bore comes from
+    # part coordinates. The axis check above intentionally excludes rotations.
+    center=[v-o for v,o in zip(center,ms[:3])]
     r=(seg['diameter']-dia)/2
     def offset(p):return math.hypot(p[0]-center[0],p[1]-center[1])
     helices=0
@@ -47,7 +95,8 @@ def nominal_bore(lines,seg,tool):
         c=numbers(data)
         if len(c)<7 or c[3:6]!=[0,0,-1] or c[6]<=0 or offset(c)+c[6]>r+.0002:raise ValueError('compensated arc outside bore')
         if repeat:
-            if int(repeat)<1 or abs(c[6]-r)>.0001 or offset(c)>.0001 or abs(c[2]-(center[2]-seg['depth']))>.0002:
+            if abs(c[6]-r)>.0001:spiral_finish(lines,start,end,center,r,seg['depth'])
+            if int(repeat)<1 or offset(c)>.0001 or abs(c[2]-(center[2]-seg['depth']))>.0002:
                 raise ValueError('helix target mismatch')
             helices+=1
     for line in leads:

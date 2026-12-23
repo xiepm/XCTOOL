@@ -29,6 +29,17 @@ def parse(raw,begin,end,name):
                 codes=list(dict.fromkeys(codes)),messages=messages,execution_observed=observed,
                 raw_text=section,log_sha256=hashlib.sha256(raw).hexdigest())
 
+def surface_context(builder):
+    # NX exposes Edge Chamfer as SurfaceContour but the actual builder has
+    # its own edge geometry and no SurfaceContour tool-axis selector.
+    if type(builder).__name__=='EdgeChamferBuilder':return 'edge_chamfer'
+    if type(builder).__name__!='SurfaceContourBuilder':
+        raise ValueError('unexpected NX surface builder')
+    axis=builder.ToolAxisFixed or builder.ToolAxisVariable
+    if axis is None or axis.ToolAxisType is None:raise ValueError('missing NX surface tool axis')
+    return str(axis.ToolAxisType)
+
+
 def check(setup,op,nx,*,holder=True,user_stock=True,stock=0.):
     session=nx.Session.GetSession();log=session.LogFile;path=Path(log.FileName)
     start=path.stat().st_size;key=uuid.uuid4().hex
@@ -41,11 +52,7 @@ def check(setup,op,nx,*,holder=True,user_stock=True,stock=0.):
         if type(op).__name__=='SurfaceContour' and isinstance(setup,nx.CAM.CAMSetup):
             builder=setup.CAMOperationCollection.CreateBuilder(op)
             try:
-                if type(builder).__name__!='SurfaceContourBuilder':
-                    raise ValueError('unexpected NX surface builder')
-                axis=builder.ToolAxisFixed or builder.ToolAxisVariable
-                if axis is None or axis.ToolAxisType is None:
-                    raise ValueError('missing NX surface tool axis')
+                surface_context(builder)
                 setup.GougeCheck([op],holder,True,user_stock,stock)
             finally:builder.Destroy()
         else:setup.GougeCheck([op],holder,True,user_stock,stock)

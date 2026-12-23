@@ -28,12 +28,18 @@ def proof(p,idx):
     entry=other(upper,c);tip=other(lower,c)
     hi,=set(entry['edge_tags'])-{upper['tag']}
     lip=es[hi];top=other(lip,entry)
-    apex=tip['bounds'][2];angle=tip['radius2']
+    angle=tip['radius2']
+    # STEP cone boxes can include the kernel pad. Prove the vertex from
+    # the junction radius, signed cone and independent STEP1POCKET depth.
+    require(0.<angle<math.pi/2.,'无法计算锥顶')
+    apex=j-r/math.tan(angle)
+    raw_min=tip['bounds'][2]
+    require(close(raw_min,apex) or close(raw_min,apex-.0025),'锥尖包络不符')
     require(z<apex<j and close(entry['radius2'],math.pi/4) and
         (close(angle,math.pi/3) or close(angle,math.radians(59.))) and close((j-apex)*math.tan(angle),r)
         and top['uf_type']==22 and same(top['normal'],[0.,0.,1.]) and close(top['point'][2],Z),
         '锥底角度、底厚或顶面不符')
-    for f,typ,rad,lo,hz,edges in ((entry,17,r+.3,b,Z,[lip,upper]),(c,16,r,j,b,[upper,lower]),(tip,17,r,apex,j,[lower])):
+    for f,typ,rad,lo,hz,edges in ((entry,17,r+.3,b,Z,[lip,upper]),(c,16,r,j,b,[upper,lower]),(tip,17,r,raw_min,j,[lower])):
         require(f['uf_type']==typ and f['sense']==-1 and same(f['point'][:2],[u,v])
             and close(abs(f['direction'][2]),1.) and close(f['uv_bounds'][1]-f['uv_bounds'][0],math.tau)
             and same(f['bounds'],[u-rad,v-rad,lo,u+rad,v+rad,hz]) and sorted(f['edge_tags'])==sorted(e['tag'] for e in edges)
@@ -61,7 +67,8 @@ def feature(p,idx):
     from xc_frame_source_program import analysis_digest
     c,k,t,top,lip,upper,lower,g=proof(p,idx)
     a=p['analysis'];s=a['holes'][idx-1]['segments'][0]
-    u,v,b=upper['arc_geometry']['center'];z=t['bounds'][2];j=s['bottom_z']
+    u,v,b=upper['arc_geometry']['center'];j=s['bottom_z']
+    z=j-s['diameter']/(2*math.tan(t['radius2']))
     bottom=dict(face_tag=t['tag'],junction_edge_tag=lower['tag'],entry_edge_tag=upper['tag'],apex=[u,v,z],junction_z=j,
         depth=j-z,included_angle_degrees=math.degrees(t['radius2']*2),source='NX STEP1POCKET + UF arc and cone')
     entry=dict(face_tag=k['tag'],large_edge_tag=lip['tag'],small_edge_tag=upper['tag'],large_diameter=2*lip['arc_geometry']['radius'],
@@ -135,13 +142,14 @@ def scope(p):
         and len(p['analysis']['holes'])==len(items))
 
 def geometry(p,item):
+    from WorkbenchCsvCycles import net_block,net_bodies
     m=p['original_hole_matches'][item['feature_id']]
     idx=int(item['feature_id'][2:]);a=p['analysis']
     d=item['descriptor'];f=feature(p,idx);src=f['source']
     c,k,t,top,lip,upper,lower,g=proof(p,idx)
     x,y,z,X,Y,Z=a['bounds'];j=src['conical_bottom']['junction_z']
     u,v,_=lip['arc_geometry']['center']
-    cfg=p['config'];body,=a['bodies']
+    cfg=p['config'];body,=net_bodies(p)
     H=p['workbench_binding']['resources']['hole']['sha256']
     key=LIBRARIES[H]
     import WorkbenchAluminiumRows as al
@@ -150,7 +158,7 @@ def geometry(p,item):
     require(m['feature']==f and item['feature_id']==f['id'] and not item['threads']
         and not p['workbench_binding'].get('hole_intents') and 'prebore' not in p['workbench_binding']
         and scope(p) and body['tag']==a['body_tag'] and body['solid'] and not body['blanked']
-        and not cfg['setup_binding']['blank']and cfg['mcs_origin']==cfg['setup_binding']['mcs_origin']==[0.,0.,0.]
+        and net_block(p) and cfg['mcs_origin']==cfg['setup_binding']['mcs_origin']==[0.,0.,0.]
         and all(cfg[i]==0. for i in ('stock_top','stock_side','stock_bottom'))
         and (lib['sha256']==key or variant)
         and any(close(src['conical_bottom']['included_angle_degrees'],angle)

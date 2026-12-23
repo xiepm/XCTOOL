@@ -30,6 +30,19 @@ def source_entries(result):
     return steps
 
 
+def finish_allowances(result):
+    # The IPW sampling offset can exceed a programmed finishing allowance.
+    last={step['feature']:step for step in result.get('csv_frame',{}).get('steps',[])
+          if step.get('retained') and 'feature' in step}
+    for step in last.values():
+        kind=step.get('source',{}).get('process_type')
+        if kind not in ('13','503','106'):continue
+        vals=step['actual']
+        side=vals['side_stock']
+        floor=0. if kind=='106' else vals['floor_stock']
+        if side>1.e-6 or floor>1.e-6:
+            yield step['name'],'原表末道保留侧壁 %g、底部 %g mm，需精加工复核'%(side,floor)
+
 def summarize(result):
     import WorkbenchRecut as rest
     csv=result.get('csv_frame',{})
@@ -39,6 +52,8 @@ def summarize(result):
         diag=g.get('diagnostics',{})
         if not diag or not q.get('length') or not rest.valid(q):
             warnings[q['name']]=diag.get('codes') or ['需核查过切、刀柄或检查范围']
+    for name,message in finish_allowances(result):
+        warnings[name]=list(warnings.get(name,[]))+[message]
     raw=result.get(result.get('final_verification','original'),{})
     recut=result.get('planar_recut',{})
     return dict(warnings=warnings,recut=recut.get('reason','未执行补加工复核'),
@@ -125,7 +140,7 @@ def scope(plan):
     return ''
 
 
-def generate(ctx,nx,root):
+def generate(ctx,nx,root,*,batch_directory=None):
     import WorkbenchAutoCam as auto,WorkbenchOriginal as source,WorkbenchP4Batch as jobs
     import WorkbenchWhole as piece,WorkbenchPlanar as planes
     import WorkbenchFaces as faces
@@ -158,7 +173,18 @@ def generate(ctx,nx,root):
             '当前工程已有本组 SRC 工序，请先检查已有刀路，或用 NX 撤销上一批后重新生成')
     parent=Path(root)/'reports'/'Current'
     parent.mkdir(parents=True,exist_ok=True)
-    folder=Path(tempfile.mkdtemp(prefix='XC_',dir=parent))
+    if batch_directory is None:
+        folder=Path(tempfile.mkdtemp(prefix='XC_',dir=parent))
+    else:
+        # Pre-allocated by the isolated PTP worker before NX starts. The
+        # current process must be using its private metric and graphics DB.
+        import WorkbenchP4Solid as solid
+        folder=Path(batch_directory).resolve()
+        require(s.IsBatch and folder.parent==parent.resolve() and folder.name=='XC_batch'
+                and Path(part.FullPath).resolve()==folder/'P4_TEST.prt'
+                and {q.name for q in folder.iterdir()}=={'P4_TEST.prt','solid_tools'},
+                '需要全新的 NX 批次和独立零件副本')
+        solid.paths(folder,nx)
     (folder/'plan.json').write_text(json.dumps(routed,ensure_ascii=False,allow_nan=False),'utf8')
     mark=s.SetUndoMark(nx.Session.MarkVisibility.Visible,'XCTOOL 当前工程自动编程')
     try:
@@ -308,7 +334,7 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.6.7　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.6.8　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
 <section><b>材料去除采样</b>　{escape(summary)}

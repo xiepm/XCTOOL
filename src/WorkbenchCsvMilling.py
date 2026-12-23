@@ -36,6 +36,61 @@ PLANAR_FINISH={'2c249308bae165221c5e9b6b7e50a5caf3c0941029f9d5f851c218f9520888a7
                                                                       950: '954cf2e263b166edaf79c52bfd74d4bbdf28f60736bef76784933de4e7be2542',
                                                                       1095: '2e0f1be361d66ec4f26b6bbe42902964a582fc5b972027749250ca5ed2cde1bc'}}
 
+def bound_25d(ev):
+    """Rebind a previously unlisted 503 stage by file, row, native builder, tool and measured region."""
+    import WorkbenchMatch as match,WorkbenchCsv as cv,WorkbenchCsvTools as tools
+    import WorkbenchCsvPocket as pk,WorkbenchXctool as xc,xc_part_process_config as cfg
+    a=ev['source'];h=a['csv_sha256']
+    if h not in frame.FRAME6|frame.V9 or a['process_type']!='503':raise ValueError('未验证的平面补偿工序')
+    m,t=match.catalog(cfg,{})[0]['frame',h]
+    row=cv.validate_rows(m,t,match.checked(m))[a['line']]
+    native=cv.native_map()[cv.native_key(row)]
+    if not (row['source']['row_sha256']==a['row_sha256'] and row['fields']==a['parameter_source']
+            and row['fields']['tool_name']==a['tool'] and row['fields']['process_type']=='503'
+            and native['builder']==ev['builder']==a['nx_builder']=='VolumeBased25DMillingOperationBuilder'
+            and native['sha256']==a['native_sha256'] and native['template']==a['template']
+            and native['subtype']==a['subtype'] and a['subtype'] in ('精孔槽粗精','底侧精')):
+        raise ValueError('原行、工序构造器或参数不一致')
+    actual=ev['actual']
+    if not (len(actual['part'])==1 and ev['geom_tags'] and bool(actual['area'])!=bool(actual['walls'])
+            and set(actual['area'] or actual['walls'])==set(ev['geom_tags'])
+            and all(math.isfinite(v) and abs(v-actual[k])<1.e-5 for k,v in ev['writes'].items())
+            and min(actual['spindle_rpm'],actual['cut_feed'],actual['depth_per_cut'])>0):
+        raise ValueError('原生加工区域或进给不一致')
+    ref=next(r for r in xc.choices(cfg,'tool_library') if r['sha256']==pk.TABLES[h])
+    cutter=tools.Library(ref).read(a['tool'])
+    if cutter['reasons'] or cutter['sourcekind']!='flat':raise ValueError('原表平刀缺失或无效')
+    return cutter['selected_id'],cutter['dimensions_mm']['D']
+
+def pinned_bore_finish(ev):
+    """Check the final wall pass against its full plate sequence and mill identity."""
+    import WorkbenchCsvBores as bores
+    a=ev['source']
+    h=a['csv_sha256']
+    sequences=bores.PAIRS[h][2].values()
+    if not any(a['line']==first+len(keys)-1 and keys[-1]==a['row_sha256'] for first,keys in sequences):
+        raise ValueError('未绑定的孔侧精加工行')
+    ident=bores.uid(a)
+    diameter={'E6':6.,'E10':10.,'D6-精':6.,'D10-精':10.,'D4-粗':4.,'D6-粗':6.}[a['tool']]
+    seg=ev['segment']
+    actual=ev['actual']
+    if not (ev['builder']==a['nx_builder']=='CylinderMillingBuilder' and
+            a['subtype'] in ('孔侧','孔侧E6','孔铣-精') and seg['axis']==[0.,0.,1.] and
+            ev['effective']['target_diameter']==seg['diameter']-2*actual['side_stock']>diameter and
+            ev['effective']['target_depth']==seg['depth']>0 and
+            actual['floor_stock']==actual['bottom_offset']==0 and actual['side_stock']>=0):
+        raise ValueError('孔侧精加工余量或孔段不符')
+    if h in bores.MIXED:
+        if not (actual['side_stock']==0 and actual['spindle_rpm']==6000. and actual['cut_feed']==400. and actual['depth_per_cut']==.5
+                and a['subtype']=='孔铣-精'):raise ValueError('孔铣参数不符')
+        lead=None
+    else:
+        effective=bores.effective(ev)
+        if not all(actual[k]==float(effective[k]) for k in ('spindle_rpm','cut_feed','depth_per_cut','top_offset','side_stock')):
+            raise ValueError('继承的孔铣参数不符')
+        lead=actual['cut_feed']*(.3 if a['template']=='DK-45' and a['subtype']=='孔侧' else .9)
+    return ident,diameter,(ev['effective']['target_diameter']-diameter)/2,lead
+
 def finish_register(lines,ev,tool,modal_load=None,archived=False):
     """Selected centreline paths only. D is checked on the live NX tool at creation and reopen."""
     from WorkbenchCsvFrame import require_guard
@@ -54,10 +109,21 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
         extra=next((v[a['line']]for v in PLANAR_FINISH.values() if a['line'] in v),None)
     narrow=h in V9 and a['line'] in (323,324)
     small=h==HOLE and a['line'] in (25,42)
-    if not (hole or wall or extra or narrow or small):return 0
+    import WorkbenchCsvBores as bores
+    pinned=(not hole and not small and h in bores.PAIRS and a['process_type']=='13' and
+            any(x.startswith('CUTCOM/') for x in lines))
+    dynamic=not (hole or wall or extra or narrow or small or pinned)
+    if dynamic and (h not in V9|FRAME6 or a.get('process_type')!='503' or
+            not any(x.startswith('CUTCOM/') for x in lines)):return 0
     dia=6.
     radius=3.
-    if narrow:
+    bore_lead=None
+    if pinned:
+        expected,dia,radius,bore_lead=pinned_bore_finish(ev)
+        hole=True
+    elif dynamic:
+        expected,dia=bound_25d(ev)
+    elif narrow:
         dia=10.
         row,tool_name,index,feed,depth={
             323:('700594fd4f8f5b7cb86f100b0fa681677b6f12baf4010083aaf4bf0cbb99e458','D10-粗',':24:11086',1300.,6.),
@@ -122,14 +188,18 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
     count=len(ev['levels_mm']) if hole else len(comp)//2
     # Legacy V9 hole plates saved D0 for zero-wear centreline replay only.
     # Keep the physical T/H checks above and require the complete old sequence.
-    if archived and hole and comp==['CUTCOM/LEFT,0,XYPLAN','CUTCOM/OFF']*count:n=0
+    if archived and hole and not pinned and comp==['CUTCOM/LEFT,0,XYPLAN','CUTCOM/OFF']*count:n=0
     if count<1 or comp!=['CUTCOM/LEFT,%d,XYPLAN'%n,'CUTCOM/OFF']*count:
         raise ValueError('精铣补偿 D 号或开闭顺序不符')
     # The 45 steel template has a separate, slower engagement. Only its
     # approach line, R1 arc and tangent point may use that initial feed.
-    steel=wall and a['row_sha256']=='31e2ee748312678277711a0b29184bce0b2b0d2f69e8bcd51964665c0e697d34'
-    if steel and (ev['actual']['cut_feed']!=800. or ev['actual']['spindle_rpm']!=3200. or
-        [l for l in lines if l.startswith('FEDRAT/')]!=['FEDRAT/MMPM,720.0000','FEDRAT/800.0000']+['FEDRAT/720.0000','FEDRAT/800.0000']*(count-1)):
+    steel=(wall and a['row_sha256']=='31e2ee748312678277711a0b29184bce0b2b0d2f69e8bcd51964665c0e697d34'
+           or dynamic and h in FRAME6 and a['template']=='FBSJ-45' and a['subtype']=='底侧精')
+    steel_cut=ev['actual']['cut_feed']
+    steel_lead=steel_cut*.9
+    if steel and (steel_cut not in ((800.,1300.) if dynamic else (800.,)) or ev['actual']['spindle_rpm']!=3200. or
+        [l for l in lines if l.startswith('FEDRAT/')]!=['FEDRAT/MMPM,%.4f'%steel_lead,'FEDRAT/%.4f'%steel_cut]+
+        ['FEDRAT/%.4f'%steel_lead,'FEDRAT/%.4f'%steel_cut]*(count-1)):
         raise ValueError('钢件进刀或切削进给不符')
     feed=None;active=False;levels=[];lead=[];cut=False
     for x in lines:
@@ -138,7 +208,9 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
             active=True;arcs=set()
             lead=[];cut=False
         if active and x.startswith(('CIRCLE/','GOTO/')):
-            if steel and feed==720. and not cut:
+            if bore_lead is not None and feed==bore_lead and not cut:
+                lead.append(x.partition('/')[0])
+            elif steel and feed==steel_lead and not cut:
                 lead.append(x.partition('/')[0])
                 if x.startswith('CIRCLE/') and abs(float(x.split(',')[6])-1.)>.0001:
                     raise ValueError('钢件进刀圆弧不符')
@@ -148,7 +220,7 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
                 c=list(map(float,x[7:].split(',')))
                 if abs(c[6]-radius)<.0003:arcs.add(c[2])
         if x=='CUTCOM/OFF':
-            if steel and (not cut or lead!=['GOTO','CIRCLE','GOTO']):raise ValueError('钢件分层进刀路径不符')
+            if (steel or bore_lead is not None) and (not cut or lead!=['GOTO','CIRCLE','GOTO']):raise ValueError('钢件分层进刀路径不符')
             if hole:
                 z,=arcs
                 levels.append(z)

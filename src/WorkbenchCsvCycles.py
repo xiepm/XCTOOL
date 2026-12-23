@@ -38,6 +38,44 @@ def dimensions(d,*,group=False):
         and close(s['depth'],s['top_z']-s['bottom_z']) and (1.<=s['depth']<49.71 if group
              else 2.05<s['depth']+.3<=30.-1.75/math.tan(math.radians(59.))))
 
+def net_block(plan):
+    # Native copy tests can have no auto block. The panel creates one explicitly.
+    blank=plan['config']['setup_binding']['blank']
+    if not blank:return True
+    axes={s+d for s in ('Negative','Positive') for d in 'XYZ'}
+    return (blank.get('kind')=='auto_block' and blank.get('offsets')==dict.fromkeys(axes,0.)
+            and len(blank.get('bounds',[]))==6 and math.dist(blank['bounds'],plan['analysis']['bounds'])<1.e-6)
+
+def net_bodies(plan):
+    """Ignore only NX-generated, hidden net-size Tooling Boxes bound to the active setup."""
+    a=plan['analysis']
+    bodies=a['bodies']
+    binding=plan['config']['setup_binding']
+    if len(bodies)==1 or not binding.get('blank') or not net_block(plan):return bodies
+    if binding.get('body',{}).get('tag')!=a['body_tag']:return bodies
+    import NXOpen as nx,NXOpen.UF,xc_setup_binding as sb
+    part=nx.Session.GetSession().Parts.Work
+    if not part or part.Tag!=a['part_tag'] or part.Tag!=binding['part_tag']:return bodies
+    uf=nx.UF.UFSession.GetUFSession()
+    actual={t.Tag:t for t in part.Bodies}
+    original={t['tag'] for t in bodies}
+    if not original<=set(actual):return bodies
+    for rec in bodies:
+        if rec['tag']!=a['body_tag'] and not (rec['blanked'] and rec['solid'] and actual[rec['tag']].IsBlanked):
+            return bodies
+    # NX can materialize more exact copies of the stock while building CAM
+    # groups. The temporary verification plate is separate from all stock.
+    extra=set(actual)-original
+    x,y,z,X,Y,Z=a['bounds']
+    for tag in set(actual)-{a['body_tag']}:
+        b=actual[tag]
+        kinds=[g.FeatureType for g in b.GetFeatures()]
+        if tag in extra and b.Name=='XC_VIRTUAL_TEST_PLATE' and b.IsBlanked and kinds==['BLOCK']:
+            if math.dist(sb.body_record(b,uf,True)['bounds'],[x-10,y-10,z-16,X+10,Y+10,z-6])<1.e-6:continue
+        if not (kinds==['Tooling Box'] and b.IsSolidBody and
+                math.dist(sb.body_record(b,uf,True)['bounds'],a['bounds'])<1.e-6):return bodies
+    return [t for t in bodies if t['tag']==a['body_tag']]
+
 def geometry(p,item,*,group=False):
     if group and item['kind']==drills.blind.KIND:return drills.blind.geometry(p,item)
     dia=item['descriptor']['diameter_mm'];radius=dia/2.
@@ -48,9 +86,9 @@ def geometry(p,item,*,group=False):
     rear=group and p['workbench_binding']['resources']['hole']['sha256']in drills.rim.REAR
     if rear:require(sum(t['solid'] and t['blanked'] for t in a['bodies'])==1,'需要隐藏的反面预钻通孔毛坯')
     mixed=group and drills.ream.mixed(p,item)
-    require(len(fs)==len(a['faces']) and (mixed or len(fs)==6+count*2) and len(a['bodies'])==(2 if rear else 1)
+    require(len(fs)==len(a['faces']) and (mixed or len(fs)==6+count*2) and (len(a['bodies'])==2 if rear else len(net_bodies(p))==1)
         and a['units']=='mm' and dimensions(d,group=group)
-        and not cfg['setup_binding']['blank'] and cfg['mcs_origin']==cfg['setup_binding']['mcs_origin']==[0.,0.,0.]
+        and net_block(p) and cfg['mcs_origin']==cfg['setup_binding']['mcs_origin']==[0.,0.,0.]
         and cfg['stock_bottom']==0. and all(0.<=cfg[k]<=(1. if mixed else 0.) for k in ('stock_top','stock_side')),'要求规则孔板、净尺寸毛坯和唯一同径刀具')
     c=fs[d['seed_face_tags'][0]];k=fs[d['cone_face_tags'][0]]
     src=p['original_hole_matches'][item['feature_id']]['feature']['source']
@@ -178,7 +216,7 @@ def plain(p,rows):
          for o in g['observations'] if o['type']=='STEP1HOLE' and o['mode']=='Parametric']
     values=nx['values']
     u,v=f['point'][:2];Z=p['analysis']['bounds'][5];depth=r['dimensions']['depth_mm']
-    require(not nx['errors'] and demo(r) and len(p['analysis']['bodies'])==1 and not p['config']['setup_binding']['blank']
+    require(not nx['errors'] and demo(r) and len(net_bodies(p))==1 and net_block(p)
         and same([values['DEPTH'],values['DIAMETER_1']],[depth,3.5])
         and same([values[k+'_POSITION']for k in 'XYZ'],[u,v,Z])
         and same([values[k+'_ORIENTATION_D']for k in 'XYZ'],[0.,0.,-1.]),'单段孔板与 NX 通孔参数不符')

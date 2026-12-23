@@ -288,6 +288,31 @@ def edge_candidates(transitions,faces,rules,native):
                    size_mm=t['size_mm'],trimmed=t['trimmed'],level='P4' if ok else 'P5',
                    stages=stages if ok else [],execution_ready=False)
 
+def stock_reference(plan,bound,item):
+    """A bare top of a rectangular billet surrounding only pocket floors is covered by SRC_STOCK."""
+    if ('shape' in bound or item.get('status')!='unsupported' or item.get('rows')
+        or item.get('kind')!='top_region' or len(item.get('face_tags',[]))!=1):return False
+    others=[q for q in plan['template_matches'] if q is not item]
+    if not others or any(q['kind'] not in ('capsule_slot','rounded_rectangular_pocket','through_capsule_slot')
+                         or q['status']!='matched' or not q.get('rows') for q in others):return False
+    a=plan['analysis']
+    blank=(plan.get('config',{}).get('setup_binding')or {}).get('blank') or {}
+    if blank.get('kind')!='auto_block' or not blank['offsets']['PositiveZ']>0:return False
+    import math,xc_template_match as tm
+    base=tm.base_wall_evidence(a)
+    walls=set(base.get('base_wall_tags',[]))
+    if len(walls)!=4:return False
+    faces={t['tag']:t for t in a['faces']}
+    top=faces[item['face_tags'][0]]
+    x,y,z,X,Y,Z=a['bounds']
+    if top['uf_type']!=22 or top['normal'][2]<.999999 or math.dist(top['bounds'],[x,y,Z,X,Y,Z])>1.e-6:return False
+    if not all(set(faces[t]['edge_tags'])&set(top['edge_tags']) for t in walls):return False
+    occupied=walls|{top['tag'],base['base_face_tag']}
+    for q in others:
+        if occupied.intersection(q['face_tags']):return False
+        occupied.update(q['face_tags'])
+    return occupied==set(faces)
+
 def search(cfg,r,bound,context=None,*,recipes=()):
     import xc_template_match as tm
     context=context or {}
@@ -503,6 +528,8 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                 except (KeyError,IndexError,TypeError,ValueError) as ex:
                     return fallback('反面两段孔未通过复核，需单孔板件和隐藏底孔毛坯 XC_PREBORE_BLANK。'+str(ex))
         if kind=='top_region':
+            if stock_reference(r,bound,item):
+                return dict(rec,kind='exterior',level='REF',state='reference',name='矩形顶面由整件毛坯工序覆盖')
             import WorkbenchCsvDrills as drill_table
             if drill_table.rear_top(r,item) and drill_table.plate_scope(r):
                 return dict(rec,kind='exterior',level='REF',state='reference',name='已加工顶面，仅作反面倒角基准')
@@ -560,7 +587,14 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                     why='等效刀未通过 · '+str(exc)[:65]
             if meta['screen']=='异库待核':
                 valid=False
-                why='异库专用刀具需核对原刀身份及装配'
+                # Provide exact alternatives without granting unqualified native builders.
+                try:
+                    proofs=[mapping.transfer(meta['library'],s['tool']) for s in v['stages']]
+                    if not proofs:raise ValueError('原工序为空')
+                    for stage,proof in zip(v['stages'],proofs):stage['equivalent']=proof
+                    why='刀具参数一致，专用序列及装配待原生验证'
+                except (KeyError,OSError,TypeError,ValueError,IndexError) as exc:
+                    why='异库刀具待核 · '+str(exc)[:65]
             if role=='frame' and valid:
                 valid=bool(cf.selection(dict(items=[v],tool_library=bound['tool_library'])))
                 if not valid:why='需专用加工区域或原生构造器'
@@ -619,6 +653,29 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                                   face_tag=s['face_tag'],side='背面' if kind=='reverse_stepped_bore' and j>min_idx else '正面',
                                   threaded=s['face_tag'] in prev.get('thread_faces',[]))
                              for j,s in enumerate(d['axial_segments'])]
+        if kind=='cone_bottom_bore' and [s['subtype'] for s in steps]==['SPOT_DRILLING','DRILLING']:
+            import WorkbenchCatalogCutters as cat,WorkbenchP4 as p4,xc_hole_tools as ht
+            lib=bound['tool_library']
+            trial=dict(kind=kind,stages=steps,dimensions=d)
+            if lib['sha256']==cat.V9 and not cat.cone_pair(
+                    lib,trial,p4.cylinders(dict(info=faces),trial),ht.catalog(lib['path']),faces):
+                return fallback('所选刀库无唯一匹配的同径、同钻尖角且刃长足够的钻头，锥底孔未生成')
+        if (kind in ('through_bore','blind_bore') and not annotations and not prev.get('thread_faces')
+                and len(d.get('axial_segments',[]))==1 and not d.get('cone_face_tags')
+                and [s['subtype']for s in steps]==['SPOT_DRILLING','DRILLING']):
+            # Choose an explicit P4 interpolation stage before preview. Never pass off
+            # an arbitrary-diameter envelope cutter as a drill from the selected library.
+            import WorkbenchCatalogCutters as cat,WorkbenchP4 as p4,xc_hole_tools as ht
+            lib=bound['tool_library']
+            if lib['sha256']==cat.V9:
+                seg=dict(diameter=d['diameter_mm'],depth=d['depth_mm'],axis=[0,0,1])
+                trial=dict(kind=kind,stages=steps)
+                cutters=p4.mills(lib)
+                if (not cat.route(lib,trial,[seg]) and not cat.axial_pair(lib,trial,[seg],ht.catalog(lib['path']),cutters)
+                        and p4.choices(dict(rec,tool_class='平刀'),faces,cutters)):
+                    steps=[dict(subtype='HOLE_MILLING',title='平刀螺旋铣孔')]
+                    rule=dict(rule,tool='平刀')
+                    flags.append('无适配的等径刀，改用 P4 螺旋铣孔，需验证孔底和孔壁')
         native_name='ms_cam_hole' if role=='hole' else 'ms_cam_frame'
         stages=[]
         for op in steps:

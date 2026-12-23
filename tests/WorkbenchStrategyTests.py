@@ -71,7 +71,8 @@ def test_cutter_proof_and_limits(catalog):
         assert not strategy.check_pair(dict(q,target_name='bad'),q['source'],before)
     for depth,width in ((51,20),(12,9),(0,12)):
         with pytest.raises(ValueError):mapping.bind(source,'D10',dict(depth_mm=depth,width_mm=width))
-    with pytest.raises(ValueError):mapping.bind(source,'D12',dict(depth_mm=10,width_mm=20))
+    assert mapping.bind(source,'D12',dict(depth_mm=10,width_mm=20))['target_name']=='D12-粗'
+    with pytest.raises(ValueError):mapping.bind(source,'D12',dict(depth_mm=10,width_mm=12))
 
 def test_choice_is_qualified_and_transparent():
     def option(name,tools,finish=True,stock='0',ok=True,level='P3'):

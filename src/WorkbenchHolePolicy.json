@@ -1,0 +1,20 @@
+{
+  "schema": "xc.research.owner_library_chain.v1",
+  "status": "static_captured_main_path_closed_with_explicit_scope",
+  "scope_conditions": [
+    "main selected library nonempty",
+    "no effective per-piece +2A8 override",
+    "library path/read branch succeeds",
+    "captured main Shown/feature-tree/generate path"
+  ],
+  "conclusion": "Configured main library is loaded into owner+2F8 and actually searched by 1423C0/1D4210; differing hole CSV declared library is not an original rejection condition.",
+  "unresolved": [
+    "Multi-piece differing overrides: shared mutable catalog lifetime is not proven equivalent to per-piece frozen snapshots.",
+    "Other indirect entry paths and historical runtime origin remain qualified.",
+    "S is not interpreted as slot width; parent owns feature-size/frame predicate recovery."
+  ],
+  "official_source_authenticated": false,
+  "nx_connected": false,
+  "source_sha256": "29a9e1b9b1580363a69ea4e6c4b005337266a96115b9cffe92dd1eb9ea57f7ff",
+  "policy": "captured_main_library_without_piece_override"
+}

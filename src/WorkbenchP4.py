@@ -132,6 +132,13 @@ def build(r):
         if it['level']!='P4':continue
         d=it['dimensions']
         candidates=choices(it,fs,tools)
+        # Leave room for the quarter-turn approach when the cutter would span
+        # about half of a single bore. Keep original candidates if none reach.
+        bore=d.get('diameter_mm',0.)
+        if candidates and it['kind'] in ('through_bore','blind_bore') and candidates[0]['sourcekind']=='flat':
+            diameter=candidates[0]['dimensions_mm']['D']
+            if 1.89*diameter < bore < 2.45*diameter:
+                candidates=[t for t in candidates if t['dimensions_mm']['D']<=.4*bore] or candidates
         if not candidates and it['kind'] in ('inclined_through_bore','radial_through_bore'):candidates=extended_drill(d)
         if len(candidates)>2:
             span_need=max(d.get('depth_mm',0.),size(it['face_tags'],fs)[2])
@@ -195,7 +202,7 @@ def create_drill(ctx,nx,t,number,plan):
     setup.SetTemplateStatus([tool],False,False)
     d=t['dimensions_mm']
     fields=dict(TlDiameterBuilder=d['D'],TlHeightBuilder=d['L'],TlFluteLnBuilder=d['FL'],
-                TlShankDiaBuilder=d['D'],TlNumFlutesBuilder=2,TlPointAngBuilder=t['point_angle'],
+                TlShankDiaBuilder=d['D'],TlNumFlutesBuilder=t.get('fields',{}).get('2B8',{}).get('value',2),TlPointAngBuilder=t['point_angle'],
                 TlNumberBuilder=number,TlAdjRegBuilder=number)
     with cc._core._builder(g.CreateDrillStdToolBuilder(tool)) as b:
         for k,v in fields.items():cc._core._value(b,k,v)

@@ -635,6 +635,28 @@ def _boundary_sides(boundary, seed, faces, rectangle=False):
     return rows
 
 
+def _rounded_open(loop):
+    """Prove one straight mouth and three walls joined by two equal tangent quarters."""
+    segments=loop['segments']
+    if len(segments)!=6 or loop['nesting_depth']!=0:return None
+    for start in range(6):
+        s=segments[start:]+segments[:start]
+        if [q['kind'] for q in s]!=['line','line','arc','line','arc','line']:continue
+        if len({q['adjacent_face_tag'] for q in s})!=6:return None
+        if not all(abs(s[i]['sweep']-math.pi/2)<1.e-6 for i in (2,4)):return None
+        r=s[2]['radius']
+        if r<=TOL or abs(s[4]['radius']-r)>TOL:return None
+        for i in range(6):
+            u=_tangent(s[i-1],True);v=_tangent(s[i])
+            if i in (0,1):
+                if abs(_cross2(u,v)-1)>1.e-7:return None
+            elif math.dist(u,v)>1.e-6:return None
+        w,l,back,bottom=[math.dist(s[i]['start'],s[i]['end']) for i in (0,1,3,5)]
+        if min(w,l,back,bottom)<=TOL or abs(w-back-2*r)>TOL or abs(l-bottom)>TOL:return None
+        return dict(mouth=s[0]['edge_tag'],length_mm=l+r,width_mm=w,corner_radius_mm=r,
+                    proof='one rim plus three planar walls and two tangent quarter cylinders')
+    return None
+
 def _extended_region(a, feature, faces):
     seed = faces[feature['seed_face_tags'][0]]
     boundary = analyze_face_boundary(a, seed['tag'])
@@ -649,7 +671,8 @@ def _extended_region(a, feature, faces):
     if boundary['status'] != 'proven':
         result['diagnostics'].append('boundary_not_proven')
         return result
-    rows = _boundary_sides(boundary, seed, faces, _rectangle(seed, {e['tag']: e for e in a.get('edges', [])}))
+    rounded=_rounded_open(boundary['loops'][0]) if len(boundary['loops'])==1 else None
+    rows = _boundary_sides(boundary, seed, faces, bool(rounded) or _rectangle(seed, {e['tag']: e for e in a.get('edges', [])}))
     result['side_evidence'] = rows
     unknown = [r['edge_tag'] for r in rows if r['role'] == 'unknown']
     result['side_face_tags'] = sorted({r['face_tag'] for r in rows})
@@ -671,6 +694,9 @@ def _extended_region(a, feature, faces):
     elif any(r.get('wall_tilt_from_vertical_deg', 0) > 1.e-5 for r in rows):
         result['independent_kind'] = 'sloped_wall_region'
         result['diagnostics'].append('sloped_wall_accessibility_and_original_subtype_unknown')
+    elif (rounded and len(rows)==6 and all(r['role']==('rim' if r['edge_tag']==rounded['mouth'] else 'wall') for r in rows)
+          and len({round(r['height_above_seed_mm'],6) for r in rows if r['role']=='wall'})==1):
+        result.update(independent_kind='rounded_open_pocket',dimensions=rounded)
     elif all(r['role'] == 'wall' for r in rows):
         shape = _rounded_shape(outer)
         if shape:

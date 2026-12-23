@@ -523,6 +523,11 @@ def prepare(r,rows):
         segs=p4.cylinders(preview,row)
         row.update(segments=segs,native=[])
         modern=cat.route(refs,row,segs)
+        axial=None if modern else cat.axial_pair(refs,row,segs,catalog,mills)
+        if row['kind']=='cone_bottom_bore':
+            axial=cat.cone_pair(refs,row,segs,catalog,preview['info'])
+            if refs.get('sha256')==cat.V9 and not axial and [s['subtype'] for s in row['stages']]==['SPOT_DRILLING','DRILLING']:
+                raise ValueError('锥底孔与刀库中的钻尖角、刀径或刃长不匹配，已停止')
         if row['kind']=='t_slot' and refs.get('sha256')==cat.V9:
             row['undercut_tool']=cat.spec('899840')
         for j,stage in enumerate(row['stages'],1):
@@ -616,8 +621,9 @@ def prepare(r,rows):
                         else:
                             t=next((v for v in mills if v['sourcekind']=='flat' and abs(v['dimensions_mm']['D']-d)<.0001
                                 and v['dimensions_mm']['FL']>=h+.01),None) or envelope(d,h,role)
-                    if modern:t=cat.select(row,sub,z,t)
-                    a.setdefault('targets',[]).append(dict(segment=z,tool=t,feature_drill=modern))
+                    if axial:t,z['depth']=axial[sub]
+                    elif modern:t=cat.select(row,sub,z,t)
+                    a.setdefault('targets',[]).append(dict(segment=z,tool=t,feature_drill=bool(modern or axial)))
                     extra.append(dict(kind='tool',tools=[t]))
             elif sub=='THREAD_MILLING':pass
             else:

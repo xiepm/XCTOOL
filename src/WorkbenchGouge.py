@@ -77,12 +77,8 @@ class _SurfaceCheck:
         b = self.setup.CAMOperationCollection.CreateBuilder(self.op)
         try:
             self.context["builder"] = type(b).__name__
-            if self.context["builder"] != "SurfaceContourBuilder":
-                raise ValueError("unexpected NX surface builder")
-            axis = b.ToolAxisFixed or b.ToolAxisVariable
-            if axis is None:
-                raise ValueError("missing NX surface tool axis")
-            self.context["axis"] = str(axis.ToolAxisType)
+            from xc_gouge_diagnostics import surface_context
+            self.context["axis"] = surface_context(b)
             self.setup.GougeCheck(objects, holder, parametric, user_stock, stock)
         finally:
             b.Destroy()

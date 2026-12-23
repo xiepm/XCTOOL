@@ -12,6 +12,30 @@ def near(x,y):
         return len(x)==len(y) and all(near(a,b) for a,b in zip(x,y))
     return abs(x-y)<1e-6
 
+def cone_bounds(analysis,cone,expected,cx,cy,r):
+    if near(cone['bounds'],expected):return True
+    # On imported STEP faces NX may inflate the UF box by 0.0025 mm.
+    # Require the four exact trimmed edges. Never infer stock from that box.
+    padded=[x+(-.0025 if i<3 else .0025)for i,x in enumerate(expected)]
+    if not near(cone['bounds'],padded):return False
+    edges=[e for e in analysis.get('edges',[]) if e['tag'] in cone['edge_tags']]
+    if len(edges)!=4 or {e['tag'] for e in edges}!=set(cone['edge_tags']):return False
+    lower,upper=expected[2],expected[5]
+    lo=[[cx-r,cy,lower],[cx,cy-r,lower]]
+    hi=[[expected[0],cy,upper],[cx,expected[1],upper]]
+    for pair in (lo,hi,[lo[0],hi[0]],[lo[1],hi[1]]):
+        found=[e for e in edges if near(e.get('vertices',[]),pair) or near(e.get('vertices',[]),pair[::-1])]
+        if len(found)!=1:return False
+        e=found[0]
+        if pair is lo or pair is hi:
+            a=e.get('arc_geometry') or {}
+            z=pair[0][2]
+            if not (e.get('circular') and near(a.get('center',[]),[cx,cy,z]) and
+                near(a.get('radius',0.),r+z-lower) and near(a.get('sweep_radians',0.),math.pi/2) and
+                any(near(a.get('axis',[]),[0.,0.,s]) for s in (-1.,1.))):return False
+        elif not e.get('linear'):return False
+    return True
+
 def model(analysis):
     # Ordered around the perimeter, starting at -Y. Distances are inferred
     # from the inner cylindrical root and verified against both caps.
@@ -32,7 +56,7 @@ def model(analysis):
             and near(f['uv_bounds'][1]-f['uv_bounds'][0],math.pi/2.),'缺口不是四分之一内圆弧')
     require(near(cone['radius2'],math.pi/4.) and near(cone['radius'],r+cone['point'][2]-zt)
         and near(cone['normal'],[.5,.5,math.sqrt(.5)]) and near(root['normal'],[math.sqrt(.5),math.sqrt(.5),0.])
-        and near(root['bounds'],[x,y,z0,cx,cy,zt]) and near(cone['bounds'],[x-w,y-w,zt,cx,cy,z1]),'圆角或锥面未连续')
+        and near(root['bounds'],[x,y,z0,cx,cy,zt]) and cone_bounds(analysis,cone,[x-w,y-w,zt,cx,cy,z1],cx,cy,r),'圆角或锥面未连续')
     def plane(n,box):
         choices=[f for f in faces if f['uf_type']==22 and near(f['normal'],n) and near(f['bounds'],box)]
         require(len(choices)==1,'缺口平面、厚度或倒角宽度不符')

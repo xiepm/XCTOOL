@@ -131,6 +131,12 @@ def frame_features(a,g):
         if not f['id'].startswith('F_') or f['kind']=='blind_bore_floor':continue
         region=regions.get(f['id'],{})
         k=region.get('independent_kind')
+        if k=='rounded_open_pocket' and region['depth_mm']>geo.TOL:
+            d=region['dimensions']
+            yield dict(f,kind='open_pocket',family=13,subtype=3,width_mm=d['width_mm'],length_mm=d['length_mm'],
+                       inner_radius_mm=d['corner_radius_mm'],depth_mm=region['depth_mm'],side_face_tags=region['side_face_tags'],
+                       unresolved=[],classification_source=d['proof'])
+            continue
         if k in ('rounded_rectangular_pocket','capsule_slot') and region['depth_mm']>geo.TOL:
             d=region['dimensions']
             high=[s['height_above_seed_mm'] for s in region['side_evidence']]
@@ -161,7 +167,8 @@ def frame_features(a,g):
 
 def _frame_match(a,f,table):
     item=metrics.attach(f,a)
-    if f['kind'] in ('rounded_rectangular_pocket','capsule_slot','through_slot','through_capsule_slot'):
+    if (f['kind'] in ('rounded_rectangular_pocket','capsule_slot','through_slot','through_capsule_slot')
+            or (f['kind']=='open_pocket' and 'inner_radius_mm' in f and f.get('subtype')==3)):
         r=f['inner_radius_mm']
         item['source_feature_size_raw']=2*r if r else .01
         item['source_slope_raw']=0.

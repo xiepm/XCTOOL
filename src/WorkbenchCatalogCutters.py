@@ -53,6 +53,63 @@ def stacked(segs):
             and math.dist([*a['center'][:2],a['center'][2]-a['depth']],b['center'])<1e-5)
 
 
+def cone_pair(ref,row,segs,catalog,faces):
+    if (ref.get('sha256')!=V9 or catalog['sha256']!=V9 or len(segs)!=1
+            or row['kind']!='cone_bottom_bore'
+            or [s['subtype'] for s in row['stages']]!=['SPOT_DRILLING','DRILLING']):return None
+    seg=segs[0]
+    tags=row['dimensions'].get('cone_face_tags',[])
+    if len(tags)!=1 or list(seg['axis'])!=[0,0,1]:return None
+    cone=faces[tags[0]]
+    d=seg['diameter'];h=seg['depth']
+    angle=math.degrees(2*cone['radius2'])
+    if (cone['uf_type']!=17 or cone['sense']!=-1 or min(abs(angle-118.),abs(angle-120.))>1.e-6 or h<1.
+            or math.dist(cone['point'][:2],seg['center'][:2])>1.e-6):return None
+    tip=d/2/math.tan(math.radians(angle/2))
+    if abs(seg['center'][2]-h-tip-(cone['point'][2]-cone['radius']/math.tan(cone['radius2'])))>1.e-6:return None
+    choices=[t for t in catalog['tools'] if t['family']=='drill' and not t['reasons']
+             and t['sha256']==V9 and abs(t['dimensions_mm']['D']-d)<1.e-6
+             and t['dimensions_mm']['FL']>=h+tip+1. and t['fields']['2B8']['value'] in (2,4)
+             and abs(t['fields']['230']['value']-angle)<1.e-6 and t['fields']['1B8']['value'] in (0.,d)]
+    if len(choices)!=1:return None
+    drill=choices[0]
+    return {'SPOT_DRILLING':(spec('9007230040000'),min(1.,.2*h,.4*d)),
+            'DRILLING':(dict(drill,sourcekind='drill',point_angle=drill['fields']['230']['value']),h+tip)}
+
+def axial_pair(ref,row,segs,catalog,mills):
+    """P4 only. Keep the confirmed library, verify cylindrical length separately from drill tip depth."""
+    if (ref.get('sha256')!=V9 or catalog['sha256']!=V9 or len(segs)!=1
+            or row['kind'] not in ('through_bore','blind_bore')
+            or [s['subtype'] for s in row['stages']]!=['SPOT_DRILLING','DRILLING']):return None
+    s=segs[0]
+    d,h=s['diameter'],s['depth']
+    if list(s['axis'])!=[0,0,1] or not (1.<=d<=16 and h>=1. and math.isfinite(h)):return None
+    drill=None
+    if row['kind']=='through_bore':
+        candidates=[t for t in catalog['tools'] if t['family']=='drill' and t['sha256']==V9
+                    and not t['reasons'] and t['name']=='Z%g'%d and abs(t['dimensions_mm']['D']-d)<1.e-6
+                    and t['dimensions_mm']['FL']>h+d and t['fields']['2B8']['value']==2
+                    and t['fields']['230']['value'] in (118.,120.) and t['fields']['1B8']['value'] in (0.,d)]
+        if not candidates:return None
+        # Even equal names must agree in every source cutting field. Bind by ID, never by label.
+        drill=min(candidates,key=lambda t:t['index'])
+        def geometry(t):return t['codes'],t['dimensions_mm'],{k:p['value'] for k,p in t['fields'].items()}
+        if not all(geometry(t)==geometry(drill) for t in candidates):return None
+        angle=drill['fields']['230']['value']
+        tip=d/2/math.tan(math.radians(angle/2))
+        if tip>=5. or tip+h>=drill['dimensions_mm']['FL']:return None
+        drill=dict(drill,sourcekind='drill',point_angle=angle)
+    else:
+        # A conical tool cannot finish a flat blind floor.
+        choices=[t for t in mills if t['sourcekind']=='flat' and t['name']=='D%g-粗'%d and
+                 t['selected_id'].startswith(V9+':') and abs(t['dimensions_mm']['D']-d)<1.e-6
+                 and t['dimensions_mm']['FL']>=h+1.]
+        if len(choices)!=1:return None
+        drill=choices[0]
+        tip=0.
+    return {'SPOT_DRILLING':(spec('9007230040000'),min(1.,.2*h,.4*d)),
+            'DRILLING':(drill,h+tip)}
+
 def route(ref,row,segs):
     if ref.get('sha256')!=V9:return False
     stages=[st['subtype'] for st in row['stages']]

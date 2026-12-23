@@ -171,6 +171,16 @@ def selected(ref,h):
     name,sha,_=PAIRS[h]
     return Path(ref['path']).name==name+'.ms' and ref['sha256']==sha
 
+def library_policy(pol):
+    import json
+    # Use the pinned, path-free policy extract in the standalone payload.
+    # Revalidate the source attestation, not an optional development directory.
+    raw=Path(__file__).with_name('WorkbenchHolePolicy.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest()!='caef390b23b4e26b00721ecb831868f8eea204dc6e3c1b9a2e536e95105a2b44':return False
+    data=json.loads(raw)
+    return (pol['policy']==data['policy']=='captured_main_library_without_piece_override' and
+            data['source_sha256']==pol['evidence']['sha256']=='29a9e1b9b1580363a69ea4e6c4b005337266a96115b9cffe92dd1eb9ea57f7ff')
+
 def confirm(p):
     import xc_part_process_config as cfg
     ref=p['workbench_binding']['resources']
@@ -181,10 +191,7 @@ def confirm(p):
         and all(hashlib.sha256(Path(ref[k]['path']).read_bytes()).hexdigest()==ref[k]['sha256']
             for k in ('hole','tool_library')),'刀库或孔表绑定已变更')
     if h==OVERRIDE or h in pilot.TABLES:
-        pol=cfg.MAIN_LIBRARY_POLICIES['hole'];e=pol['evidence']
-        require(pol['policy']=='captured_main_library_without_piece_override' and
-            e['sha256']=='29a9e1b9b1580363a69ea4e6c4b005337266a96115b9cffe92dd1eb9ea57f7ff'
-            and hashlib.sha256((Path(cfg.__file__).parent/e['path']).read_bytes()).hexdigest()==e['sha256'],
+        require(library_policy(cfg.MAIN_LIBRARY_POLICIES['hole']),
             '需重新核对主刀库选择依据')
     return True
 
