@@ -94,6 +94,54 @@ def optimize(part,nx,body,faces,tol,clean,binding):
         '请核对关键尺寸、孔口和圆角。需要还原时使用 NX 撤销。' if changed else '可以直接继续识别特征。']
 
 
+def prepare_geometry(part,nx,*,preview=False):
+    session=nx.Session.GetSession()
+    mark=session.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XCTOOL 识别前检查')
+    try:
+        result=_prepare_geometry(part,nx,preview=preview)
+    except Exception:
+        rollback(session,mark)
+        raise
+    session.DeleteUndoMark(mark,None)
+    return result
+
+
+def _prepare_geometry(part,nx,*,preview=False):
+    """Run NX cleanup on the target only. Rebind all topology after the update."""
+    import NXOpen.UF
+    import WorkbenchThreads
+    body,prior=target(part,nx)
+    uf=nx.UF.UFSession.GetUFSession()
+    raw=uf.Modeling.AskDistanceToleranceOfPart(part.Tag)
+    require(math.isfinite(raw) and raw>0,'工作部件的建模容差无效')
+    tol=max(.00001,min(.001,raw))
+    original=int(body.Tag)
+    faces=list(body.GetFaces())
+    # Curves and sketches do not participate in solid recognition. Do not delete
+    # them: external curves may carry annotations or be referenced downstream.
+    has_paths=bool(prior and list(part.CAMSetup.CAMOperationCollection))
+    protected=has_paths or bool(WorkbenchThreads.load(part)['bindings'])
+    changed,_=optimize(part,nx,body,faces,tol,True,prior)
+    if changed and protected and not preview:
+        raise ValueError('优化会改变已关联的加工面。请在无工序、无螺纹绑定的副本中重新分析。')
+    body,binding=target(part,nx)
+    require(original==body.Tag,'优化后目标实体已变化，请重新选择')
+    if prior:
+        require(binding and all(prior[k]==binding[k] for k in (
+            'mcs_tag','workpiece_tag','mcs_origin','fixture_offset','clearance')),'优化后基准、工件或安全平面变化')
+        if prior['blank'] and prior['blank']['kind']=='auto_block':
+            require(sb.offsets(prior)==sb.offsets(binding),'优化后毛坯余量变化')
+    tags=sorted(int(f.Tag) for f in body.GetFaces())
+    proof=dict(body_tag=original,before=len(faces),after=len(tags),tolerance_mm=tol,
+               changed=changed,face_tags=tags)
+    return body,binding,proof
+
+
+def summary(proof):
+    return ('优化面完成' if proof['changed'] else '优化面检查完成')+' · %d → %d 面 · %g mm'%(
+        proof['before'],proof['after'],proof['tolerance_mm'])
+
+
 def candidates(box):
     require(len(box)==6 and all(math.isfinite(x)for x in box) and all(x<y for x,y in zip(box,box[3:])), '无有效包络')
     x,y,z,u,v,w=box

@@ -1,0 +1,43 @@
+{
+  "schema": "xc.face_review/1",
+  "preparation": {
+    "body_tag": 1,
+    "before": 8,
+    "after": 6,
+    "tolerance_mm": 0.001,
+    "changed": true,
+    "face_tags": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "body_tag": 1,
+  "scanned": 6,
+  "groups": [
+    {
+      "type": "SURFACE_PLANAR_RECTANGULAR",
+      "face_tags": [
+        2
+      ],
+      "seeds": [
+        2
+      ]
+    }
+  ],
+  "errors": [],
+  "open_profiles": [],
+  "side_holes": [],
+  "surfaces": [
+    {
+      "axis": "-Z",
+      "label": "平面",
+      "face_tags": [
+        3
+      ]
+    }
+  ]
+}

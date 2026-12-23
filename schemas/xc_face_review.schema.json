@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL face review in an NX session",
+  "type": "object",
+  "required": [
+    "schema",
+    "preparation",
+    "body_tag",
+    "scanned",
+    "groups",
+    "errors",
+    "open_profiles",
+    "side_holes",
+    "surfaces"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "xc.face_review/1"
+    },
+    "preparation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "body_tag",
+            "before",
+            "after",
+            "tolerance_mm",
+            "changed",
+            "face_tags"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "body_tag": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "before": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "after": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tolerance_mm": {
+              "type": "number",
+              "minimum": 1e-05,
+              "maximum": 0.001
+            },
+            "changed": {
+              "type": "boolean"
+            },
+            "face_tags": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "uniqueItems": true,
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "body_tag": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scanned": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "face_tags",
+          "seeds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "face_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "seeds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "parameters": {
+            "type": "object",
+            "required": [
+              "values",
+              "errors"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "values": {
+                "type": "object"
+              },
+              "errors": {
+                "type": "array",
+                "items": {}
+              }
+            }
+          },
+          "inconsistent": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "open_profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "face_tags",
+          "walls",
+          "radius_mm",
+          "arc_deg",
+          "opening_mm",
+          "depth_mm"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "face_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "radius_mm": {
+            "type": "number"
+          },
+          "arc_deg": {
+            "type": "number"
+          },
+          "opening_mm": {
+            "type": "number"
+          },
+          "depth_mm": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "side_holes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "label",
+          "face_tags"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "face_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "axis",
+          "label",
+          "face_tags"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "axis": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "face_tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          }
+        }
+      }
+    }
+  }
+}

@@ -171,6 +171,21 @@ def prepare(session, part, c, choice):
 
 
 def recognition(part):
+    """Preview optimized topology without leaving CAM features or stale selection tokens."""
+    import NXOpen as nx
+    import WorkbenchFaces as faces, WorkbenchQuick as quick
+    if part is None:raise ValueError('请先打开零件')
+    s=nx.Session.GetSession()
+    if not s.IsCamSessionInitialized():s.CreateCamSession()
+    mark=s.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XCTOOL 优化及特征预览')
+    try:
+        quick.start(part,nx,sys.modules[__name__])
+        _,_,proof=faces.prepare_geometry(part,nx,preview=True)
+        return _recognition(part,proof)
+    finally:faces.rollback(s,mark)
+
+
+def _recognition(part,proof):
     import complex_cam as core
     import xc_feature_recognition as xr
     import NXOpen as nx
@@ -187,12 +202,20 @@ def recognition(part):
     body = next(b for b in part.Bodies if int(b.Tag)==a['body_tag'])
     native.enrich(body,a)
     graph=xr.recognize_extended(a)
+    import WorkbenchFaceReview as review,xc_nx_features as fbm
+    scan=fbm.scan(part,body)
+    detail=review.suggest(part,body,nx,a,proof)
+    preview=dict(face_review=detail,analysis=a,nx_feature_recognition=scan)
+    review.classify(preview)
     features=graph['features']
     regions={i['feature_id']:i for i in graph['extensions']['horizontal_regions']}
     labels = {'closed_pocket':'封闭型腔','open_pocket':'开放型腔','blind_bore_floor':'盲孔底面',
               'horizontal_region':'水平区域','cylindrical_hole':'圆柱孔','curved_surface_region':'曲面区域',
               'boss_or_top_plane':'凸台或顶面','platform_with_islands':'带岛平台','circular_boss_top':'圆形凸台顶面'}
-    lines = [row('XC 识别 · %d 个候选特征 · %d 个孔 · 仅 +Z' % (len(features),len(a['holes'])))]
+    lines=[row(title+' · '+value) for title,value in review.summary(detail)]
+    lines.append(row('正面识别 · %d 个候选特征 · %d 个孔候选'%(len(features),len(a['holes']))))
+    if proof['changed']:
+        lines.append(row('已撤销预览中的几何变化。请用自动编程在优化后匹配，临时面不能回选。'))
     labels.update(rounded_rectangular_pocket='圆角矩形型腔',capsule_slot='腰型槽',closed_planar_region='闭合平面',
                   single_island_floor='单岛型腔',multi_island_floor='多岛型腔',concave_planar_region='凹形平面')
     for f in features:
@@ -201,6 +224,9 @@ def recognition(part):
         if kind not in labels:kind=f['kind']
         tags=f.get('seed_face_tags') or f.get('face_tags') or []
         note=' · 边界待核对' if region and region['boundary']['status']!='proven' else ''
+        if proof['changed']:
+            lines.append(row('%s · %s · %d 面%s'%(f['id'],labels.get(kind,kind),len(tags),note)))
+            continue
         lines.append(row('%s · %s · 深度 %s mm · 面 %s%s' %
                          (f['id'],labels.get(kind,kind),f.get('depth_mm','未知'),tags,note), 'faces:'+','.join(map(str,tags))))
     return lines

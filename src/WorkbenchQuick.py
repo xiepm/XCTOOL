@@ -88,17 +88,13 @@ def bind(part,nx,body,prior):
     return bound
 
 
-def prepare(part,nx,fresh,*,interactive):
+def prepare(part,nx,fresh,*,interactive,review=None):
     import NXOpen.UF
     require(not list(part.CAMSetup.CAMOperationCollection),'请使用已有工程的重算功能')
-    body,prior=faces.target(part,nx)
+    body,prior,proof=faces.prepare_geometry(part,nx)
+    note=faces.summary(proof)
+    if review is not None:review.update(proof)
     uf=nx.UF.UFSession.GetUFSession()
-    tol=max(.00001,min(.001,uf.Modeling.AskDistanceToleranceOfPart(part.Tag)))
-    if fresh or (not prior['workpiece_tag'] and not datum.attribute(part,nx)):
-        changed,detail=faces.optimize(part,nx,body,body.GetFaces(),tol,True,prior)
-        note='优化面完成' if changed else '优化面检查完成，几何未变'
-        body,prior=faces.target(part,nx)
-    else:note='沿用已绑定的工件几何'
     existing={b.Tag for b in part.Bodies}
     bound=bind(part,nx,body,prior)
     # NX materializes AutoBlock as a second visible solid on imported STEP.
@@ -148,10 +144,11 @@ def launch(part,nx,live,c,state):
     mark=s.SetUndoMark(nx.Session.MarkVisibility.Visible,'XCTOOL 自动准备及编程')
     confirmed=False
     try:
-        ready=prepare(part,nx,fresh,interactive=True)
+        review={}
+        ready=prepare(part,nx,fresh,interactive=True,review=review)
         if not ready:return ['已取消，已撤销本次优化、自动毛坯和基准设置。']
         note,binding=ready
-        lines=auto.run(c,trial,live,nx,quick=note)
+        lines=auto.run(c,trial,live,nx,quick=note,review=review)
         result=trial.get('xc_last_execution',{})
         if not result.get('attempted'):
             return lines+['本次未生成，已撤销自动准备。可在工作台手动调整后重新编程。']

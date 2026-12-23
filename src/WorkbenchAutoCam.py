@@ -44,6 +44,7 @@ def setup_values(part,nx):
 
 class BoundApi:
     def __init__(self,api,c,state,part,nx,bound,setup,thread_resolver=None):
+        self.preparation=None
         self.api,self.c,self.state,self.part,self.nx=api,c,state,part,nx
         self.bound,self.setup=bound,setup
         self.conditions=strategy.context(part,state)
@@ -80,6 +81,11 @@ class BoundApi:
         if (action=='plan' and isinstance(response.get('template_matches'),list)
                 and (response.get('template_matches') or response.get('status')=='template_review')):
             import WorkbenchMatch as match
+            import WorkbenchFaceReview as face_review
+            a=response.get('analysis',{})
+            if a.get('faces') and a.get('edges') and response.get('nx_feature_recognition'):
+                body,=[b for b in self.part.Bodies if b.Tag==a['body_tag']]
+                response['face_review']=face_review.suggest(self.part,body,self.nx,a,self.preparation)
             import WorkbenchCsvPilot as pilot
             pilot.capture(self.part,self.nx,response)
             import WorkbenchCsvBlind as blind
@@ -88,6 +94,9 @@ class BoundApi:
             bm.capture(response)
             import WorkbenchRimBores
             WorkbenchRimBores.capture(response)
+            if 'face_review' in response:
+                face_review.classify(response)
+                face_review.evaluate_surfaces(response,body,self.nx)
             import WorkbenchIslands
             WorkbenchIslands.capture(response)
             lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
@@ -171,10 +180,30 @@ def review_lines(receipt,library,file):
             '待核对工艺 · '+reason]+['  '+i['feature_id']+' · '+(i.get('block') or i['kind'])+' · '+str(len(i['rows']))+' 行' for i in need]+['匹配明细 · '+str(file)]
 
 
-def run(c,state,live,nx,*,quick=None):
+def run(c,state,live,nx,*,quick=None,review=None):
+    if review is not None:
+        return _dialog(c,state,live,nx,quick,review)
+    # Parameter dialogs and re-entry must go through the same preflight even
+    # when the MCS/blank was supplied by a different command.
+    import WorkbenchFaces as faces
+    session=nx.Session.GetSession()
+    mark=session.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XCTOOL 识别准备')
+    previous=state.get('xc_last_execution')
+    try:
+        _,_,proof=faces.prepare_geometry(session.Parts.Work,nx)
+        return _dialog(c,state,live,nx,quick,proof)
+    finally:
+        result=state.get('xc_last_execution')
+        if result is previous or not (result or {}).get('attempted'):
+            faces.rollback(session,mark)
+        else:session.DeleteUndoMark(mark,None)
+
+
+def _dialog(c,state,live,nx,quick,review):
     import NXOpen.BlockStyler
     import NXOpen.UF
     ui,context=make_context(c,state,nx)
+    context.api.preparation=review
     library=xc.selections(c,state)['tool_library']
     class BoundControls:
         def process_controls(self):
@@ -348,7 +377,8 @@ def run(c,state,live,nx,*,quick=None):
         def _populate(self,receipt):
             super()._populate(receipt)
             import WorkbenchRimBores
-            for note in WorkbenchRimBores.notes(receipt):self.row('treeFeat','加工范围',note)
+            if not receipt.get('face_review'):
+                for note in WorkbenchRimBores.notes(receipt):self.row('treeFeat','加工范围',note)
             if quick:
                 self.row('treeFeat','准备',quick+' · '+context.setup_binding['mcs_name'])
                 selected=xc.selections(c,state)
@@ -409,6 +439,9 @@ def run(c,state,live,nx,*,quick=None):
                     import WorkbenchRimBores
                     notes=WorkbenchRimBores.notes(self.c.plan or {})
                     if notes:self.blocks['label3'].Label='确认后生成到当前工程 · '+notes[0]
+                    review=(self.c.plan or {}).get('face_review',{})
+                    if review.get('open_profiles'):
+                        self.blocks['label3'].Label='仅生成已匹配工序 · 开口圆弧按轮廓复核，孔口倒角与侧孔另加工。'
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

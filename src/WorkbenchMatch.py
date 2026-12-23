@@ -400,6 +400,10 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                   'hole':'按轴向与孔段重建孔组，保留孔底、锥口和螺纹要求',
                   'shape':'按边界与坡度拆分区域，单独处理保护面'}.get(role,'保留原面组及方向')
             return dict(rec,level='P5',state='suggestion',name=hint,suggestions=defaults(kind,role),limits=[reason]+flags)
+        if role=='hole' and any(set(tags).intersection(v['face_tags'])
+                                for v in r.get('face_review',{}).get('open_profiles',[])):
+            return dict(rec,level='P5',state='suggestion',name='开口圆弧通槽',
+                        suggestions=['按开口轮廓复核'],limits=['圆柱面不闭合，已排除钻孔'])
         if kind=='multi_island_floor':
             import WorkbenchIslands
             try:

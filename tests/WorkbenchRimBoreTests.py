@@ -120,3 +120,41 @@ def test_same_tool_modal_load_is_limited_to_good_adjacent_paths(tmp_path):
     assert check(a, b.replace('75.', '70.')) == ['B', 'C']
     assert check(a, b.replace('TIMES,5', 'TIMES,0')) == ['B', 'C']
     assert check(a, block('B', load)) == []
+
+
+def test_positive_independent_suggestions_can_resolve_missing_group():
+    p = part()
+    nr = p['nx_feature_recognition']
+    group = nr['features'].pop()
+    suggestion = dict(type='STEP1HOLE', seeds=[1,2,4], face_tags=[1,2,4],
+                      parameters=group['observations'][0]['parameters'])
+    p['face_review'] = dict(groups=[suggestion], scanned=5, errors=[])
+    for patch in (dict(seeds=[1,2]), dict(inconsistent=True), dict(type='STEP1POCKET')):
+        bad = deepcopy(p)
+        bad['face_review']['groups'][0].update(patch)
+        bores.capture(bad)
+        assert bad['template_matches'][0]['kind'] == 'unknown_bore'
+    bores.capture(p)
+    assert p['template_matches'][0]['kind'] == 'through_bore'
+
+
+def test_conflicting_suggestion_does_not_override_uf_geometry():
+    p = part()
+    p['face_review'] = dict(groups=[dict(type='STEP1HOLE', seeds=[1], face_tags=[1,2,4],
+                                         parameters=dict(values=dict(DEPTH=34)))])
+    bores.capture(p)
+    assert p['template_matches'][0]['kind'] == 'unknown_bore'
+
+
+def test_ownership_reconciled_only_for_the_proven_group():
+    import WorkbenchFaceReview as review
+    p = part()
+    p['face_review'] = dict(open_profiles=[], side_holes=[])
+    groups = [dict(axis='+Z', face_tags=tags, types=['STEP1HOLE'], feature_ids=[],
+                   initial_link='conflict', link='conflict') for tags in ([4,1,2], [1,2])]
+    p['nx_feature_recognition']['regions'] = groups
+    bores.capture(p)
+    review.classify(p)
+    assert groups[0]['link'] == 'exact' and groups[0]['feature_ids'] == ['H001']
+    assert groups[0]['initial_link'] == 'conflict'
+    assert groups[1]['link'] == 'conflict' and groups[1]['feature_ids'] == []

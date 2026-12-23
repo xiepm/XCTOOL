@@ -1529,6 +1529,10 @@ class PlanDialog(Dialog):
         a = receipt.get("analysis", {})
         self.row("treeFeat", a.get("part_name", "当前工件"), "实体 %s；mm；固定 +Z" % a.get("body_tag", "?"))
         self.row("treeFeat", "实体尺寸", " × ".join("%.3f" % v for v in a.get("size", [])))
+        if receipt.get('face_review'):
+            import WorkbenchFaceReview
+            for title,detail in WorkbenchFaceReview.summary(receipt['face_review']):
+                self.row('treeFeat',title,detail)
         kind_labels=dict(closed_pocket='封闭型腔',open_pocket='开放型腔',blind_bore_floor='盲孔底',
             circular_boss_top='圆柱凸台顶',platform_with_islands='含凸台平台',horizontal_region='水平区域',
             boss_or_top_plane='凸台 / 顶面',curved_surface_region='曲面区域')
@@ -1612,7 +1616,7 @@ class PlanDialog(Dialog):
                         if process.get('alternatives'):
                             self.row('treeOper','跨库尺寸初筛 · 未套用',' / '.join(x['table']+' L'+str(x['line']) for x in process['alternatives'][:3]))
                         for step in process['stages']:
-                            self.row('treeOper',step['title'],step['template']+' / '+step['subtype']+' · '+(step.get('tool') or '刀具未绑定'))
+                            self.row('treeOper',step['title'],step['template']+' / '+step['subtype']+' · '+(step.get('tool') or ('按下列候选自动选刀' if process.get('tool_candidates') else '刀具未绑定')))
                         if process.get('tool_class'):
                             self.row('treeOper','主要刀具 · '+process['tool_class'],' / '.join(process['tool_candidates']) or '无已核尺寸候选')
                         if process['limits']:self.row('treeOper','适用条件',' · '.join(process['limits']))
@@ -1662,7 +1666,11 @@ class PlanDialog(Dialog):
                 self.row('treeFeat','当前装夹 +Z · 按面去重','精确 %d · 归入已有实例 %d · 组合 %d · 待核对 %d'%(
                     sum(g['link']=='exact' for g in registry.values()),sum(g['link']=='contained' for g in registry.values()),
                     sum(g['link']=='composite' for g in registry.values()),sum(g['link'] in ('unassigned','conflict') for g in registry.values())))
+                openings=[set(i['face_tags']) for i in receipt.get('face_review',{}).get('open_profiles',[])]
                 for g in registry.values():
+                    if g['face_tags'] and any(set(g['face_tags'])<=tags for tags in openings):
+                        self.row('treeFeat','开口圆弧 · 轮廓待匹配','NX 原始建议 '+' / '.join(g['types'])+' · 已排除钻孔 · 面 '+str(g['face_tags']))
+                        continue
                     link={'exact':'同面','contained':'从属','composite':'分属多项','conflict':'冲突','unassigned':'未归属'}.get(g['link'],'复核')
                     self.row('treeFeat',link+' · '+(' / '.join(g['feature_ids']) or '待核对'),
                              ' / '.join(g['types'])+' · 面 '+str(g['face_tags']))

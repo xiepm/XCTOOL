@@ -56,6 +56,32 @@ def _lip(a,fs,es,c,e,axis,sign,bound):
     _require(plane['uf_type']==22 and _near(plane['normal'][axis],sign) and _near(plane['point'][axis],bound))
     return rim['tag'],gap,point
 
+def _bore_parameters(plan,tags):
+    nr=plan['nx_feature_recognition']
+    key=sorted(tags)
+    same=[g for g in nr['features'] if sorted(g['face_tags'])==key]
+    review=plan.get('face_review') or {}
+    candidates=[g for g in review.get('groups',[]) if sorted(g['face_tags'])==key and g['type']=='STEP1HOLE']
+    if same:
+        values=_native(nr,tags,'STEP1HOLE')
+        # A valid independent observation may come from the reverse side.
+        # Never prefer an inconsistent diameter or depth to the original scan.
+        for g in candidates:
+            _require(not g.get('inconsistent'))
+            p=g.get('parameters',{}).get('values',{})
+            for field in ('DIAMETER_1','DEPTH','X_POSITION','Y_POSITION'):
+                if field in p:_require(_near(p[field],values[field]))
+        return values
+    _require(nr['status']=='ok' and nr['restored'] and not review.get('errors')
+             and review.get('scanned')==len(plan['analysis']['faces']))
+    g,=candidates
+    _require(not g.get('inconsistent') and not g['parameters']['errors']
+             and sorted(g['seeds'])==key and not any(
+                 set(t['face_tags']) & set(tags) and any(o['type'].startswith(('STEP','HOLE','THREAD'))
+                 for o in t['observations']) for t in nr['features']))
+    return g['parameters']['values']
+
+
 def _vertical(plan,item,fs,es):
     a=plan['analysis']
     tag,=item['face_tags']
@@ -78,7 +104,7 @@ def _vertical(plan,item,fs,es):
     tags=[tag,top,bottom]
     nr=plan['nx_feature_recognition']
     _require(len(set(tags))==3 and not any(q['face_tag'] in tags for q in nr['threads']))
-    n=_native(nr,tags,'STEP1HOLE')
+    n=_bore_parameters(plan,tags)
     _require(_same([n[t+'_POSITION']for t in 'XYZ'],origin)
              and _same([n[t+'_ORIENTATION_D']for t in 'XYZ'],[0,0,-1])
              and _same([n['DEPTH'],n['DIAMETER_1']],[Z-z,2*c['radius']]))
@@ -158,6 +184,12 @@ def notes(plan):
     q=plan.get('process_lookup') or {}
     items=q.get('items',[])
     cores=[t for t in items if t.get('dimensions',{}).get('rim_face_tags') and t.get('level')=='P4']
+    review=plan.get('face_review')
+    if review:
+        import WorkbenchFaceReview
+        summary=WorkbenchFaceReview.summary(review)
+        notes=['正面通孔 %d 个，孔口倒角另加工。侧孔需另设基准，未推断螺纹。'%len(cores)] if cores else []
+        return notes+[' · '.join(row) for row in summary if row[0] in ('开口圆弧通槽','换向加工')]
     if not cores:return []
     a=plan['analysis'];nr=plan['nx_feature_recognition']
     fs={f['tag']:f for f in a['faces']}
