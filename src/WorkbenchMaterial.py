@@ -95,6 +95,8 @@ def run(part, setup, ops, nx, session, folder):
                 flush()
                 can, why = op.CanGenerateIpw()
                 if not can and why == nx.CAM.Operation.GenerateIpwStatus.NoPath:
+                    from WorkbenchCurrent import require_parametric
+                    require_parametric([op],nx)
                     setup.GenerateToolPath([op])
                     if not valid_path(op):
                         raise RuntimeError('上游 IPW 后重算未生成有效刀路：' + op.Name)

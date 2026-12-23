@@ -1,0 +1,56 @@
+{
+  "scope": "fixed_axis_simulation",
+  "production_release": false,
+  "simulation_clear": false,
+  "setups": [
+    "+Z"
+  ],
+  "steps": [
+    {
+      "name": "DEMO",
+      "region": "钻孔",
+      "axis": "+Z",
+      "number": 1,
+      "diameter_mm": 4,
+      "tool": "D4",
+      "length_mm": 10
+    }
+  ],
+  "tool_changes": 0,
+  "tools": 1,
+  "virtual": 0,
+  "initial_stock": [
+    2,
+    4
+  ],
+  "blank_mm3": 1000,
+  "nominal_mm3": 820,
+  "ipw_mm3": 845,
+  "checks": [
+    {
+      "offset_mm": 0.18,
+      "face_count": 9,
+      "sample_count": 200,
+      "stock": 2,
+      "missing": 0,
+      "boundary_or_nonmanifold_edges": 0
+    },
+    {
+      "offset_mm": 0.06,
+      "face_count": 9,
+      "sample_count": 200,
+      "stock": 4,
+      "missing": 0,
+      "boundary_or_nonmanifold_edges": 0
+    }
+  ],
+  "passages": [
+    {
+      "feature_id": "DEMO_BORE",
+      "diameter_mm": 4,
+      "clear_diameter_mm": 0,
+      "radial_margin_mm": 0.06,
+      "passed": false
+    }
+  ]
+}

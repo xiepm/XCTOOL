@@ -88,7 +88,25 @@ def _bevel(body,f,links):
                 support_face_tags=sorted([u['tag'],v['tag']]))
 
 
+def supported_transitions(candidates):
+    # A wide planar web between two narrow 45-degree chamfers also
+    # satisfies the local four-edge test. Avoid inverting face ownership.
+    by_tag={v['face_tag']:v for v in candidates if v['entity']=='chamfer'}
+    for row in candidates:
+        if row['entity']=='chamfer':
+            support=row['support_face_tags']
+            if len(support)==2 and all(
+                k in by_tag and row['face_tag'] in by_tag[k]['support_face_tags'] and
+                by_tag[k]['size_mm']+EPS<row['size_mm'] for k in support):
+                continue
+        yield row
+
+
 def transitions(body,items):
+    yield from supported_transitions(list(_candidates(body,items)))
+
+
+def _candidates(body,items):
     for tag,f in sorted(body.faces.items()):
         if tag in body.invalid or f['uf_type'] not in (16,22) or len(body.adj[tag])!=4:continue
         if set(body.adj[tag].values())&body.invalid:continue

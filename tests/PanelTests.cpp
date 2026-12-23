@@ -125,6 +125,10 @@ int main() {
         Invoke(liveWindow,L"特征与工艺");
         Expect(FindControl(liveWindow,L"XCTOOL 自动编程") && !FindControl(liveWindow,L"模圣自动编程"),"XC provider labels");
         Expect(FindControl(liveWindow,L"切换加工基准")!=nullptr,"MCS selection on programming page");
+        Invoke(liveWindow,L"显示本批刀路");
+        Expect(last==L"v4.show_current","display current paths");
+        Invoke(liveWindow,L"定位残料面");
+        Expect(last==L"v4.stock_faces","locate material");
         Invoke(liveWindow,L"查看本批检查报告");
         Expect(last==L"v4.current_report","current-part inspection results");
         Invoke(liveWindow,L"打开工序模板");

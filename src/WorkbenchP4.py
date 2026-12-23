@@ -194,6 +194,18 @@ def extended_drill(d):
                  dimensions_mm=dict(D=dia,FL=fl,L=total,R=0.),sourcekind='drill',family='drill',
                  point_angle=140.,coolant_through=True,inventory='VIRTUAL_VENDOR',builder='CreateDrillStdToolBuilder')]
 
+def library_drill(t):
+    if t['selected_id'].startswith('virtual:') or not t.get('sha256'):return False
+    import xc_hole_tools as holes
+    source=[v for v in holes.catalog(t['source'])['tools'] if v['selected_id']==t['selected_id']]
+    if (len(source)!=1 or source[0]['family']!='drill' or source[0]['reasons'] or
+        any(source[0][k]!=t[k] for k in ('name','sha256','dimensions_mm','codes','fields')) or
+        t['point_angle']!=source[0]['fields']['230']['value']):
+        raise ValueError('钻头与来源刀库记录不符，停止绑定')
+    holes.check_drill_label(t['name'],t['dimensions_mm']['D'])
+    return True
+
+
 def create_drill(ctx,nx,t,number,plan):
     import complex_cam as cc,xc_assembly_binding as assembly
     setup=ctx['setup'];g=setup.CAMGroupCollection;name='P4_'+t['name']
@@ -211,8 +223,15 @@ def create_drill(ctx,nx,t,number,plan):
         for k,v in fields.items():
             if abs(float(getattr(b,k).Value)-v)>1.e-5:raise ValueError('drill mismatch '+k)
     rb=assembly.apply(ctx['part'],setup,tool,t,plan,cc)
-    tool.SetUserAttribute('XC_TEST_VENDOR',-1,t['source'],nx.Update.Option.Now)
-    ctx['tool_readback'].append(dict(name=name,source_id=t['selected_id'],parameters=fields,assembly=rb,inventory='virtual'))
+    linked=library_drill(t)
+    if linked:
+        tool.SetUserAttribute('XC_TOOL_SOURCE_ID',-1,t['selected_id'],nx.Update.Option.Now)
+        if tool.GetStringUserAttribute('XC_TOOL_SOURCE_ID',-1)!=t['selected_id']:
+            raise ValueError('刀库来源写入失败')
+    else:
+        tool.SetUserAttribute('XC_TEST_VENDOR',-1,t['source'],nx.Update.Option.Now)
+    ctx['tool_readback'].append(dict(name=name,source_id=t['selected_id'],parameters=fields,assembly=rb,
+        inventory='LIBRARY_NOT_MEASURED' if linked else 'virtual'))
     cc._finish_new_tool_registers(tool,number,nx.UF.UFSession.GetUFSession())
     ctx['tools'][t['selected_id']]=tool
 

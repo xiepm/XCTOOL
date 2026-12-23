@@ -350,6 +350,8 @@ def apply(c,state,part,nx,session,live,values):
             record.update(native_verified=True,committed=True)
             tool.SetUserAttribute(ATTRIBUTE,-1,bound['plan']['plan_sha256'],nx.Update.Option.Now)
             evidence.append(dict(tag=int(tool.Tag),name=tool.Name,readback=record))
+        from WorkbenchCurrent import require_parametric
+        require_parametric(affected,nx)
         if affected:setup.GenerateToolPath(affected)
         checked=check(setup,affected,nx)
     except Exception:

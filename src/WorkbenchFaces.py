@@ -236,7 +236,7 @@ def choose_marker(nx,ui,spheres,base,default=None,note=None):
         return spheres.get(int(objs[0].Tag)) if len(objs)==1 else None
     def refresh(_):
         point=selected()
-        if blocks:blocks['labelStatus'].Label=('X %.6g    Y %.6g    Z %.6g mm'%point if point else '请在图形区点选推荐球。')
+        if blocks:blocks['labelStatus'].Label=('X %.6g    Y %.6g    Z %.6g mm'%tuple(0. if abs(v)<1e-9 else v for v in point) if point else '请在图形区点选推荐球。')
         return 0
     def accept():
         point=selected()

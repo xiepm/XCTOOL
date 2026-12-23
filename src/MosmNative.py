@@ -395,6 +395,8 @@ def dispatch(action,selected,live,c,nx,session,part,context=None):
     if action!='batch':
         require(state.get('records')==snap,'请先读取新增工序并复核清单，工序或刀路有变化')
     if action=='generate':
+        from WorkbenchCurrent import require_parametric
+        require_parametric(ops,nx)
         setup.GenerateToolPath(ops)
         snap=inspect(ops,nx.CAM,uf,index)
         for op,record in zip(ops,snap):

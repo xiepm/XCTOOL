@@ -1,0 +1,101 @@
+"""Inspection panel for orthogonal fixed-axis paths. No production release."""
+import json
+import math
+from html import escape
+
+LABELS={(1,0,0):'+X',(-1,0,0):'−X',(0,1,0):'+Y',(0,-1,0):'−Y',(0,0,1):'+Z'}
+REGIONS={'BACK':'背面找平','LEFT':'左侧壁与台肩','RIGHT':'右侧壁与台肩','TOP':'顶面找平',
+         'FLANGE':'翼板外形与倒角','WEB':'腹板开粗','REST_WEB':'腹板精修',
+         'REST_LEFT':'左台肩清根','REST_RIGHT':'右台肩清根','REST_RADIUS':'底角圆弧'}
+
+
+def describe(name):
+    key=name.removeprefix('SRC_')
+    if key.startswith('BORE_R'):return '螺旋下刀铣通孔'
+    if key.startswith('REST_BORE'):return '大孔侧壁精修'
+    return REGIONS.get(key,'定心' if key.endswith('_01') else '钻孔')
+
+
+def summarize(folder,plan,state,info):
+    from WorkbenchCurrent import source_entries,require
+    raw=state[state['final_verification']]
+    fine=json.loads((folder/state['final_verification']/'fine.json').read_bytes())
+    tools={v['source_id']:v for v in state['tools']}
+    entries={v['name']:v for v in source_entries(state)}
+    names=info['operations']
+    require(len(entries)==len(names) and set(entries)==set(names)==set(raw['motion']['operations']),
+            '有未覆盖的刀轨，无法汇总')
+    used={e['tool'] for e in entries.values()}
+    require(set(tools)==used and len(tools)==len(state['tools']),'刀具来源与回读不一致')
+    ids=[int(v['parameters']['TlNumberBuilder']) for v in tools.values()]
+    require(min(ids)>0 and len(set(ids))==len(ids),'刀号重复或未绑定')
+    virtual=sum(k.startswith('virtual:') or t.get('inventory')=='virtual' for k,t in tools.items())
+    changes=0
+    steps=[]
+    setups=[]
+    for name in names:
+        ev=entries[name]
+        tool=tools[ev['tool']]
+        motion=raw['motion']['operations'][name]
+        axis=LABELS[tuple(motion['axis'])]
+        number=int(tool['parameters']['TlNumberBuilder'])
+        require(motion['clear'] and motion['points']>0 and
+                tuple(ev.get('axis') or ev['segment']['axis'])==tuple(motion['axis']),'装夹方向或刀位不一致')
+        if not setups or setups[-1]!=axis:setups.append(axis)
+        if steps and steps[-1]['number']!=number:changes+=1
+        steps.append(dict(name=name,region=describe(name),axis=axis,number=number,
+                          diameter_mm=tool['parameters']['TlDiameterBuilder'],
+                          tool=tool.get('source_name',tool['name']),length_mm=round(ev['length'],3)))
+    samples=[raw['residual'],fine]
+    scans=[{k:v[k] for k in ('offset_mm','face_count','sample_count','stock','missing','boundary_or_nonmanifold_edges')}
+           for v in samples]
+    stock=state['profile']['blank']
+    blank=math.prod(stock[i+3]-stock[i] for i in range(3))
+    nominal=plan['analysis']['native_volume_mm3']
+    measured=raw['mesh']['volume_mm3']
+    require(0<nominal<blank and 0<measured<blank,'材料体积异常')
+    ports=state['passages']
+    require(ports and len(ports)==sum('through' in r['kind'] for r in state['rows']),'通孔复核不完整')
+    clear=(not info['held'] and not info['warnings'] and not virtual and info['unresolved']==[]
+           and all(h['passed'] for h in ports) and not info['replay']['pending']
+           and not info['replay']['transient'] and set(info['replay']['passed'])==set(names)
+           and not any(v['missing'] or v['stock'] or v['boundary_or_nonmanifold_edges'] for v in scans))
+    return dict(scope='fixed_axis_simulation',production_release=False,simulation_clear=clear,
+                setups=setups,steps=steps,tool_changes=changes,tools=len(tools),virtual=virtual,
+                checks=scans,initial_stock=state['planar_recut']['initial'],passages=ports,
+                blank_mm3=blank,nominal_mm3=nominal,ipw_mm3=measured)
+
+
+def lines(c):
+    holes=c['passages']
+    b=c['initial_stock']
+    f=c['checks']
+    return ['装夹方向 '+' → '.join(c['setups'])+' · %d 把刀，虚拟 %d，换刀 %d 次'%(c['tools'],c['virtual'],c['tool_changes']),
+            '残料点 '+ '　'.join('%g mm 档 %d → %d'%(q['offset_mm'],n,q['stock']) for n,q in zip(b,f)),
+            '通孔出口 %d/%d 畅通 · 复查 %d 个面 · 两档疑似缺料 %d / %d'%(
+                sum(v['passed'] for v in holes),len(holes),f[1]['face_count'],f[0]['missing'],f[1]['missing']),
+            '固定轴导入刀轨，改动后请用干净副本重跑星标，勿用 NX 生成全部重算。']
+
+
+def html(c):
+    if not c:return ''
+    def table(head,rows):
+        return '<table><tr>'+''.join('<th>'+h+'</th>' for h in head)+'</tr>'+''.join(
+            '<tr>'+''.join('<td>'+escape(str(v))+'</td>' for v in row)+'</tr>' for row in rows)+'</table>'
+    b=c['initial_stock']
+    checks=table(['采样偏移','采样面','探测点','补前残料','补后残料','疑似缺料','网格异常边'],
+        [('%g mm'%q['offset_mm'],q['face_count'],q['sample_count'],n,q['stock'],q['missing'],
+          q['boundary_or_nonmanifold_edges']) for n,q in zip(b,c['checks'])])
+    tools=table(['方向','工序','加工区域','刀号','刀具','实际建模直径 mm','切削长度 mm'],
+        [(v['axis'],v['name'],v['region'],'T%d'%v['number'],v['tool'],'%g'%v['diameter_mm'],'%.2f'%v['length_mm']) for v in c['steps']])
+    bore=table(['孔位','模型直径 mm','网格净通径 mm','径向判据 mm','贯通'],
+        [(h['feature_id'],'%g'%h['diameter_mm'],'%.4f'%h['clear_diameter_mm'],h['radial_margin_mm'],
+          '通过' if h['passed'] else '待检查')for h in c['passages']])
+    status='当前工程仿真检查通过' if c['simulation_clear'] else '有项目待复核'
+    preview=''.join('<p>'+escape(s)+'</p>' for s in lines(c))
+    return f"""<section><b>{status}　·　固定轴支架</b>{preview}
+    <p>毛坯 {c['blank_mm3']:.2f} mm³　目标 {c['nominal_mm3']:.2f} mm³　剩余实体 {c['ipw_mm3']:.2f} mm³　
+    网格体积差 {c['ipw_mm3']-c['nominal_mm3']:+.3f} mm³</p>{checks}
+    <p>两档均针对同一份 NX 原生 IPW。采样零异常仍受网格分辨率限制。刀具来自刀库和厂家目录，未核对实物。</p></section>
+    <section><b>通孔出口</b><p>将全部 IPW 三角面投影到孔轴法平面，检查孔内遮挡。径向判据仅用于仿真，不代表图纸公差。</p>{bore}</section>
+    <section><b>装夹顺序与选刀</b><p>每个方向独立校核模拟底板。未模拟换装、机床运动以及工序间转位。实际定位、夹紧和刀柄伸出需现场复核。刀名与建模尺寸分列，名称中的数字不可代替刀库尺寸。</p>{tools}</section>"""

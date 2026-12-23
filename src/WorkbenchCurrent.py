@@ -25,6 +25,7 @@ def source_entries(result):
     steps=[q for row in result['rows'] for stage in row['native']
            for q in stage['attempts'] if q.get('retained')]
     steps.extend(q for q in csv.get('steps',[]) if q.get('retained'))
+    steps.extend(result.get('auxiliary',[]))
     if result.get('stock'):steps.append(result['stock'])
     steps.extend(q for q in result.get('repair',[]) if not q.get('error') and q.get('name') in result['operations'])
     return steps
@@ -104,6 +105,9 @@ def replay_current(part,nx,body,ops,result,folder,old_bodies):
         else:
             seg=row.get('segment')
             guards=None if seg and seg['axis'][2]<=.999999 else plates
+            if row.get('guard_tag'):
+                guards=[b for b in part.Bodies if int(b.Tag)==row['guard_tag']]
+                require(len(guards)==1,'方向底板缺失')
             original=row.get('clsf_sha256') or export(op,dest/(name+'_before.cls'))
             check=qc.check_import(part,nx,op,body,guards,dest,seg)
             require(inventory()==baseline,'临时检查体或工序未能恢复')
@@ -211,6 +215,8 @@ def generate(ctx,nx,root,*,batch_directory=None):
         held=[q['feature_id']for q in result['rows'] if q.get('status')!='PATH']
         detail=summarize(result)
         held.extend(detail['pending'])
+        if result.get('stock_error'):held.append('毛坯开粗 · '+str(result['stock_error']))
+        held.extend('通孔未贯通 · '+v['feature_id'] for v in result.get('passages',[]) if not v['passed'])
         covered={v['feature_id'] for v in routed['process_lookup']['items'] if v['level']!='P5'}
         held.extend(v['feature_id'] for v in plan['process_lookup']['items'] if v['feature_id'] not in covered)
         import WorkbenchRimBores
@@ -224,6 +230,9 @@ def generate(ctx,nx,root,*,batch_directory=None):
             anchors=[g for g in datum.frames(setup) if g.Tag==source_binding['mcs_tag']]
             require(len(anchors)==1,'来源加工基准已失效')
             datum.remember(part,nx,anchors[0])
+        if result.get('profile') and result.get('passages'):
+            import WorkbenchFixedReport as fixed
+            info['fixed_axis']=fixed.summarize(folder,routed,result,info)
         info['part_name']=str(part.Leaf)
         info['report_sha256']=write_report(folder,info)
         (folder/'current.json').write_text(json.dumps(info,ensure_ascii=False,indent=2),'utf8')
@@ -268,9 +277,15 @@ def finish(ctx,nx):
     lines.append('补加工 %d 道 · %s'%(info['recut_count'],info['recut']))
     if info['unresolved'] is None or info['unresolved']:lines.append('刀位或干涉复核未完成，请查看明细。')
     scan=info['scan']
-    lines.append('初检采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
+    lines.append('最终采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
         '未查' if v is None else v for v in scan.values()))
     if info['held']:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
+    if info.get('fixed_axis'):
+        import WorkbenchFixedReport as fixed
+        c=info['fixed_axis']
+        lines[0]+=' · '+('仿真检查通过' if c['simulation_clear'] else '待复核')
+        lines[1]='工作台 → 特征与工艺 → 显示本批刀路。请检查后自行保存。'
+        lines.extend(fixed.lines(c))
     catalog=active_catalog(folder)
     if catalog:lines.append('厂家目录刀具 · '+'、'.join(t['name'] for t in catalog)+' · 实物待核')
     return lines+['点“查看本批检查报告”核对逐道结果。含模拟装夹，未放行。','回执 · '+str(folder/'current.json')]
@@ -306,6 +321,7 @@ def write_report(folder,info):
             parts.append('<tr><td>'+escape(t['name'])+'</td><td>'+desc+'</td></tr>')
         extra='<section><b>厂家目录补充刀具（mm）</b><p>目录尺寸已经回读。库存、夹持和切削参数待核。沉孔刀尖按外包圆柱作干涉检查。</p><table>'+''.join(parts)+'</table></section>'
     rows=[]
+    axes={s['name']:s['axis'] for s in info.get('fixed_axis',{}).get('steps',[])}
     for name in info['operations']:
         q=data['checks'][name]
         g=q.get('gouge',{})
@@ -317,6 +333,7 @@ def write_report(folder,info):
         result='通过' if name in replay['passed'] and q['verified'] else '未通过'
         axis=(q.get('cycle') or {}).get('axis')
         guard='方向底板' if axis and axis[2]<=.999999 else '测试底板'
+        if name in axes:guard=axes[name]+' 模拟底板'
         cells=[name,label,result,'一致' if q.get('path_unchanged') and q.get('matched') else '待查',
                g.get('gouges','未查'),g.get('holder_collisions','未查'),guard]
         css='err' if result!='通过' else 'review' if status else ''
@@ -326,6 +343,8 @@ def write_report(folder,info):
     summary='　'.join(label+' '+num(scan[key]) for label,key in
                     [('残料点','stock'),('疑似缺料点','missing'),('IPW 异常边','boundary_or_nonmanifold_edges')])
     motion='刀位分析未见未决项' if info['unresolved']==[] else '刀位分析仍有未决项'
+    import WorkbenchFixedReport as fixed
+    detail=fixed.html(info.get('fixed_axis'))
     text=f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>XCTOOL · 本批检查报告</title>
@@ -336,10 +355,10 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.6.10　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.7.0　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
-<section><b>材料去除采样</b>　{escape(summary)}
+{detail}<section><b>材料去除采样</b>　{escape(summary)}
 <p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{escape('、'.join(info['held']) or '本次未记录')}</p>
 这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
 {comparison}{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
@@ -361,3 +380,43 @@ def report_file(state,root):
             hashlib.sha256(path.read_bytes()).hexdigest()==event['result'].get('report_sha256'),
             '本批报告不存在或已改变，请核对原始回执')
     return path
+
+def inspection_action(action,part,session,state,root):
+    """Only use live CAM operations still bound to this batch. Never regenerate."""
+    from WorkbenchMaterial import valid_path
+    folder=report_file(state,root).parent
+    info=state['xc_last_execution']['result']
+    require(part and session.Parts.Display and part.Tag==session.Parts.Display.Tag==info['part_tag']
+            and str(part.Leaf)==info['part_name'],'请切回生成时的工作部件，重开后请在导航器查看')
+    records=json.loads((folder/'stages.json').read_bytes())
+    entries={q['name']:q for q in source_entries(records)}
+    expected=info['operations']
+    ops=[v for v in part.CAMSetup.CAMOperationCollection if v.Name in expected]
+    indexed={op.Name:op for op in ops}
+    require(len(indexed)==len(ops)==len(expected) and set(indexed)==set(expected) and
+            all(valid_path(op) and op.Name in entries and
+                abs(op.GetToolpathCuttingLength()-entries[op.Name]['length'])<.0001 for op in ops),
+            '当前刀路状态或长度已变，请重新检查')
+    if action=='show_current':
+        for name in expected:session.CAMSession.PathDisplay.ShowToolPath(indexed[name])
+        return ['已显示本批 %d 道刀路 · 可在程序顺序中点选单道回放'%len(ops)]
+    raw=records[records.get('final_verification','original')]
+    require(raw.get('residual',{}).get('faces'),'本批无有效材料对照，请查看报告')
+    faces={int(f.Tag):f for b in part.Bodies if not b.IsBlanked for f in b.GetFaces()}
+    scans=[raw['residual']]
+    fine=folder/records.get('final_verification','original')/'fine.json'
+    if fine.is_file():scans.append(json.loads(fine.read_bytes()))
+    require(all(set(map(int,s['faces']))<=set(faces) and s['mesh_sha256']==raw['mesh']['file_sha256']
+                for s in scans),'面集合或 IPW 已变化，请重新复核')
+    tags={int(k) for s in scans for k,q in s['faces'].items() if q['stock'] or q['missing']}
+    for f in faces.values():f.Unhighlight()
+    for tag in tags:faces[tag].Highlight()
+    return ['生成时的材料采样 · '+('已标出 %d 个残料或疑似缺料面'%len(tags) if tags else
+             '未检出残料或疑似缺料点。可点“显示本批刀路”查看轨迹。')]
+
+
+def require_parametric(ops,nx):
+    for op in ops:
+        if (op.HasUserAttribute('XC_SOURCE',nx.NXObject.AttributeType.String,-1)
+                and op.GetStringUserAttribute('XC_SOURCE',-1)=='XCTOOL fixed-axis CLSF'):
+            raise ValueError('本批含固定轴导入刀轨。请保留原刀路，在干净副本中用星标重新编程。')

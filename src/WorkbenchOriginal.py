@@ -388,7 +388,8 @@ def orient(ctx,nx,seg,a):
         node=g.CreateGeometry(parent,'mill_planar',sub,cam.NCGroupCollection.UseDefaultName.FalseValue,a['name']+'_'+sub)
         setup.SetTemplateStatus([node],False,False);return node
     mcs=make(ctx['wp'],'MCS')
-    cs=part.CoordinateSystems.CreateCoordinateSystem(nx.Point3d(0.,0.,0.),nx.Vector3d(*u),nx.Vector3d(*v))
+    origin=seg.get('local_origin',[0.,0.,0.])
+    cs=part.CoordinateSystems.CreateCoordinateSystem(nx.Point3d(*origin),nx.Vector3d(*u),nx.Vector3d(*v))
     high=sum(ctx['bounds'][j+(3 if t>0 else 0)]*t for j,t in enumerate(axis))+ctx['cfg']['stock_top']+ctx['cfg']['clearance']
     pl=part.Planes.CreatePlane(nx.Point3d(*(t*high for t in axis)),nx.Vector3d(*axis),nx.SmartObject.UpdateOption.AfterModeling)
     with cc._core._builder(g.CreateMillOrientGeomBuilder(mcs))as b:
@@ -894,6 +895,11 @@ def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
     if mixed and (not whole or len(mixed)!=1):raise ValueError('混合孔表仅用于整件单孔复查')
     cycle_sources={cycles.drills.uid(a) for r0 in mixed for a in r0['stages']}
     extra=prepare(r,rows)
+    if whole and not csv_frames:
+        import WorkbenchBracket as bracket
+        profile=bracket.profile(r)
+        if profile:
+            return bracket.run(part,nx,r,folder,rows,result,profile)
     result['stock_targets']=p4.extra_regions(r)
     if csv_frames:
         if not cycle:

@@ -301,7 +301,7 @@ def inventory(c,state):
 
 def summary(c,state):
     selected=selections(c,state)
-    lines=['XCTOOL · V1/V3/V6/V9 刀库 / 单实体 / 六向识别，绝对 +Z 编程。未验证的模板只供预览']
+    lines=['XCTOOL · V1/V3/V6/V9 刀库 / 单实体 / 六向识别，常规 +Z 与已核定轴支架。未验证的模板只供预览']
     lines += [ROLES[k]+'：'+v+('（已确认）' if k in state.get('xc_selection',{}) else '（XC 默认）') for k,v in selected.items()]
     saved=state.get('xc_selection',{}).get('tool_library',{})
     if saved.get('origin')=='dedicated':

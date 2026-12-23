@@ -375,6 +375,31 @@ def _dialog(c,state,live,nx,quick,review):
 
 
         def _populate(self,receipt):
+            import WorkbenchBracket as bracket
+            self.bracket=None
+            if (receipt.get('process_lookup') and receipt.get('analysis') and
+                    receipt.get('config',{}).get('setup_binding') and not receipt.get('queue_edit_base')):
+                self.bracket=bracket.profile(receipt)
+            if self.bracket:
+                for key,nodes in self.nodes.items():
+                    for node in nodes:self.blocks[key].DeleteNode(node)
+                    nodes.clear()
+                a=receipt['analysis']
+                self.row('treeFeat',a['part_name'],'固定轴支架 · %d 个面 · 毫米'%len(a['faces']))
+                self.row('treeFeat','实体尺寸',' × '.join('%g'%v for v in a['size']))
+                self.row('treeFeat','毛坯',' × '.join('%g'%(self.bracket['blank'][i+3]-self.bracket['blank'][i]) for i in range(3)))
+                self.row('treeFeat','工艺来源',library+' · 自动选刀与 P4 补充工艺')
+                for k,v in bracket.preview(receipt,self.bracket):self.row('treeOper',k,v)
+                for item in receipt['process_lookup']['items']:
+                    if item['level']=='REF':continue
+                    d=item['dimensions']
+                    self.row('treeFeat',item['feature_id']+' · '+item['label'],
+                             '直径 %g · 深 %g mm'%(d['diameter_mm'],d['depth_mm']))
+                if receipt.get('face_review'):
+                    import WorkbenchFaceReview
+                    for title,line in WorkbenchFaceReview.summary(receipt['face_review']):
+                        self.row('treeFeat',title,line)
+                return
             super()._populate(receipt)
             import WorkbenchRimBores
             if not receipt.get('face_review'):
@@ -440,7 +465,10 @@ def _dialog(c,state,live,nx,quick,review):
                     notes=WorkbenchRimBores.notes(self.c.plan or {})
                     if notes:self.blocks['label3'].Label='确认后生成到当前工程 · '+notes[0]
                     review=(self.c.plan or {}).get('face_review',{})
-                    if review.get('open_profiles'):
+                    if getattr(self,'bracket',None):
+                        self.blocks['labelInfo'].Label='当前工程 · 固定轴支架 · 零点 (%g, %g, %g)'%tuple(0. if abs(v)<1.e-9 else v for v in self.c.plan['config']['mcs_origin'])
+                        self.blocks['label3'].Label='确定后生成固定轴刀轨，按余量补加工并复核。模拟装夹，请另存。'
+                    elif review.get('open_profiles'):
                         self.blocks['label3'].Label='仅生成已匹配工序 · 开口圆弧按轮廓复核，孔口倒角与侧孔另加工。'
                 return
             if self.whole_mode():
@@ -517,7 +545,9 @@ def _dialog(c,state,live,nx,quick,review):
             elif not self.error and (self.c.plan or {}).get('status')=='template_review':
                 self.blocks['label3'].Label='刀库 '+library+' · 五级检索结果见特征及工序列表，取消返回。' if context.plan.get('process_lookup') else '刀库 '+library+' · 仅匹配预览'
             elif not self.error:self.blocks['label3'].Label='刀库：'+library+'；'+('含外形模板：'+xc.selections(c,state)['shape'] if 'shape' in context.automatic_sources else '外形模板未启用')+'；'+('继承 NX 毛坯 / 安全平面' if (context.setup_binding or {}).get('blank') else '检查毛坯参数')+'；刀柄绑定 '+str(len(state.get('xc_tool_assemblies',{})))+' 把；螺纹孔 '+str(len(state.get('xc_threads',{}).get('bindings',[])))+' 个。应用或确定才生成。'
-            if not self.error:self.planar_controls()
+            if not self.error:
+                self.planar_controls()
+                if self.current_mode():self.refresh_queue_control()
     if quick:
         import xc_setup_binding as sb
         context.body=sb.selected_target(context.part,nx,context.setup_binding)

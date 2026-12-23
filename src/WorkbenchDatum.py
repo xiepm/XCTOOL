@@ -180,6 +180,8 @@ def recalculate(part,nx):
     batch=output(setup,nx)
     require(batch,'未找到完整的 XCTOOL 工序组，请核对程序及几何视图')
     _,out,_,ops=batch
+    from WorkbenchCurrent import require_parametric
+    require_parametric(ops,nx)
     source=resolve(part,nx,setup)
     require(same_frame(describe(setup,source,nx),describe(setup,out,nx)),
             '当前基准与已有刀路不一致，未重算。请检查 SRC_MCS 和来源基准。')

@@ -174,6 +174,8 @@ def tool_numbers(action,state,nx,session,part,live,c,selected,provider='MOSHENG'
             for k,v in [('T',1038),('H',1040),('D',1041)]:
                 uf.Param.SetIntValue(op.Tag,v,int(uf.Param.AskIntValue(tool.Tag,v)))
                 m.require(uf.Param.AskIntValue(op.Tag,v)==uf.Param.AskIntValue(tool.Tag,v),'工序刀号/补偿回读不一致')
+        from WorkbenchCurrent import require_parametric
+        require_parametric(affected,nx)
         if affected:setup.GenerateToolPath(affected)
         after=m.inspect(ops,nx.CAM,uf,idx)
         m.require(not m.conflicts(after),'仍有刀号冲突')
@@ -525,6 +527,10 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
     def done(lines):
         m.write_json(path,state)
         return [row(state['preferred_provider'],'@provider'),library_status()]+[row(s) for s in lines]
+    if action in ('show_current','stock_faces') and provider=='XCTOOL':
+        from WorkbenchPaths import XC
+        import WorkbenchCurrent as current
+        return done(current.inspection_action(action,part,session,state,XC))
     if action=='current_report' and provider=='XCTOOL':
         from WorkbenchPaths import XC
         import WorkbenchCurrent as current
