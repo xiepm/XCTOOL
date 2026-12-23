@@ -409,6 +409,9 @@ def search(cfg,r,bound,context=None,*,recipes=()):
             except (KeyError,ValueError,IndexError,TypeError):return fallback('多岛边界、顶面或最小通道待核')
         if key in review.get('unresolved_ids',[]) or not set(tags).issubset(faces):
             return fallback('面归属未确定')
+        if kind=='through_bore' and d.get('rim_face_tags'):
+            flags.append('板厚 %g，直孔段 %g，入口 C%g，出口 C%g。倒角另行复核，未推断螺纹'%(
+                d['depth_mm'],d['cylinder_length_mm'],d['entry_chamfer_mm'],d['exit_chamfer_mm']))
         if rule and kind!='exterior':
             failure=evidence(rule,kind,d)
             if failure:return fallback(failure)
@@ -612,7 +615,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                      item.get('block_line') or item['rows'][0]['line'],item['rows'])
         if rule and not prev.get('thread_faces'):
             rec['alternatives']=alternatives(item,d,available[role])
-        if (key not in recipes and not prev.get('thread_faces') and prev.get('reason')!='pilot_only'
+        if (key not in recipes and not d.get('rim_face_tags') and not prev.get('thread_faces') and prev.get('reason')!='pilot_only'
                 and item.get('thread_coverage')!='pilot_only' and item['status'] not in ('unknown','ambiguous','partitioned')):
             for meta,table in available[role]:
                 try:
@@ -653,6 +656,14 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                                   face_tag=s['face_tag'],side='背面' if kind=='reverse_stepped_bore' and j>min_idx else '正面',
                                   threaded=s['face_tag'] in prev.get('thread_faces',[]))
                              for j,s in enumerate(d['axial_segments'])]
+        if d.get('rim_face_tags'):
+            import WorkbenchP4 as p4
+            if (kind!='through_bore' or annotations or prev.get('thread_faces')
+                    or not p4.choices(dict(rec,tool_class='平刀'),faces,p4.mills(bound['tool_library']))):
+                return fallback('双端倒角通孔需核实螺纹或更换足够刃长的铣刀')
+            steps=[dict(subtype='HOLE_MILLING',title='螺旋铣通孔直段')]
+            rule=dict(rule,tool='平刀')
+            flags.append('按全板厚校验刃长。入口及出口倒角另加工')
         if kind=='cone_bottom_bore' and [s['subtype'] for s in steps]==['SPOT_DRILLING','DRILLING']:
             import WorkbenchCatalogCutters as cat,WorkbenchP4 as p4,xc_hole_tools as ht
             lib=bound['tool_library']

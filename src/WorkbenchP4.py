@@ -906,7 +906,7 @@ def preview(plan):
         entry['tool_candidates']=names
         if names:
             entry['limits']=[s for s in entry['limits'] if s!='未绑定'+entry['tool_class']]
-            entry['limits'].append('仅用于 NX 副本试算，成形与到达深度另验')
+            entry['limits'].append('直孔段按整厚加工，孔口倒角另验' if entry['dimensions'].get('rim_face_tags') else '仅用于 NX 副本试算，成形与到达深度另验')
         if row.get('undercut_tool'):entry['limits'].append('下槽另用模拟 T 刀')
         if row.get('thread'):entry['limits'].append('底孔先行，M8×1.25 可试算虚拟攻丝，未验证牙型')
         if row.get('cone_tools'):entry['limits'].append('锥口另用 '+row['cone_tools'][0]['name'])

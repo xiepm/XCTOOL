@@ -2,9 +2,10 @@
 $ErrorActionPreference='Stop'
 if (-not $NxUserDir -or -not (Test-Path -LiteralPath $NxUserDir -PathType Container)) { throw 'Pass -NxUserDir.' }
 $root=Split-Path -Parent $PSScriptRoot
-$owner='! XCTOOL Portable v0.6.8'
+$owner='! XCTOOL Portable v0.6.9'
 $command='XCWB_PORTABLE_OPEN'
 $files=[ordered]@{}
+$preserved=@{}
 $dll=(Join-Path $root 'dist/v0523/XCtoolWorkbench.dll').Replace('\','/')
 $quick=(Join-Path $root 'dist/v0523/XCToolAuto.py').Replace('\','/')
 if (!$Uninstall -and (!(Test-Path -LiteralPath $dll) -or $dll -match '[^\x20-\x7e]')) {throw 'Build DLL first in an ASCII path'}
@@ -54,13 +55,24 @@ foreach($key in $files.Keys){
     $path=Join-Path $NxUserDir $key
     if(Test-Path -LiteralPath $path){
         $header=Get-Content -LiteralPath $path -TotalCount 1
-        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5','! XCTOOL Portable v0.6.6','! XCTOOL Portable v0.6.7'))){throw "Not an XCTOOL Portable file: $path"}
+        if(!$Uninstall -and $key.EndsWith('.rtb') -and $header -match '^! XCTOOL Portable v0\.6\.[89]$'){
+            # A previously integrated workstation may have other providers' groups
+            # after the launch buttons. Preserve that section on in-place updates.
+            $previous=[IO.File]::ReadAllText($path,[Text.Encoding]::GetEncoding(936))
+            $pos=$previous.IndexOf('BEGIN_GROUP XCWB_Input')
+            if($pos -gt 0 -and $previous.Contains('BEGIN_GROUP XCWB_PortableLaunch') -and !$previous.Contains('XCTOOL_WORKBENCH_V01_OPEN')){
+                $updated=$base.Substring(0,$base.IndexOf('BEGIN_GROUP XCWB_PortableInput'))+$previous.Substring($pos).TrimEnd()
+                $preserved[$key]=$updated
+            }
+        }
+        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5','! XCTOOL Portable v0.6.6','! XCTOOL Portable v0.6.7','! XCTOOL Portable v0.6.8'))){throw "Not an XCTOOL Portable file: $path"}
     }
 }
 foreach($key in $files.Keys){
     $path=Join-Path $NxUserDir $key
     if($Uninstall){if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path};continue}
     [void](New-Item -Force -ItemType Directory -Path (Split-Path -Parent $path))
-    [IO.File]::WriteAllText($path,$files[$key]+"`r`n",[Text.Encoding]::GetEncoding(936))
+    $content=if($preserved.ContainsKey($key)){$preserved[$key]}else{$files[$key]}
+    [IO.File]::WriteAllText($path,$content+"`r`n",[Text.Encoding]::GetEncoding(936))
     Write-Output $path
 }

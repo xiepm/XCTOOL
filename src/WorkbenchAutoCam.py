@@ -86,6 +86,8 @@ class BoundApi:
             blind.capture(response)
             import WorkbenchCsvBoreMill as bm
             bm.capture(response)
+            import WorkbenchRimBores
+            WorkbenchRimBores.capture(response)
             import WorkbenchIslands
             WorkbenchIslands.capture(response)
             lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
@@ -345,6 +347,8 @@ def run(c,state,live,nx,*,quick=None):
 
         def _populate(self,receipt):
             super()._populate(receipt)
+            import WorkbenchRimBores
+            for note in WorkbenchRimBores.notes(receipt):self.row('treeFeat','加工范围',note)
             if quick:
                 self.row('treeFeat','准备',quick+' · '+context.setup_binding['mcs_name'])
                 selected=xc.selections(c,state)
@@ -402,6 +406,9 @@ def run(c,state,live,nx,*,quick=None):
                         box=context.setup_binding['blank']['bounds']
                         self.blocks['label3'].Label=('毛坯 %g × %g × %g mm · 安全距离 %g mm · 模拟装夹，确认后生成。'%(
                             *(box[i+3]-box[i] for i in range(3)),context.config['clearance']))
+                    import WorkbenchRimBores
+                    notes=WorkbenchRimBores.notes(self.c.plan or {})
+                    if notes:self.blocks['label3'].Label='确认后生成到当前工程 · '+notes[0]
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

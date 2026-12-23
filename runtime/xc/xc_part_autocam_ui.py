@@ -1771,8 +1771,9 @@ class PlanDialog(Dialog):
                         'x_span_mm':'X 跨距','y_span_mm':'Y 跨距','diameter_mm':'直径','inner_diameter_mm':'内径',
                         'outer_diameter_mm':'外径','radius_mm':'半径','area_mm2':'面积','level_z_mm':'Z',
                         'depth_mm':'轴向长度' if 'nx_envelope_mm' in detail['dimensions'] else '深',
-                        'nx_envelope_mm':'NX 包络深度'}
-                    values=['%s %g %s'%(labels.get(k,k),v,'mm²' if k=='area_mm2' else 'mm') for k,v in detail['dimensions'].items()]
+                        'nx_envelope_mm':'NX 包络深度','cylinder_length_mm':'直孔长',
+                        'entry_chamfer_mm':'入口倒角','exit_chamfer_mm':'出口倒角'}
+                    values=['%s %g %s'%(labels.get(k,k),v,'mm²' if k=='area_mm2' else 'mm') for k,v in detail['dimensions'].items() if type(v) in (int,float)]
                     self.row('treeFeat','几何依据 · 面 '+str(detail['face_tags']),detail['basis'])
                     if values:self.row('treeFeat','实测尺寸',' · '.join(values))
                 if d.get('dimension_basis')=='ordered_outer_rectangle':

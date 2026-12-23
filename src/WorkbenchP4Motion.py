@@ -56,17 +56,18 @@ def spiral_finish(lines,start,end,center,rad,depth):
     if len(orbit)!=4 or len(set(signs))!=1 or math.dist(orbit[0][1],orbit[-1][2])>.00021:
         raise ValueError('full finish not proven')
 
-def nominal_bore(lines,seg,tool):
+def nominal_bore(lines,seg,tool,modal_load=None):
     """Only qualify the NX centreline for virtual IPW. No controller register is assumed available."""
     if not seg or not seg.get('helical_bore') or '$$ centerline data' not in lines:
         raise ValueError('unbound compensation')
     seq=[x for x in lines if x.startswith('CUTCOM/')]
     if seq!=['CUTCOM/LEFT','CUTCOM/OFF']:
         n=tool['parameters'].get('TlNumberBuilder')
+        loads=[x for x in lines if x.startswith('LOAD/')]
         if not (type(n)is int and n>0 and n==tool['parameters'].get('TlAdjRegBuilder')
                 and seq==['CUTCOM/LEFT,%d'%n,'CUTCOM/OFF']
-                and [x for x in lines if x.startswith('LOAD/')]==['LOAD/TOOL,%d,ADJUST,%d'%(n,n)]
-                and lines.index('LOAD/TOOL,%d,ADJUST,%d'%(n,n))<lines.index(seq[0])):
+                and (loads or modal_load)==['LOAD/TOOL,%d,ADJUST,%d'%(n,n)]
+                and (not loads or lines.index(loads[0])<lines.index(seq[0]))):
             raise ValueError('unsupported compensation sequence')
     start,end=lines.index(seq[0]),lines.index('CUTCOM/OFF')
     dia=tool['parameters']['TlDiameterBuilder']
@@ -213,7 +214,7 @@ def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
 
 def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=False):
     if frame and 'cycle_origin' in frame:seg=frame.get('segment')
-    comp=frame_centerline(lines,tool,frame,bounds,modal_load,archived) if frame else nominal_bore(lines,seg,tool) if any(k.startswith('CUTCOM/')for k in lines) else {}
+    comp=frame_centerline(lines,tool,frame,bounds,modal_load,archived) if frame else nominal_bore(lines,seg,tool,modal_load) if any(k.startswith('CUTCOM/')for k in lines) else {}
     position=None
     axis=None
     cycle=None
@@ -370,6 +371,12 @@ def inspect(path,state,bounds):
         # NX omits LOAD in consecutive operations with the same tool. Carry the
         # actual command only within an uninterrupted series on the same feature.
         pair=(tool.upper(),csv[name]['feature']) if name in csv and csv[name].get('feature') else None
+        # A series of interpolated holes on the same NX cutter can share one
+        # LOAD. Require identical tool data and coordinate system, and discard
+        # the register on a broken sequence, failed check or intervening path.
+        if name not in csv and segments.get(name,{}).get('helical_bore'):
+            header=tuple(x for x in lines if x.startswith(('MSYS/','TLDATA/')))
+            if len(header)==2:pair=(tool.upper(),('bore',header))
         loads=[x for x in lines if x.startswith('LOAD/')]
         if loads or not pair or not previous or pair[0]!=previous[0]:saved_load=loads
         if loads or pair!=previous or not pair:modal_load=loads
@@ -389,6 +396,10 @@ def inspect(path,state,bounds):
                            and 'CUTCOM/LEFT,0,XYPLAN'in lines)
             load=saved_load if archived_hole else modal_load
             checks[name]=inspect_block(lines,library[tool.upper()],bounds,segments.get(name),state['fixture']['gap_mm'],csv.get(name),load,archived)
+            if pair and name not in csv and (not checks[name]['clear']
+                    or not checks[name].get('nominal_centerline') or not checks[name].get('within_flute',True)
+                    or not checks[name].get('axis_match',True) or not checks[name].get('reached',True)):
+                modal_load=[];saved_load=[]
             if name in threads:
                 import WorkbenchP4Thread as tm
                 e=threads[name]
