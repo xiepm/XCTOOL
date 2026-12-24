@@ -51,17 +51,13 @@ def test_synthetic_snapshot_rejects_false_pass():
     with pytest.raises(jsonschema.ValidationError):jsonschema.validate(sample,schema)
 
 
-def test_plan_uses_local_reach_and_finishes_both_ledge_edges():
-    g=dict(bounds=[0.,0.,0.,88.,17.,80.],blank=[-1.,-1.,0.,89.,18.,81.],
-           wl=12.,wr=76.,ledge=70.,web=9.,bevel=1.,radius=4.)
-    tool=dict(dimensions_mm={'D':10.})
-    schedule=list(bracket.slabs(g,tool))
-    assert {axis for _,axis,_ in schedule}==set(panel.LABELS)
-    for name,axis,paths in schedule:
-        if name not in ('LEFT','RIGHT'):continue
-        x=g['wl'] if name=='LEFT' else g['wr']
-        assert paths[-1][-2:]==[(x,18.,65.),(x,-1.,65.)]
-    assert list(bracket.finish_web(g,tool))[-1][1]==g['web']
+def test_parametric_bracket_previews_native_routes(monkeypatch):
+    monkeypatch.setattr(bracket,'cutters',lambda r,g: (dict(name='R',dimensions_mm={'D':12}),dict(name='F',dimensions_mm={'D':12})))
+    h=dict(level='P4',kind='radial_through_bore',dimensions=dict(diameter_mm=30))
+    description=dict(bracket.preview(dict(process_lookup=dict(items=[h])),{}))
+    assert '−X / +X' in description['原生参数化装夹']
+    assert '1 处' in description['大孔 · F']
+    assert '特征钻孔' in description['来源']
 
 
 def test_drill_identity_checks_full_library():

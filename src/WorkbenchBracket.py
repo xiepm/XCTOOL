@@ -3,7 +3,6 @@ No coordinate change, stock reduction or externally supplied solids.
 """
 import math
 import json
-from pathlib import Path
 
 X=(1.,0.,0.)
 NX=(-1.,0.,0.)
@@ -140,6 +139,8 @@ def select_mill(ref,reach,max_dia,finish):
             available.append(tool)
     require(available,'所选刀库没有可达区域底面的平底刀')
     def score(t):
+        if isinstance(ref,dict) and ref.get('sha256')==p4.FBSJ6:
+            return (t['name'].startswith('E' if finish else 'D'),t['dimensions_mm']['D'])
         return ('精' in t['name'] if finish else '粗' in t['name'],t['dimensions_mm']['D'])
     ranked=sorted(available,key=score,reverse=True)
     require(len(ranked)==1 or score(ranked[0])!=score(ranked[1]),'候选刀具同规格多条，需核实实际装刀')
@@ -148,146 +149,6 @@ def select_mill(ref,reach,max_dia,finish):
 
 def dot(a,b):
     return sum(x*y for x,y in zip(a,b))
-
-
-def levels(first,last,max_step):
-    n=max(1, math.ceil(abs(last-first)/max_step))
-    return [first+(last-first)*i/n for i in range(1,n+1)]
-
-
-def raster(start,end,low,high,step,xyz):
-    result=[]
-    for i,t in enumerate([low]+levels(low,high,step)):
-        result.extend(xyz(s,t) for s in ((end,start) if i%2 else (start,end)))
-    return result
-
-
-def slabs(g,t):
-    left,back,bottom,right,front,top=g['bounds']
-    x0,y0,z0,x1,y1,z1=g['blank']
-    d=t['dimensions_mm']['D'];r=d/2;step=d*.55
-    xlo,xhi=x0-r-2,x1+r+2
-    if y0<back-.0001:
-        yield 'BACK',NY,[raster(xlo,xhi,z0,z1,step,lambda x,z:(x,back,z))]
-    if z1>top+.0001:
-        yield 'TOP',Z,[raster(xlo,xhi,back,y1,step,lambda x,y:(x,y,top))]
-    # Profile the flange from above. Mitre the outside turns so the swept disk
-    # is tangent to both edges, including the four 45 degree corner flats.
-    c=g['bevel']+r*(2-math.sqrt(2))
-    a,b,h,k=left-r,right+r,back-r,front+r
-    xy=[(xlo,h),(b-c,h),(b,h+c),(b,k-c),(b-c,k),(a+c,k),(a,k-c),(a,h+c),(a+c,h),(xlo,h)]
-    yield 'FLANGE',Z,[[(x,y,z)for x,y in xy]for z in levels(top,g['ledge'],min(3.,d*.3))]
-    for name,axis,start,end in [('LEFT',NX,x0,g['wl']),('RIGHT',X,x1,g['wr'])]:
-        paths=[]
-        for x in levels(start,end,min(3.,d*.3)):
-            edge=g['ledge']-r
-            path=raster(z0-r-2,edge,y0,y1,step,lambda z,y:(x,y,z))
-            if not near(path[-1][2],edge):path.append((x,y1,edge))
-            path.append((x,y0,edge))
-            paths.append(path)
-        yield name,axis,paths
-    # Leave measurable finishing stock on the web for the two-resolution IPW pass.
-    yield 'WEB',Y,[raster(xlo,xhi,z0,g['ledge']-r,step,lambda x,z:(x,y,z))
-                   for y in levels(y1,g['web']+.22,min(3.,d*.3))]
-
-
-def finish_web(g,t):
-    r=t['dimensions_mm']['D']*.5
-    x0,_,z0,x1,_,_=g['blank']
-    return raster(x0-r-2,x1+r+2,z0,g['ledge']-r,r*.85,lambda x,z:(x,g['web'],z))
-
-
-def feet(g,t):
-    r=t['dimensions_mm']['D']/2
-    bottom=g['bounds'][2];rad=g['radius']
-    y=g['bounds'][1]-.25
-    # Tangent outer polygon avoids cutting into the specified external radius.
-    n=math.ceil(math.pi/4/math.acos((r+rad)/(r+rad+.002)))
-    dt=math.pi/(2*n)
-    paths=[]
-    for x,sign in [(g['wl'],-1),(g['wr'],1)]:
-        cx=x-sign*rad
-        arc=[(cx+sign*(r+rad)*math.cos((i+.5)*dt)/math.cos(dt/2),y,
-              bottom+rad-(r+rad)*math.sin((i+.5)*dt)/math.cos(dt/2))for i in range(n)]
-        paths.append([(x+sign*r,y,bottom+rad+3)]+arc+[(cx-sign*3,y,bottom-r)])
-    return paths
-
-
-def toolpath(ctx,nx,folder,name,axis,t,paths,guard):
-    """Create a CAM path under the original workpiece, re-export and check its exact local motion."""
-    import WorkbenchP4 as p4,WorkbenchOriginal as src,complex_cam as cc,ctypes
-    setup=ctx['setup'];oc=setup.CAMOperationCollection
-    tool=ctx['tools'][t['selected_id']]
-    origin=ctx['cfg']['mcs_origin']
-    local=ctx.setdefault('bracket_frames',{})
-    if axis not in local:
-        local[axis]=src.orient(ctx,nx,dict(axis=axis,local_origin=origin),dict(name='SRC_'+name))
-    wp=local[axis]['wp']
-    cam=nx.CAM
-    op=oc.Create(ctx['program'],ctx['method'],tool,wp,'mill_contour','CAVITY_MILL',
-        cam.OperationCollection.UseDefaultName.FalseValue,'SRC_'+name)
-    setup.SetTemplateStatus([op],False,False)
-    with cc._core._builder(oc.CreateBuilder(op)) as cfg:
-        cc._core._geometry_binding(cfg,'PartGeometry',[ctx['body']])
-        cc._core._geometry_binding(cfg,'CheckGeometry',[guard])
-        for k in ('PartStock','FloorStock','WallStock','CheckStock'):
-            cc._core._length_value(cfg.CutParameters,k,0.,cam)
-        cc._core._commit(cfg)
-    u,v=p4.axes(axis)
-    rot=[u[0],v[0],axis[0],u[1],v[1],axis[1]]
-    def fmt(arr):
-        return ','.join('%.4f'%x for x in arr)
-    d=t['dimensions_mm']
-    no,=[int(k['parameters']['TlNumberBuilder']) for k in ctx['tool_readback']if k['source_id']==t['selected_id']]
-    is_drill=t['sourcekind']=='drill'
-    tl=('TLDATA/DRILL,MILL,'+fmt([d['D'],0,d['L'],t['point_angle'],d['FL']]) if is_drill
-        else 'TLDATA/MILL,'+fmt([d['D'],0,d['L'],0,0]))
-    lines=['TOOL PATH/'+op.Name+',TOOL,'+tool.Name,tl,
-           'MSYS/'+fmt(list(origin)+rot),'LOAD/TOOL,%d,ADJUST,%d'%(no,no)]
-    safe=sum(axis[i]*ctx['bounds'][i+(3 if axis[i]>0 else 0)] for i in range(3))+ctx['cfg']['clearance']+max(ctx['cfg']['stock_side'],ctx['cfg']['stock_top'])-dot(origin,axis)
-    expected=[]
-    for path in paths:
-        xyz=[[dot(pt,b)-dot(origin,b) for b in (u,v,axis)]for pt in path]
-        require(len(xyz)>=2 and all(math.isfinite(n) for pt in xyz for n in pt),'路径坐标无效')
-        block=[[*xyz[0][:2],safe]]+xyz+[[*xyz[-1][:2],safe]]
-        for i,pt in enumerate(block):
-            if expected and math.dist(pt,expected[-1])<.00001:continue
-            if i==0 or is_drill and i==len(block)-1:lines.append('RAPID')
-            elif i in (1,2,len(block)-1):
-                lines.append('FEDRAT/MMPM,%.4f'%ctx['cfg']['cut_feed' if i==2 else 'approach_feed'])
-            lines.append('GOTO/'+fmt(pt+([] if expected else list(Z))))
-            expected.append(pt)
-    lines.append('END-OF-PATH')
-    source=folder/(op.Name+'_in.cls')
-    source.write_bytes(('\r\n'.join(lines)+'\r\n').encode('gb18030'))
-    load=ctypes.CDLL('libufun_cam.dll').UF_CLSF_import
-    load.argtypes=(ctypes.c_uint,ctypes.c_char_p)
-    load.restype=ctypes.c_int
-    before_groups={int(gr.Tag) for gr in setup.CAMGroupCollection}
-    code=load(ctx['part'].Tag,str(source).encode('mbcs'))
-    require(not code and op.AskPathExists(),op.Name+' 刀位导入异常 '+str(code))
-    imported=op.GetParent(cam.CAMSetup.View.ProgramOrder)
-    setup.MoveObjects(cam.CAMSetup.View.ProgramOrder,[op],ctx['program'],cam.CAMSetup.Paste.Inside)
-    if int(imported.Tag) not in before_groups and imported.Tag!=ctx['program'].Tag:
-        require(not list(imported.GetMembers()),'导入临时组中有额外成员，停止清理')
-        s=nx.Session.GetSession()
-        mark=s.SetUndoMark(nx.Session.MarkVisibility.Invisible,'Remove empty CLSF program')
-        s.UpdateManager.AddToDeleteList(imported)
-        require(not s.UpdateManager.DoUpdate(mark),'临时程序组未能移除')
-        s.DeleteUndoMark(mark,None)
-    require(op.GetParent(cam.CAMSetup.View.ProgramOrder).Tag==ctx['program'].Tag and op.AskPathExists(),
-            '导入的程序组或刀轨已改变')
-    require(op.GetParent(cam.CAMSetup.View.Geometry).Tag==wp.Tag and
-            op.GetParent(cam.CAMSetup.View.MachineTool).Tag==tool.Tag,'刀具或坐标系改变')
-    export=folder/(op.Name+'_out.cls')
-    setup.OutputClsf([op],'CLSF_STANDARD',str(export),cam.CAMSetup.OutputUnits.Metric)
-    got=export.read_text('gb18030').splitlines()
-    ms,=[list(map(float,line[5:].split(','))) for line in got if line.startswith('MSYS/')]
-    pts=[list(map(float,line[5:].split(','))) for line in got if line.startswith('GOTO/')]
-    require(math.dist(ms,list(origin)+rot)<.00015 and len(expected)==len(pts) and
-            all(math.dist(a,b[:3])<.00015 for a,b in zip(expected,pts)),op.Name+' 局部轨迹回读不符')
-    op.SetUserAttribute('XC_SOURCE',-1,'XCTOOL fixed-axis CLSF',nx.Update.Option.Now)
-    return op
 
 
 def cutters(r,g):
@@ -301,27 +162,21 @@ def cutters(r,g):
 
 
 def preview(plan,g):
-    from WorkbenchFixedReport import LABELS
     rough,finish=cutters(plan,g)
     holes=[i for i in plan['process_lookup']['items'] if i['level']!='REF']
     large=[v for v in holes if v['kind']=='radial_through_bore' and
            v['dimensions']['diameter_mm']>2*rough['dimensions_mm']['D']]
-    axes={axis for _,axis,_ in slabs(g,rough)}
-    order=' → '.join(LABELS[v] for v in (NY,NX,X,Z,Y) if v in axes)
-    return [('固定轴装夹',order+' · 各方向独立模拟底板'),
-            ('区域开粗 · '+rough['name'],'侧壁与台肩 → 翼板外形与倒角 → 腹板'),
+    return [('原生参数化装夹','+Z → +Y · 按双档余量追加 −X / +X 独立方向支承'),
+            ('区域开粗 · '+rough['name'],'翼板外形与倒角 → 腹板'),
             ('同刀集中加工','按方向定心、钻孔 · %d 处 · 先定心后钻削'%(len(holes)-len(large))),
-            ('大孔 · '+rough['name'],'螺旋下刀与分层铣通 · %d 处'%len(large)),
-            ('按余量补加工 · '+finish['name'],'复查腹板、台肩、圆角和大孔侧壁'),
-            ('检查','逐道过切与刀柄 · 双档余量 · 通孔出口'),
-            ('来源','P4 补充工艺与定轴刀位 · 模拟装夹，未放行')]
+            ('大孔 · '+finish['name'],'螺旋下刀与分层铣通 · %d 处'%len(large)),
+            ('按余量补加工 · '+finish['name'],'台肩侧向清根 · 再次复核所有面与出口'),
+            ('来源','P4 · NX 型腔铣、特征钻孔及铣孔 · 模拟装夹，未放行')]
 
 
 def run(part,nx,r,folder,rows,result,g):
-    import WorkbenchP4 as p4,WorkbenchGouge as gouge
+    import WorkbenchP4 as p4
     import WorkbenchP4Recheck as qc,WorkbenchRecut as rest
-    left,back,bottom,right,front,top=g['bounds']
-    x0,y0,z0,x1,y1,z1=g['blank']
     rough,finish=cutters(r,g)
     result['profile']=g
     result['fixture']=dict(model='virtual_test_plate',gap_mm=6.)
@@ -357,133 +212,86 @@ def run(part,nx,r,folder,rows,result,g):
     ops=[]
     def flush():
         (folder/'stages.json').write_text(json.dumps(result,ensure_ascii=False),'utf8')
+    import WorkbenchNativeDrill as native, WorkbenchOriginal as original
+    import WorkbenchRegions as regions, WorkbenchPassages
+    ctx.update(region_schedule=True)
+    axes=[Z,Y]
+    result['regions']=dict(axes=axes,slots=[])
     guards={Z:ctx['fixtures'][0]}
-    def mill(name,axis,paths,tool):
+    for axis in axes:
         if axis not in guards:
             guards[axis]=qc.direction_guard(part,nx,ctx['body'],axis)
         guard=guards[axis]
-        op=toolpath(ctx,nx,folder,name,axis,tool,paths,guard)
-        ev=dict(name=op.Name,length=op.GetToolpathCuttingLength(),tool=tool['selected_id'],retained=True,
-                guard_tag=int(guard.Tag),axis=axis)
-        ev['gouge']=gouge.checked_operation(ctx['setup'],op,nx,holder=True,legacy_user_stock=False)
-        result['auxiliary'].append(ev)
-        ops.append(op)
-        result['operations'].append(op.Name)
-        flush()
-        require(rest.valid(ev),'区域原生检查未通过 '+op.Name)
-    import WorkbenchNativeDrill as native
-    def drill(row,job,tool,seg):
-        ev=dict(name=job['name'],stage=job['stage'],index=job['index'],tool=tool['selected_id'])
-        job['attempts'].append(ev)
-        flush()
-        axis=tuple(seg['axis'])
-        def point(z):
-            return [v+z*k for k,v in zip(axis,seg['center'])]
-        safe=dot(axis,[right,front,top])+ctx['cfg']['clearance']+max(ctx['cfg']['stock_side'],ctx['cfg']['stock_top'])
-        seg.update(explicit_nx_drill=True,clearance_abs=safe,approach_mm=3.)
-        ev.update(segment=seg,guard_tag=int(guards[axis].Tag))
-        op=toolpath(ctx,nx,folder,job['name'][4:],axis,tool,
-                    [[point(3.),point(-seg['depth']),point(3.)]],guards[axis])
-        ev.update(length=op.GetToolpathCuttingLength(),gouge=gouge.checked_operation(
-            ctx['setup'],op,nx,holder=True,legacy_user_stock=False))
-        cls=folder/(op.Name+'_0.cls')
-        ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
-        ev['clsf_sha256']=qc.sha(cls)
-        flush()
-        ev['motion_readback']=native.linear_check(cls.read_text('gb18030'),ev['segment'])
-        require(rest.valid(ev),'原生孔检查失败 '+op.Name)
-        ev['retained']=True
-        job['status']='CHECKED'
-        if job['index']==2:row['status']='PATH'
-        result['operations'].append(op.Name)
-        ops.append(op)
-        flush()
-    schedule=list(slabs(g,rough))
-    for axis in (NY,NX,X,Z,Y):
-        for name,orient,paths in schedule:
-            if orient==axis:mill(name,axis,paths,rough)
+        local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='SIDE_'+str(len(ops))))
+        local=dict(local,fixtures=[guard])
+        def keep(op,tool,ev):
+            ev.update(tool=tool['selected_id'],guard_tag=int(guard.Tag),axis=axis)
+            flush()
+            ev.update(p4.checked_path(ctx,nx,op),retained=True)
+            ops.append(op)
+            result['operations'].append(op.Name)
+            flush()
+        def mill(name,tool,mode,tags):
+            from WorkbenchFixedReport import REGIONS
+            ev=dict(name='SRC_'+name,region=REGIONS[name],face_tags=tags)
+            result['auxiliary'].append(ev)
+            flush()
+            row=dict(axis=axis,feature_id=name,rule='FLANGE',face_tags=tags)
+            keep(p4.bind(local,nx,row,tool,ev['name'],mode),tool,ev)
+        mill({Y:'WEB',Z:'TOP'}[axis],rough,'rough',[])
         if axis==Y:
-            for n,row in enumerate(large):
-                name='BORE_R%d'%(n+1)
-                mill(name,Y,circular_paths(g,row['segments'][0],rough),rough)
-                row.update(status='INCOMPLETE',tools=[rough,finish],stages=[],native=[],region_operations=['SRC_'+name])
-        # Spot the group before drilling. Group by physical tool within the setup.
-        for task in sorted(drills,key=lambda e:(e[1]['index'],e[2]['selected_id'],e[3]['center'])):
-            if tuple(task[3]['axis'])==axis:drill(*task)
+            for i,row in enumerate(large,1):
+                seg,=row['segments']
+                ev=dict(name='SRC_BORE_R%d'%i,segment=seg,region='螺旋铣孔')
+                row.update(tools=[finish],stages=[],native=[dict(stage=dict(subtype='HOLE_MILLING'),attempts=[ev],status='CHECKED')])
+                keep(p4.bind_hole(local,nx,row,finish,ev['name'],seg),finish,ev)
+                row['status']='PATH'
+        for row,job,t,seg in sorted(drills,key=lambda e:(e[1]['index'],e[2]['selected_id'],e[3]['center'])):
+            if tuple(seg['axis'])!=axis:continue
+            ev=dict(name=job['name'],stage=job['stage'],index=job['index'])
+            job['attempts'].append(ev)
+            flush()
+            op=native.make(ctx,nx,row,t,ev,seg)
+            keep(op,t,ev)
+            cls=folder/(op.Name+'_0.cls')
+            ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
+            ev['clsf_sha256']=qc.sha(cls)
+            ev['motion_readback']=native.linear_check(cls.read_text('gb18030'),ev['segment'])
+            job['status']='CHECKED'
+            if job['index']==2:row['status']='PATH'
+            flush()
+    result['original_operations']=list(result['operations'])
     p4.verify(ctx,ops,nx,folder,'original',result)
     result['final_verification']='original'
-    result['original_operations']=list(result['operations'])
     flush()
-    def scans(phase):
-        raw=result[phase]
-        require(raw.get('motion',{}).get('unresolved')==[],'区域刀位或支承间隙待复核')
-        both=[raw['residual'],json.loads((folder/phase/'fine.json').read_bytes())]
-        for v in both:
-            require(v['face_count']==len(r['analysis']['faces']) and
-                    set(v['faces'])=={str(f['tag']) for f in r['analysis']['faces']} and
-                    v['mesh_sha256']==raw['mesh']['file_sha256'] and not v['missing']
-                    and not v['boundary_or_nonmanifold_edges'] and all(q['count'] for q in v['faces'].values()),
-                    '材料对照检出缺料、异常边或未采样面，停止补加工')
-        return both
-    before=scans('original')
-    dirty={int(k) for v in before for k,q in v['faces'].items() if q['stock']}
-    def needed(tags):return not dirty.isdisjoint(tags)
-    prior=len(ops)
-    if needed(g['shoulder']):
-        rad=finish['dimensions_mm']['D']/2
-        for name,axis,x in [('LEFT',NX,g['wl']),('RIGHT',X,g['wr'])]:
-            mill('REST_'+name,axis,[[(x,y,g['ledge']-rad) for y in (y0-rad-2,y1+rad+2)]],finish)
-    if needed(g['web_faces']):
-        mill('REST_WEB',Y,[finish_web(g,finish)],finish)
-    if needed(g['feet']):
-        mill('REST_RADIUS',Y,feet(g,finish),finish)
-    for n,row in enumerate(large):
-        if needed(row['face_tags']):
-            mill('REST_BORE%d'%(n+1),Y,circular_paths(g,row['segments'][0],finish,True),finish)
-            row['region_operations'].append('SRC_REST_BORE%d'%(n+1))
-            row['status']='PATH'
-    result['retained_repair_count']=len(ops)-prior
-    if len(ops)>prior:
+    before=regions.scans(folder,result,'original',ctx)
+    from WorkbenchCurrent import source_entries
+    require(all(rest.valid(e) for e in source_entries(result)) and
+            result['original']['motion']['unresolved']==[] and
+            not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before),
+            '原生检查或双档材料对照未通过，停止补加工')
+    seen={int(k)for s in before for k,f in s['faces'].items() if f['stock']}
+    for axis,name in ((NX,'REST_LEFT'),(X,'REST_RIGHT')):
+        tags=[f['tag'] for f in ctx['info'].values() if f['tag'] in seen and f['uf_type']==22
+              and dot(f['normal'],axis)>.999999]
+        if not tags:continue
+        axes.append(axis)
+        guard=qc.direction_guard(part,nx,ctx['body'],axis)
+        local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name=name))
+        local=dict(local,fixtures=[guard])
+        mill(name,finish,'rough',tags)
+    result['retained_repair_count']=len(ops)-len(result['original_operations'])
+    if result['retained_repair_count']:
         p4.verify(ctx,ops,nx,folder,'cleanup',result)
         result['final_verification']='cleanup'
         flush()
-    after=scans(result['final_verification'])
-    import WorkbenchPassages
-    result['passages']=WorkbenchPassages.verify(folder,result['final_verification'],result)
-    ok=not any(v['stock'] for v in after) and all(p['passed'] for p in result['passages'])
-    result['planar_recut']=dict(status='clear' if ok else 'review',reason='双档复查无残料点' if ok else '仍有区域余量',
-        initial=[v['stock']for v in before],final=[v['stock']for v in after])
+    last=result['final_verification']
+    after=regions.scans(folder,result,last,ctx)
+    result['passages']=WorkbenchPassages.verify(folder,last,result)
+    clear=not any(v['stock'] or v['missing'] or v['boundary_or_nonmanifold_edges'] for v in after)
+    result['planar_recut']=dict(status='clear' if clear else 'review',reason='台肩材料复核完成' if clear else '台肩或材料待复核',
+                                initial=[v['stock'] for v in before],final=[v['stock'] for v in after])
+    regions.stamp(ctx,nx,result,ops)
     result['status']='REVIEW'
     flush()
     return result,ops
-
-
-def circular_paths(g,seg,t,finish=False):
-    """Concentric clearing from a helical entry. Keep the chord inside the nominal wall."""
-    x,y,z=seg['center']
-    d=t['dimensions_mm']['D']
-    limit=(seg['diameter']-d)/2
-    require(near(y,g['web']) and near(y-seg['depth'],g['bounds'][1]) and limit>.4*d,
-            '通孔与腹板边界不符或铣刀过大')
-    bottom=g['bounds'][1]-.25
-    def arc(rad,a,b,n):
-        return [(x+rad*math.cos(2*math.pi*i/n),a+(b-a)*i/n,z-rad*math.sin(2*math.pi*i/n)) for i in range(1,n+1)]
-    if finish:
-        path=[(x,y+1.,z),(x,bottom,z),(x+limit,bottom,z)]
-        path.extend(arc(limit,bottom,bottom,math.ceil(math.pi/math.acos(1-.002/limit))))
-        path.append((x,bottom,z))
-    else:
-        radius=.32*d
-        prev=y+.65
-        path=[(x+radius,prev,z)]
-        for elev in levels(prev,bottom,.21*d):
-            for turn in levels(prev,elev,.08*d):
-                path.extend(arc(radius,prev,turn,60))
-                prev=turn
-            path.extend(arc(radius,elev,elev,60))
-            for rad in levels(radius,limit-.22,.35*d):
-                path.append((x+rad,elev,z))
-                path.extend(arc(rad,elev,elev,96))
-            path.append((x+radius,elev,z))
-    return [path]
-

@@ -404,7 +404,7 @@ def _dialog(c,state,live,nx,quick,review):
                     for node in nodes:self.blocks[key].DeleteNode(node)
                     nodes.clear()
                 a=receipt['analysis']
-                self.row('treeFeat',a['part_name'],'固定轴支架 · %d 个面 · 毫米'%len(a['faces']))
+                self.row('treeFeat',a['part_name'],'支架原生参数化 · %d 个面 · 毫米'%len(a['faces']))
                 self.row('treeFeat','实体尺寸',' × '.join('%g'%v for v in a['size']))
                 self.row('treeFeat','毛坯',' × '.join('%g'%(self.bracket['blank'][i+3]-self.bracket['blank'][i]) for i in range(3)))
                 self.row('treeFeat','工艺来源',library+' · 自动选刀与 P4 补充工艺')
@@ -488,8 +488,8 @@ def _dialog(c,state,live,nx,quick,review):
                         self.blocks['labelInfo'].Label='当前工程 · NX 参数化 · 零点 (%g, %g, %g)'%tuple(self.c.plan['config']['mcs_origin'])
                         self.blocks['label3'].Label='确定后生成原生工序，按在制品与末道留量精修。模拟装夹，完成后请另存。'
                     elif getattr(self,'bracket',None):
-                        self.blocks['labelInfo'].Label='当前工程 · 固定轴支架 · 零点 (%g, %g, %g)'%tuple(0. if abs(v)<1.e-9 else v for v in self.c.plan['config']['mcs_origin'])
-                        self.blocks['label3'].Label='确定后生成固定轴刀轨，按余量补加工并复核。模拟装夹，请另存。'
+                        self.blocks['labelInfo'].Label='当前工程 · 支架原生参数化 · 零点 (%g, %g, %g)'%tuple(0. if abs(v)<1.e-9 else v for v in self.c.plan['config']['mcs_origin'])
+                        self.blocks['label3'].Label='确定后创建可编辑工序，按余量补加工并复核。模拟装夹，请另存。'
                     elif review.get('open_profiles'):
                         self.blocks['label3'].Label='仅生成已匹配工序 · 开口圆弧按轮廓复核，孔口倒角与侧孔另加工。'
                 return

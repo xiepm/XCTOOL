@@ -108,7 +108,7 @@ class RegionTests(unittest.TestCase):
                               dimensions=dict(depth_mm=30,diameter_mm=20))],
                    operations=[],stock=True,csv_frame=dict(steps=[]),
                    original=dict(motion=dict(unresolved=[])))
-        job=dict(rough={},finish={},axes=[compiler.Z,(-1,0,0)],slots=[],walls=[],top=[])
+        job=dict(rough={},finish={},reliefs=[],ball=None,surfaces=[],axes=[compiler.Z,(-1,0,0)],slots=[],walls=[],top=[])
         r['config'].update(finish_allowance=.2,mcs_origin=[0,0,0])
         ctx=dict(tool_readback=[],bounds=[],body=1,cfg=r['config'])
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:

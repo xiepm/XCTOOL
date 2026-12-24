@@ -288,7 +288,9 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
         else:cc._core._configure_hole(b,spec,face,part,nx,c,plane,op,{op.Tag})
         if source_op is not None and seg.get('taper_pilot'):
             b.GetFeatureGeometry().UseModelDepth=False
-        if not drill and seg['diameter']>tool['dimensions_mm']['D']*1.89:
+        if not drill and seg.get('projected_rim'):
+            b.CutPattern=cam.CylinderMillingBuilder.CutPatternTypes.Circular
+        elif not drill and seg['diameter']>tool['dimensions_mm']['D']*1.89:
             b.CutPattern=cam.CylinderMillingBuilder.CutPatternTypes.HelicalAndSpiral
             b.DiameterForHelix=cam.CylinderMillingBuilder.DiameterForHelixTypes.Diameter
             b.HelixDiameter.Intent=cam.ParamValueIntent.PartUnits
@@ -537,6 +539,10 @@ def verify(ctx,ops,nx,folder,stage,state):
             mat.PROFILE['ipw'].update(needle_count=2400,chordal_tolerance_mm=.001,model_refinement=True)
         elif ctx.get('planar_probe') and stage in ('refine_2800','refine_3200','refine_3600','refine_4000'):
             mat.PROFILE['ipw'].update(needle_count=int(stage.split('_')[1]),chordal_tolerance_mm=.0008,model_refinement=True)
+        elif state.get('regions',{}).get('reliefs'):
+            mat.PROFILE['ipw'].update(needle_count=1500,chordal_tolerance_mm=.001,model_refinement=True)
+        elif state.get('regions') and state.get('profile'):
+            mat.PROFILE['ipw'].update(needle_count=1600,chordal_tolerance_mm=.002,model_refinement=False)
         elif ctx.get('dense_stock'):
             mat.PROFILE['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
         else:mat.PROFILE['ipw'].update(needle_count=800,chordal_tolerance_mm=.025,model_refinement=False)

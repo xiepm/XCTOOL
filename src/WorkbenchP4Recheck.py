@@ -98,19 +98,44 @@ def backing_box(bounds,axis):
     size[dim]=10.
     return lo,size
 
+def oriented_box(bounds,axis):
+    """Enclose the AABB in the setup frame, separated by 6 mm at its low end."""
+    import WorkbenchP4 as p4
+    if (len(bounds)!=6 or len(axis)!=3 or not all(map(math.isfinite,[*axis,*bounds]))
+            or abs(math.hypot(*axis)-1.)>1.e-7 or any(a>=b for a,b in zip(bounds,bounds[3:]))):
+        raise ValueError('invalid setup frame')
+    basis=(*p4.axes(axis),axis)
+    lo=[sum(x*bounds[i+(3 if x<0 else 0)] for i,x in enumerate(d)) for d in basis]
+    size=[20.+sum(abs(x)*(bounds[i+3]-bounds[i]) for i,x in enumerate(d)) for d in basis[:2]]+[10.]
+    origin=[sum((a-margin)*d[i] for a,margin,d in zip(lo,(10.,10.,16.),basis)) for i in range(3)]
+    return basis,origin,size
+
+
 def direction_guard(part,nx,body,axis):
     import NXOpen.Features,NXOpen.UF
     box=nx.UF.UFSession.GetUFSession().ModlGeneral.AskBoundingBox
-    lo,size=backing_box(list(box(body.Tag)),axis)
+    bounds=list(box(body.Tag))
+    basis,lo,size=oriented_box(bounds,axis)
+    aligned=any(abs(d)==1. and sum(abs(x) for x in axis)==1. for d in axis)
+    if aligned:lo,size=backing_box(bounds,axis)
     builder=part.Features.CreateBlockFeatureBuilder(nx.Features.Feature.Null)
     try:
         builder.Type=nx.Features.BlockFeatureBuilder.Types.OriginAndEdgeLengths
+        if not aligned:builder.SetOrientation(nx.Vector3d(*basis[0]),nx.Vector3d(*basis[1]))
         builder.SetOriginAndLengths(nx.Point3d(*lo),*[str(x) for x in size])
         builder.SetBooleanOperationAndTarget(nx.Features.Feature.BooleanType.Create,nx.Body.Null)
         feature=builder.CommitFeature()
         plate,=feature.GetBodies()
         plate.SetName('XC_TEMP_DIRECTION_CHECK')
         plate.Blank()
+        if not aligned:
+            import itertools
+            vertices=[(v.X,v.Y,v.Z) for edge in plate.GetEdges() for v in edge.GetVertices()]
+            for end in itertools.product(*[(0.,v) for v in size]):
+                point=[lo[i]+sum(x*d[i] for x,d in zip(end,basis))for i in range(3)]
+                if not plate.IsSolidBody or min(math.dist(v,point) for v in vertices)>.001:
+                    raise ValueError('oblique plate orientation or size changed')
+            return plate
         actual=list(box(plate.Tag))
         expected=lo+[a+b for a,b in zip(lo,size)]
         if not plate.IsSolidBody or math.dist(expected,actual)>.001:

@@ -9,7 +9,53 @@ Z=(0.,0.,1.)
 POCKETS={'rounded_rectangular_pocket','capsule_slot','through_capsule_slot',
          'closed_pocket','open_pocket'}
 BORES={'through_bore','stepped_through_bore','blind_bore','cone_bottom_bore'}
-SIDES={'radial_through_bore','step_region'}
+SIDES={'radial_through_bore','inclined_through_bore','step_region'}
+
+
+def side_relief(item,faces,bounds,library):
+    """A ledge occluded by a matching roof. Require a full-width rectangular opening."""
+    from WorkbenchBracket import select_mill
+    if item['kind']!='open_pocket':return
+    floor_tags=item['dimensions'].get('seed_face_tags',[])
+    if len(floor_tags)!=1:return
+    floor=faces[floor_tags[0]]
+    if floor['uf_type']!=22 or floor['normal'][2]<.999999:return
+    a=floor['bounds']
+    def near(x,y):return abs(x-y)<1.e-5
+    covers=[v for v in faces.values() if v['uf_type']==22 and v['normal'][2]<-.999999
+            and v['bounds'][2]>a[2] and all(near(v['bounds'][i],a[i])for i in (0,1,3,4))]
+    if len(covers)!=1:return
+    cap,=covers
+    height=cap['bounds'][2]-a[2]
+    for i in range(2):
+        j=1-i
+        if not all(near(a[k],bounds[k])for k in (j,j+3)):continue
+        for sign in (1,-1):
+            edge=i+3 if sign>0 else i
+            inside=a[i if sign>0 else i+3]
+            if not near(a[edge],bounds[edge]):continue
+            walls=[faces[t] for t in item['face_tags'] if faces[t]['uf_type']==22 and
+                   faces[t]['normal'][i]*sign>.999999 and near(faces[t]['bounds'][i],inside)]
+            if len(walls)!=1:continue
+            back,=walls
+            b=back['bounds']
+            if not (near(b[2],a[2]) and near(b[5],a[2]+height) and
+                    all(near(a[k],b[k])for k in (j,j+3))):continue
+            if not all(set(f['edge_tags']) & set(back['edge_tags'])for f in (floor,cap)):continue
+            if any(len(f['edge_tags'])!=4 for f in (floor,back,cap)):continue
+            axis=tuple(sign if k==i else 0 for k in range(3))
+            depth=abs(inside-a[edge])
+            t=select_mill(library,depth+1.,height*.85,True)
+            return dict(feature=item['feature_id'],axis=axis,tool=t,depth=depth,height=height,
+                        back=back['tag'],tags=[floor['tag'],cap['tag'],back['tag']])
+
+
+def surface_mill(library,reach):
+    choices=[t for t in p4.mills(library) if t['sourcekind']=='ball'
+             and 0<t['dimensions_mm']['D']<=8. and reach<=t['dimensions_mm']['FL']<=t['dimensions_mm']['L']
+             and abs(2*t['dimensions_mm']['R']-t['dimensions_mm']['D'])<1.e-6]
+    require(choices,'当前刀库没有刃长足够的球刀')
+    return max(choices,key=lambda t:t['dimensions_mm']['D'])
 
 
 def plan(r):
@@ -23,19 +69,31 @@ def plan(r):
             c.get('automatic_hole_method')!='mixed' or c.get('automatic_rough_family')!='mixed'
             or blank.get('kind')!='auto_block' or r.get('face_review',{}).get('open_profiles')):
         return
-    if not any(v['kind'] in POCKETS for v in items):return
+    faces={f['tag']:f for f in a['faces']}
+    surfaces=[t for t,f in faces.items() if f['uf_type'] in (20,43) and f['normal'][2]>.05 and
+              t in a.get('unclassified_surface_tags',[])]
+    if not surfaces and not any(v['kind'] in POCKETS or v['kind']=='inclined_through_bore' for v in items):return
+    reliefs=[]
     axes=[Z]
     for v in items:
         k=v['kind']
         if v.get('thread_data') or v['dimensions'].get('rim_face_tags'):return
         if v['level']=='REF' and k=='exterior':continue
         if k in POCKETS and v['state']=='csv' and v['stages'] and all(
-                e.get('process_type') in ('503','301') for e in v['stages']):continue
+                e.get('process_type') in ('503','301') for e in v['stages']):
+            relief=side_relief(v,faces,a['bounds'],lookup['tool_library'])
+            if relief:
+                reliefs.append(relief)
+                if relief['axis'] not in axes:axes.append(relief['axis'])
+            continue
         if v['level']!='P4' or k not in BORES|SIDES:return
-        if k=='radial_through_bore':
+        if k in ('radial_through_bore','inclined_through_bore'):
             axis=tuple(v['dimensions']['access_axis'])
-            if axis not in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0)):return
-            if axis not in axes:axes.append(axis)
+            if k=='inclined_through_bore':
+                from WorkbenchOriginal import inclined_segment
+                inclined_segment(v,p4.cylinders({},v)[0],'DRILLING')
+            elif axis not in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0)):return
+            if not any(math.dist(axis,w)<1.e-8 for w in axes):axes.append(axis)
     bounds=a['bounds']
     walls=[]
     directions=set()
@@ -57,7 +115,14 @@ def plan(r):
          and abs(f['bounds'][5]-bounds[5])<.0001]
     if not top:return
     base={v['dimensions'].get('base_face_tag') for v in items if v['kind']=='exterior'}
-    known=set(walls+top).union(t for v in items for t in v.get('face_tags',[]))
+    if base=={None}:
+        # The planar FBM exterior has no base_face_tag. Only accept a unique
+        # horizontal back spanning both planar extents at the lower limit.
+        base={t for t,f in faces.items() if f['uf_type']==22 and f['normal'][2]<-.999999
+              and abs(f['bounds'][5]-bounds[2])<1.e-5
+              and all(abs(f['bounds'][i]-bounds[i])<1.e-5 for i in range(5))}
+        if len(base)!=1:return
+    known=set(walls+top+surfaces+[t for v in reliefs for t in v['tags']]).union(t for v in items for t in v.get('face_tags',[]))
     if not known.union(base)=={f['tag'] for f in a['faces']}:return
     slots=[]
     for item in items:
@@ -69,7 +134,8 @@ def plan(r):
         start,end=[f['point']for f in ends]
         if abs(math.dist(start[:2],end[:2])+width-d['length_mm'])>.0001:return
         slots.append(dict(feature_id=item['feature_id'],axis=Z,center=start,end_center=end,diameter=width))
-    return dict(axes=axes,walls=walls,top=top,rough=rough,finish=finish,slots=slots)
+    return dict(axes=axes,walls=walls,top=top,rough=rough,finish=finish,slots=slots,
+                reliefs=reliefs,surfaces=surfaces,ball=surface_mill(library,height) if surfaces else None)
 
 
 def execute(part,nx,r,folder,state,job,frames,sources):
@@ -84,13 +150,19 @@ def execute(part,nx,r,folder,state,job,frames,sources):
     # Keep the first setup independent of later planned features in the shared ledger.
     state['rows']=list(primary)
     extra=original.prepare(r,primary)
-    pool=[job['rough'],job['finish']]+list(sources.values())
+    deferred={v['feature'] for v in job['reliefs']}
+    frames=[v for v in frames if v['feature_id'] not in deferred]
+    pool=[job['rough'],job['finish']]+list(sources.values())+[v['tool'] for v in job['reliefs']]
+    if job['ball']:pool.append(job['ball'])
     for row in side:
         d=row['dimensions']
         row.update(segments=p4.cylinders({},row),native=[])
-        if row['kind']=='radial_through_bore':
+        if row['kind'] in ('radial_through_bore','inclined_through_bore'):
+            if row['kind']=='inclined_through_bore':
+                row['segments']=[original.inclined_segment(row,row['segments'][0],'DRILLING')]
             cap=d['diameter_mm']*.75
-            cutter=select_mill(selected,d['depth_mm']+1.,cap,True)
+            reach=row['segments'][0]['depth'] if row['kind']=='inclined_through_bore' else d['depth_mm']
+            cutter=select_mill(selected,reach+1.,cap,True)
             require(cutter['dimensions_mm']['D']>.5*d['diameter_mm'],'侧孔没有可全径清料的铣刀')
         else:
             cutter=select_mill(selected,d['depth_mm']+1.,12.,True)
@@ -98,7 +170,7 @@ def execute(part,nx,r,folder,state,job,frames,sources):
         pool.append(cutter)
     state['stock_targets']=[]
     ctx=p4.context(part,nx,r,list(primary)+extra+[dict(kind='tool',tools=[t])for t in pool],'SRC')
-    ctx.update(region_schedule=True,stock_tool=job['rough'],wall_allowance=min(.25,float(r['config']['finish_allowance'])),
+    ctx.update(region_schedule=True,side_openings=[d['axis'] for d in job['reliefs']],stock_tool=job['rough'],wall_allowance=min(.25,float(r['config']['finish_allowance'])),
                planar_probe=True,fixtures=[p4.virtual_base(part,nx,ctx['bounds'])])
     state.update(fixture=dict(model='virtual_test_plate',gap_mm=6.),tools=ctx['tool_readback'],
                  unavailable=ctx.get('unavailable',{}),regions=job,auxiliary=[])
@@ -156,7 +228,7 @@ def execute(part,nx,r,folder,state,job,frames,sources):
                    t,'REST_WALLS','steep_finish')
         keep(op,dict(tool=t['selected_id'],axis=Z,face_tags=sorted(touched),region='外壁余量精修'))
     frames_by_id={r0['feature_id']:r0 for r0 in frames}
-    last={ev['feature']:ev for ev in state['csv_frame']['steps'] if ev.get('retained')}
+    last={ev['feature']:ev for ev in state.get('csv_frame',{}).get('steps',[]) if ev.get('retained')}
     for i,source in enumerate(last.values(),1):
         actual=source['actual']
         plugged=blocked.get(source['feature'])
@@ -164,11 +236,36 @@ def execute(part,nx,r,folder,state,job,frames,sources):
         row=frames_by_id[source['feature']]
         ev=dict(name='REST_FLOOR_%02d'%i,axis=Z,feature=source['feature'],tool=source['tool'],
                 derived_from=source['name'],region='底侧零余量精修',face_tags=row['face_tags'])
+        if row['kind']=='through_capsule_slot' and not plugged:
+            prior,=[s for s in job['initial_slots'] if s['feature_id']==row['feature_id'] and s['passed']]
+            ev.update(open_slot=prior,region='贯通腰槽侧壁精修')
         if plugged:
             tool,=[item for item in state['tools'] if item['source_id']==ev['tool']]
             width=row['dimensions']['width_mm']
             dims=tool['parameters']
-            require(width/2<dims['TlDiameterBuilder']<width and
+            if dims['TlDiameterBuilder']<=width/2:
+                # A wall pass that only reaches the centreline can leave a membrane.
+                # Extend the wider, previously validated slot operation first.
+                earlier=[q for q in state['csv_frame']['steps'] if q.get('retained') and
+                         q['feature']==source['feature'] and q['source']['process_type']=='503'
+                         and set(q['actual']['walls'])==set(row['face_tags']) and q['name']!=source['name']]
+                options=[]
+                for q in earlier:
+                    prior,=[x['parameters'] for x in state['tools'] if x['source_id']==q['tool']]
+                    if (width/2<prior['TlDiameterBuilder']<width and
+                            row['dimensions']['depth_mm']+.2+ctx['cfg']['stock_top']<prior['TlFluteLnBuilder']):
+                        options.append(q)
+                require(len(options)==1 and state['fixture']['gap_mm']>.2,'缺少可贯通槽底的唯一前序刀具')
+                previous,=options
+                pre=dict(ev,name='REST_OPEN_%02d'%i,blocked_slot=plugged,derived_from=previous['name'],tool=previous['tool'],
+                         region='通腰槽中心余料')
+                clear=csv.configure(ctx,nx,row,previous['source'],pre)
+                param=nx.UF.UFSession.GetUFSession().Param
+                param.SetIntValue(clear.Tag,230,0)
+                require(param.AskIntValue(clear.Tag,230)==0,'开槽刀补回读失败')
+                keep(clear,pre)
+                require(rest.valid(pre),'槽底开通检查异常')
+            require(0.<dims['TlDiameterBuilder']<width and
                     row['dimensions']['depth_mm']+.2+ctx['cfg']['stock_top']<dims['TlFluteLnBuilder']
                     and state['fixture']['gap_mm']>.2,'通槽刀径、刃长或退出空间不足')
             ev.update(name='REST_SLOT_%02d'%i,blocked_slot=plugged,region='通腰槽出口补加工')
@@ -178,12 +275,26 @@ def execute(part,nx,r,folder,state,job,frames,sources):
         params.SetIntValue(op.Tag,230,0)
         require(params.AskIntValue(op.Tag,230)==0,'精修刀补回读失败')
         keep(op,ev)
+    if job['surfaces']:
+        t=job['ball']
+        zone=dict(axis=Z,feature_id='SURFACE',rule='REST_SURFACE',face_tags=job['surfaces'])
+        config=dict(ctx['cfg'],surface_stepover=.32,finish_stepdown=.15,surface_tolerance=.001)
+        op=p4.bind(dict(ctx,cfg=config),nx,zone,t,'REST_SURFACE','shallow_finish')
+        keep(op,dict(tool=t['selected_id'],axis=Z,face_tags=zone['face_tags'],region='曲面球刀精修'))
     state['retained_repair_count']=len(ops)-count
     for axis in job['axes'][1:]:
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='REGION_'+str(len(ops))))
         guard=qc.direction_guard(part,nx,ctx['body'],axis)
+        local=dict(local,fixtures=[guard])
+        for idx,slot in enumerate(job['reliefs'],1):
+            if slot['axis']!=axis:continue
+            t=slot['tool']
+            zone=dict(feature_id=slot['feature'],rule='INDEXED_RELIEF',axis=axis,face_tags=[slot['back']])
+            op=p4.bind(local,nx,zone,t,'SRC_RELIEF_%02d'%idx,'rough')
+            keep(op,dict(tool=t['selected_id'],axis=axis,guard_tag=int(guard.Tag),face_tags=slot['tags'],
+                         region='倒扣侧向开槽',feature=slot['feature']))
         for i,row in enumerate(side,1):
-            if tuple(row['axis'])!=tuple(axis):continue
+            if math.dist(row['axis'],axis)>1.e-8:continue
             seg,=row['segments']
             t=row['tools'][0]
             name='SRC_RADIAL_%02d'%i
@@ -245,10 +356,29 @@ def closes_allowance(state,source):
             or ev['feature']!=source['feature'] or ev['tool']!=source['tool']):return False
     before=source['actual']
     after=ev['actual']
-    return (before['area'] and before['part'] and all(before[k]==after[k] for k in
-            ('area','part','walls','auto_wall','walls_only')) and after['auto_wall']
-            and not after['walls_only'] and all(abs(after[k])<1.e-7 for k in
-            ('side_stock','floor_stock','bottom_offset')))
+    if (not before['part'] or after['walls_only'] or not all(before[k]==after[k] for k in
+            ('area','part','walls','auto_wall','walls_only')) or
+            any(not abs(after[k])<1.e-7 for k in ('side_stock','floor_stock'))):return False
+    if before['area'] and after['auto_wall']:return abs(after['bottom_offset'])<1.e-7
+    if ev.get('blind_slot'):
+        blind=ev['blind_slot']
+        return bool(not before['area'] and not after['auto_wall'] and len(after['walls'])==4
+                    and set(after['walls'])==set(blind['walls']) and blind['floor'] not in after['walls']
+                    and set(after['walls']+[blind['floor']])==set(ev['face_tags'])
+                    and before['bottom_offset']==after['bottom_offset']==0.)
+    # A through slot has explicit walls and no floor face. The exit extension
+    # is a depth, not residual stock. Require the blocked and final projections.
+    prior=ev.get('blocked_slot') or ev.get('open_slot',{})
+    final=[q for q in state.get('passages',[]) if q['feature_id']==ev['feature']]
+    slots=[s for s in state['regions'].get('slots',[]) if s['feature_id']==ev['feature']]
+    return bool(not before['area'] and not after['auto_wall'] and len(after['walls'])==4
+                and set(after['walls'])==set(ev['face_tags'])
+                and prior.get('feature_id')==ev['feature']
+                and ((ev.get('blocked_slot') and prior.get('passed') is False and abs(after['bottom_offset']-.2)<1.e-7)
+                     or (ev.get('open_slot') and prior.get('passed') is True and before['bottom_offset']==after['bottom_offset']==0.))
+                and len(slots)==len(final)==1 and final[0]['passed']
+                and final[0]['diameter_mm']==slots[0]['diameter']==prior['diameter_mm']
+                and final[0]['clear_diameter_mm']>=slots[0]['diameter']-.12)
 
 
 def stamp(ctx,nx,state,ops):
@@ -268,17 +398,25 @@ def stamp(ctx,nx,state,ops):
 
 
 def preview(r,job):
-    from WorkbenchFixedReport import LABELS
+    from WorkbenchFixedReport import setup_label
     items=r['process_lookup']['items']
-    rows=[v for v in items if v['state']=='csv']
-    yield '装夹顺序',' → '.join(LABELS[tuple(t)]for t in job['axes'])+' · 各方向采用模拟支承'
+    indexed={slot['feature']:slot for slot in job['reliefs']}
+    rows=[v for v in items if v['state']=='csv' and v['feature_id'] not in indexed]
+    yield '装夹顺序',' → '.join(setup_label(t)for t in job['axes'])+' · 各方向采用模拟支承'
     yield '区域加工',job['rough']['name']+' 开粗，'+job['finish']['name']+' 按材料复查精修外壁和顶面'
     yield '工艺来源','原表 %d 组 %d 道 · 其余按 P4 补充规则规划'%(len(rows),sum(len(i['stages'])for i in rows))
+    if job['surfaces']:
+        yield '自由曲面 · 区域铣','%d 个面 · %s 球刀 · 陡峭与平缓区域精修'%(len(job['surfaces']),job['ball']['name'])
     for item in items:
         if item['level']=='REF':continue
+        if item['feature_id'] in indexed:
+            slot=indexed[item['feature_id']]
+            yield '倒扣 · '+item['feature_id'],'%s 侧向型腔铣 · 深 %g mm · %s，替代上方槽工艺'%(
+                setup_label(slot['axis']),slot['depth'],slot['tool']['name'])
+            continue
         seq=' → '.join(step.get('title') or step['subtype'] for step in item['stages'])
-        if item['kind']=='radial_through_bore':
-            seq=LABELS[tuple(item['dimensions']['access_axis'])]+' · 局部基准螺旋铣通，替代定心钻孔'
+        if item['kind'] in ('radial_through_bore','inclined_through_bore'):
+            seq=setup_label(item['dimensions']['access_axis'])+(' · 斜孔分层圆铣' if item['kind']=='inclined_through_bore' else ' · 侧孔螺旋铣通')
         elif item['kind']=='step_region':
             seq='按底面及侧壁创建型腔铣，替代分步平面加工'
         yield item['label']+' · '+item['level'],seq

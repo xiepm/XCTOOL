@@ -1,6 +1,6 @@
 """Verify open through holes against every triangle of the unmodified NX IPW.
 
-For an axis-aligned through bore with no obstructing feature beyond its exit,
+For a fixed-axis through bore with no obstructing feature beyond its exit,
 the projected distance to the nearest triangle bounds the full clear diameter.
 A membrane across a hole is detected even when every cylindrical wall probe passes.
 """
@@ -13,20 +13,21 @@ import sys
 
 def check(vertices, bore, margin):
     import numpy as np
-    vector=np.asarray(bore['axis'],dtype=float)
-    dim=int(np.argmax(abs(vector)))
-    if (len(vector)!=3 or abs(abs(vector[dim])-1)>1e-8 or
-            np.sum(np.abs(np.delete(vector,dim)))>1e-8 or not np.isfinite(vector).all()):
-        raise ValueError('孔轴不是正交方向')
-    keep=[i for i in range(3) if i!=dim]
-    center=np.asarray(bore['center'],dtype=float)[keep]
+    vector=np.array(bore['axis'],dtype=float,copy=True)
+    if vector.shape!=(3,) or not np.isfinite(vector).all() or abs(np.linalg.norm(vector)-1)>1e-7:
+        raise ValueError('孔轴无效')
+    vector/=np.linalg.norm(vector)
+    u=np.cross(vector,np.eye(3)[np.argmin(abs(vector))])
+    u/=np.linalg.norm(u)
+    frame=np.column_stack((u,np.cross(vector,u)))
+    center=np.asarray(bore['center'],dtype=float)@frame
     radius=float(bore['diameter'])/2
     if not (0<margin<radius and np.isfinite(center).all() and math.isfinite(radius)):
         raise ValueError('贯通判据无效')
     if 'end_center' in bore:
         # The swept circular opening of a through slot is the Minkowski sum
         # of the centre segment and a disk. Endpoint disks cover the two caps.
-        end=np.asarray(bore['end_center'],dtype=float)[keep]
+        end=np.asarray(bore['end_center'],dtype=float)@frame
         axis=end-center
         if not np.isfinite(axis).all() or np.dot(axis,axis)<1.e-12:
             raise ValueError('腰槽中心线无效')
@@ -44,7 +45,7 @@ def check(vertices, bore, margin):
     for start in range(0,len(triangles),65536):
         batch=triangles[start:start+65536]
         if not np.isfinite(batch).all():raise ValueError('材料网格坐标无效')
-        xy=batch[:,:,keep]-center
+        xy=batch@frame-center
         # Nearest point on all projected segments, including zero-length edges.
         edges=np.roll(xy,-1,axis=1)-xy
         if segment:
@@ -83,7 +84,7 @@ def verify(folder,phase,state):
     import os,subprocess
     holes=list(state.get('regions',{}).get('slots',[]))
     for row in state['rows']:
-        if row['kind'] in ('through_bore','radial_through_bore','stepped_through_bore'):
+        if row['kind'] in ('through_bore','radial_through_bore','inclined_through_bore','stepped_through_bore'):
             seg=min(row['segments'],key=lambda q:q['diameter'])
             holes.append(dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')}))
     if not holes:raise ValueError('未找到待查通孔')

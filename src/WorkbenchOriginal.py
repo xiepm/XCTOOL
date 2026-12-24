@@ -896,11 +896,11 @@ def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
     mixed=[r0 for r0 in frame_rows if cycles.drills.ream.mixed_row(r0)] if csv_frames and not cycle else []
     if mixed and (not whole or len(mixed)!=1):raise ValueError('混合孔表仅用于整件单孔复查')
     cycle_sources={cycles.drills.uid(a) for r0 in mixed for a in r0['stages']}
-    if whole and csv_frames and frame_rows:
+    if whole and (not csv_frames or frame_rows):
         import WorkbenchRegions as regions
         schedule=regions.plan(r)
         if schedule:
-            return regions.execute(part,nx,r,folder,result,schedule,frame_rows,sources)
+            return regions.execute(part,nx,r,folder,result,schedule,frame_rows if csv_frames else [],sources if csv_frames else {})
     extra=prepare(r,rows)
     if whole and not csv_frames:
         import WorkbenchBracket as bracket

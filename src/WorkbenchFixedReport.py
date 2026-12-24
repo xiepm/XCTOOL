@@ -9,6 +9,14 @@ REGIONS={'BACK':'背面找平','LEFT':'左侧壁与台肩','RIGHT':'右侧壁与
          'REST_LEFT':'左台肩清根','REST_RIGHT':'右台肩清根','REST_RADIUS':'底角圆弧'}
 
 
+def setup_label(axis):
+    if len(axis)!=3 or not all(map(math.isfinite,axis)) or abs(math.hypot(*axis)-1.)>1.e-5:
+        raise ValueError('无效定轴方向')
+    for key,label in LABELS.items():
+        if math.dist(key,axis)<=1.e-7:return label
+    return '3+2 (%+.6f,%+.6f,%+.6f)'%tuple(axis)
+
+
 def describe(name):
     key=name.removeprefix('SRC_')
     if key.startswith('BORE_R'):return '螺旋下刀铣通孔'
@@ -41,11 +49,12 @@ def summarize(folder,plan,state,info):
         ev=entries[name]
         tool=tools[ev['tool']]
         motion=raw['motion']['operations'][name]
-        axis=LABELS[tuple(motion['axis'])]
+        axis=setup_label(motion['axis'])
         number=int(tool['parameters']['TlNumberBuilder'])
         intended=ev.get('axis') or ev.get('segment',{}).get('axis') or ((0,0,1) if parametric else ())
-        require(motion['clear'] and motion['points']>0 and tuple(intended)==tuple(motion['axis']),
+        require(motion['clear'] and motion['points']>0 and math.dist(intended,motion['axis'])<2.e-6,
                 '装夹方向或刀位不一致')
+        axis=setup_label(intended)
         if not setups or setups[-1]!=axis:setups.append(axis)
         if steps and steps[-1]['number']!=number:changes+=1
         region=describe(name)
@@ -69,7 +78,7 @@ def summarize(folder,plan,state,info):
     ports=state['passages']
     require((ports or parametric) and len(ports)==len(state.get('regions',{}).get('slots',[]))+sum('through' in r['kind'] for r in state['rows']),'通孔复核不完整')
     if parametric:
-        require(setups==[LABELS[tuple(v)]for v in state['regions']['axes']],'实际装夹顺序不符')
+        require(setups==[setup_label(v)for v in state['regions']['axes']],'实际装夹顺序不符')
     clear=(not info['held'] and not info['warnings'] and not virtual and info['unresolved']==[]
            and all(h['passed'] for h in ports) and not info['replay']['pending']
            and not info['replay']['transient'] and set(info['replay']['passed'])==set(names)
