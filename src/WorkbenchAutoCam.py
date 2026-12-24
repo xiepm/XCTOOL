@@ -396,8 +396,16 @@ def _dialog(c,state,live,nx,quick,review):
                 for item in receipt['process_lookup']['items']:
                     if item['level']=='REF':continue
                     d=item['dimensions']
-                    self.row('treeFeat',item['feature_id']+' · '+item['label'],
-                             '%s · %s · 深 %g mm'%(item['level'],item['name'],d.get('depth_mm',0)))
+                    slot=next((s for s in self.regions['reliefs'] if s['feature']==item['feature_id']),None)
+                    if item['kind']=='boss_or_top_plane':
+                        self.row('treeFeat',item['feature_id']+' · 顶面','并入台阶或开口槽的顶面、外壁精修')
+                    elif slot:
+                        title='侧向封闭轮廓倒扣' if len(slot['tags'])==9 else '侧向开口倒扣'
+                        self.row('treeFeat',item['feature_id']+' · '+title,
+                                 '侧向区域铣 · 深 %g mm · 高 %g mm'%(slot['depth'],slot['height']))
+                    else:
+                        self.row('treeFeat',item['feature_id']+' · '+item['label'],
+                                 '%s · %s · 深 %g mm'%(item['level'],item['name'],d.get('depth_mm',0)))
                 return
             if self.bracket:
                 for key,nodes in self.nodes.items():

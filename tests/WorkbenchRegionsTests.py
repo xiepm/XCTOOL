@@ -30,6 +30,73 @@ def sample():
 
 
 class RegionTests(unittest.TestCase):
+    def test_surface_groups_follow_shared_edges_not_proximity(self):
+        faces={k:dict(bounds=[k],edge_tags=e) for k,e in enumerate(
+            [[1,2],[7,8],[2,4],[4,9],[8,12]])}
+        self.assertEqual(list(compiler.surface_groups([2,3,4,0,1],faces)),[[0,2,3],[1,4]])
+        self.assertEqual(list(compiler.surface_groups([0,3],faces)),[[0],[3]])
+
+    @patch("WorkbenchBracket.select_mill",return_value=dict(dimensions_mm=dict(D=8.)))
+    def test_enclosed_side_requires_continuous_accessible_ring(self,mill):
+        faces={}
+        for k in range(8):
+            f=dict(tag=k,edge_tags=[k,(k+1)%8,k+10,k+20],
+                   bounds=[10,30,3,90,50,17])
+            if k%2:
+                f.update(uf_type=16,direction=[0,1,0],radius=5.)
+            else:
+                axis,sign={0:(2,1),2:(0,-1),4:(2,-1),6:(0,1)}[k]
+                normal=[0,0,0]
+                normal[axis]=sign
+                f['bounds'][axis+(3 if sign>0 else 0)]=f['bounds'][axis+(0 if sign>0 else 3)]
+                f.update(uf_type=22,normal=normal)
+            faces[k]=f
+        faces[8]=dict(tag=8,uf_type=22,normal=[0,1,0],bounds=[10,30,3,90,30,17],edge_tags=list(range(10,18)))
+        faces[9]=dict(tag=9,uf_type=22,normal=[0,1,0],bounds=[0,50,0,100,50,20],edge_tags=list(range(20,32)))
+        item=dict(feature_id='f',face_tags=[0],dimensions=dict(seed_face_tags=[0]))
+        test=lambda a:compiler.enclosed_side_pocket(item,a,[0,0,0,100,50,20],'library')
+        slot=test(faces)
+        self.assertEqual((slot['axis'],slot['tags']),((0,1,0),list(range(9))))
+        mill.assert_called_once_with('library',21,9.5,True)
+        # The same four-sided mouth on each horizontal side, with translated bounds.
+        for swap,sign in ((False,-1),(True,-1),(True,1)):
+            def change(x,y,z):
+                return [sign*y,x,z] if swap else [x,sign*y,z]
+            def box(bounds):
+                lo,hi=change(*bounds[:3]),change(*bounds[3:])
+                return [f(a,b)+c for f in (min,max) for a,b,c in zip(lo,hi,(23.,-13.,4.))]
+            copy=deepcopy(faces)
+            for v in copy.values():
+                v['bounds']=box(v['bounds'])
+                for field in ('normal','direction'):
+                    if field in v:v[field]=change(*v[field])
+            with self.subTest(swap=swap,sign=sign):
+                actual=compiler.enclosed_side_pocket(item,copy,box([0,0,0,100,50,20]),'library')
+                self.assertEqual(tuple(change(0,1,0)),actual['axis'])
+                self.assertEqual(actual['depth'],20.)
+                self.assertEqual(actual['tags'],slot['tags'])
+        for k,change in [(3,dict(radius=4)),(5,dict(direction=[1,0,0])),
+                         (9,dict(edge_tags=list(range(21,32)))),(0,dict(edge_tags=[0,1,10,11])),
+                         (2,dict(bounds=[90,30,3,90,48,17]))]:
+            altered=faces.copy()
+            altered[k]=dict(faces[k],**change)
+            self.assertIsNone(test(altered))
+
+    def test_two_top_lands_do_not_clear_an_incomplete_slot(self):
+        faces=[dict(tag=k,uf_type=22,normal=[0,0,1],bounds=b,edge_tags=list(range(k*4,k*4+4)))
+               for k,b in enumerate(([0,0,20,40,50,20],[50,0,20,100,50,20],[40,0,12,50,50,12]))]
+        faces.extend([dict(tag=3,uf_type=22,normal=[1,0,0],edge_tags=[0,8,55,56]),
+                      dict(tag=4,uf_type=22,normal=[-1,0,0],edge_tags=[4,9,59,60])])
+        for k in range(5,10):
+            faces.append(dict(plane(k,1),edge_tags=[]))
+        items=[dict(kind='boss_or_top_plane',level='P5',state='suggestion',stages=[],feature_id=str(i),
+                    dimensions=dict(seed_face_tags=[i])) for i in (0,1)]
+        items.append(dict(kind='open_pocket',state='csv',dimensions=dict(seed_face_tags=[2]),face_tags=[2,3,4]))
+        plan=dict(process_lookup=dict(items=items),analysis=dict(faces=faces,bounds=[0,0,0,100,50,20]))
+        self.assertEqual(compiler.slot_lands(plan),{'0','1'})
+        faces[3]['edge_tags'].remove(8)
+        self.assertFalse(compiler.slot_lands(plan))
+
     @patch("WorkbenchBracket.select_mill",return_value=dict(dimensions_mm=dict(D=12.0)))
     def test_unseen_dimensions_and_incomplete_plans(self,mill):
         r=sample()

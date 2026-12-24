@@ -78,6 +78,12 @@ def bound_frames(plan):
             or binding['body']['tag']!=a['body_tag'] or binding['mcs_origin']!=plan['config']['mcs_origin']):
             return False
         rows=frame.selection(q)
+        if len(rows)==1 and len(q['items']) in (2,3) and rows[0]['kind']=='open_pocket':
+            from WorkbenchRegions import slot_lands,plan as region_plan
+            if slot_lands(plan):
+                row=rows[0]
+                return bool(row['level'] in ('P1','P2') and row['source']['sha256']==table
+                            and not frame.pending(q) and region_plan(plan))
         return bool(rows and len(rows)+1==len(q['items'])
             and sum(r['kind']=='exterior' and r['state']=='reference' for r in q['items'])==1
             and all(reason in ('','基准') for r,reason in planes.split(plan))

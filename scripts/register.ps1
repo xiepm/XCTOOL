@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 if (-not $NxUserDir -or -not (Test-Path -LiteralPath $NxUserDir -PathType Container)) { throw 'Pass -NxUserDir.' }
 $root=Split-Path -Parent $PSScriptRoot
-$owner='! XCTOOL Portable v0.9.0'
+$owner='! XCTOOL Portable v0.9.1'
 $command='XCWB_PORTABLE_OPEN'
 $files=[ordered]@{}
 $preserved=@{}

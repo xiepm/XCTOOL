@@ -79,6 +79,25 @@ def verify(root,prt,batch,out):
                 row['template_verified']=verify_reopen(op,tool,nx,plan,ev)
                 require(row['template_verified'],op.Name+' 原表绑定变化')
         flush()
+        # For side-access cuts reconstruct the saved full stock history first,
+        # mirroring the original material pass before the final rebuild. Keep
+        # both unmodified native meshes. A mismatch on either is a failure.
+        if state.get('regions',{}).get('reliefs'):
+            retained=material.run(part,setup,ops,nx,s,out/'retained')
+            require(retained['status']=='MESH_GENERATED' and retained['checkpoint_removed']
+                    and retained['cache_reset']['paths_unchanged']
+                    and [op['name'] for op in retained['operations']]==names,
+                    '保存刀路的整件材料回放失败')
+            source_prefs=json.loads((batch/state['final_verification']/'material.json').read_bytes())
+            require(retained['preferences']['native_readback']==source_prefs['preferences']['native_readback']
+                    and retained['preferences']['restored'],'重开回放精度不符')
+            raw=sha(out/'retained'/'final_ipw.json')
+            require(raw==retained['mesh']['file_sha256'],'重开回放网格文件不符')
+            report['retained']=dict(ipw_sha256=raw,triangles=retained['mesh']['triangles'],
+                                    clsf_sha256=export('retained'),ipw_equal=raw==src['mesh']['file_sha256'])
+            flush()
+            require(report['retained']['clsf_sha256']==src['clsf_sha256'],'重开回放导致保存刀位变化')
+            setup.Delete3dWorkpieces(ops)
         setup.DeleteToolPath(ops)
         report['deleted']=[o.Name for o in ops if not o.AskPathExists()]
         require(report['deleted']==names,'清除原路径失败')
@@ -104,6 +123,11 @@ def verify(root,prt,batch,out):
         if state.get('passages'):
             report['passages']=passages.verify(out,'regenerated',state)
             require(all(h['passed']for h in report['passages']),'重算后通孔未贯通')
+        if 'retained' in report:
+            regenerated=json.loads((out/'regenerated'/'material.json').read_bytes())
+            require(regenerated['preferences']['native_readback']==retained['preferences']['native_readback']
+                    and regenerated['preferences']['restored'],'重算时材料精度不符')
+            require(report['retained']['ipw_equal'],'保存刀路重开后 IPW 有变化')
         require(report['clsf_equal'] and report['ipw_equal'],'重算后刀位或 IPW 有变化')
         require(not info['warnings'] and not info['held'] and not info['pending'] and info['unresolved']==[]
                 and info['replay']['passed']==names and not info['replay']['transient'],'生成时仍有未处理项')

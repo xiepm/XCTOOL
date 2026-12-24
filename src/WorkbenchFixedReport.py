@@ -98,7 +98,7 @@ def lines(c):
             '残料点 '+ '　'.join('%g mm 档 %d → %d'%(q['offset_mm'],n,q['stock']) for n,q in zip(b,f)),
             ('贯通孔槽 %d/%d 畅通'% (sum(v['passed']for v in holes),len(holes)) if holes else '无待查圆形通孔或通腰槽')+
             ' · 复查 %d 个面 · 两档疑似缺料 %d / %d'%(f[1]['face_count'],f[0]['missing'],f[1]['missing']),
-            ('NX 原生参数化工序，可编辑重算。修改后需要重新验证。'
+            ('NX 原生参数化工序。本次仅检查当前刀路，保存重开和重算需另验。'
              if c['scope']=='parametric_region_simulation' else
              '固定轴导入刀轨，改动后请用干净副本重跑星标，勿用 NX 生成全部重算。')]
 

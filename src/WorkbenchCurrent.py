@@ -220,6 +220,23 @@ def generate(ctx,nx,root,*,batch_directory=None):
         if result.get('stock_error'):held.append('毛坯开粗 · '+str(result['stock_error']))
         held.extend('通孔未贯通 · '+v['feature_id'] for v in result.get('passages',[]) if not v['passed'])
         covered={v['feature_id'] for v in routed['process_lookup']['items'] if v['level']!='P5'}
+        # P5 is retained in the source lookup. Resolve only an actually executed,
+        # topology-proven side pocket after the independent full-body replay.
+        for slot in result.get('regions',{}).get('reliefs',[]):
+            if len(slot['tags'])!=9:continue
+            matches=[ev for ev in result.get('auxiliary',[]) if ev.get('retained')
+                     and ev.get('feature')==slot['feature'] and ev.get('face_tags')==slot['tags']
+                     and ev.get('guard_tag') and ev['name'] in replay['passed']
+                     and ev['name'] not in detail['warnings']]
+            if len(matches)==1 and result.get('planar_recut',{}).get('status')=='clear':
+                covered.add(slot['feature'])
+        if result.get('regions') and result.get('planar_recut',{}).get('status')=='clear':
+            import WorkbenchRegions as regions
+            if (not detail['warnings'] and not held and replay['passed']==result['operations']
+                    and not replay['pending'] and not replay['transient']
+                    and any(e.get('retained') and e['name']=='REST_TOP'
+                            and set(e['face_tags'])==set(result['regions']['top']) for e in result['auxiliary'])):
+                covered.update(regions.slot_lands(routed))
         held.extend(v['feature_id'] for v in plan['process_lookup']['items'] if v['feature_id'] not in covered)
         import WorkbenchRimBores
         held.extend(WorkbenchRimBores.notes(plan))

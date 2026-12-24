@@ -50,12 +50,116 @@ def side_relief(item,faces,bounds,library):
                         back=back['tag'],tags=[floor['tag'],cap['tag'],back['tag']])
 
 
+def enclosed_side_pocket(item,faces,bounds,library):
+    """Prove a blind side recess with four walls and four axial corner radii.
+
+    The seed reported from above is the lower wall of the side pocket.
+    Require two distinct, closed edge rings joined by the same eight faces.
+    An enclosed void or an interrupted opening must not be approached.
+    """
+    from WorkbenchBracket import select_mill
+    seeds=item['dimensions'].get('seed_face_tags',[])
+    if len(seeds)!=1 or item['face_tags']!=seeds:return
+    floor=faces[seeds[0]]
+    if floor['uf_type']!=22 or floor['normal'][2]<.999999:return
+    def same(x,y):return abs(x-y)<1.e-5
+    def edges(f):return set(f['edge_tags'])
+    def links(f):return [v for v in faces.values() if v!=f and edges(f)&edges(v)]
+    matches=[]
+    for back in links(floor):
+        if back['uf_type']!=22 or len(edges(back))!=8:continue
+        i=max((0,1),key=lambda j:abs(back['normal'][j]))
+        sign=1 if back['normal'][i]>0 else -1
+        if abs(back['normal'][i])<.999999:continue
+        j=1-i
+        b=back['bounds']
+        entry=bounds[i+3 if sign>0 else i]
+        depth=sign*(entry-b[i])
+        if depth<=0 or not same(b[i],b[i+3]):continue
+        if not all(bounds[h]+1.e-5<b[h]<b[h+3]<bounds[h+3]-1.e-5 for h in (j,2)):continue
+        ring=links(back)
+        if len(ring)!=8 or any(len(edges(v))!=4 for v in ring):continue
+        straight=[v for v in ring if v['uf_type']==22]
+        arcs=[v for v in ring if v['uf_type']==16]
+        if len(straight)!=4 or len(arcs)!=4:continue
+        radius=arcs[0]['radius']
+        if radius<=0 or 2*radius>=min(b[j+3]-b[j],b[5]-b[2]):continue
+        if any(abs(v['direction'][i])<.999999 or not same(v['radius'],radius) for v in arcs):continue
+        if any(not any(v['normal'][h]*s>.999999 and same(v['bounds'][h],b[h if s>0 else h+3])
+                       for v in straight) for h in (j,2) for s in (1,-1)):continue
+        if any(not (same(v['bounds'][i],min(b[i],entry)) and same(v['bounds'][i+3],max(b[i],entry)))
+               for v in ring):continue
+        mouths=[v for v in faces.values() if v['uf_type']==22 and v['normal'][i]*sign>.999999
+                and same(v['bounds'][i],entry) and all(len(edges(v)&edges(w))==1 for w in ring)]
+        if len(mouths)!=1:continue
+        mouth,=mouths
+        def closed(v):
+            neighbours=arcs if v in straight else straight
+            segments=[edges(v)&edges(w) for w in [back,mouth]+neighbours]
+            return sum(map(len,segments))==4 and len(set().union(*segments))==4
+        if not all(closed(v) for v in ring):continue
+        axis=tuple(sign if k==i else 0 for k in range(3))
+        t=select_mill(library,depth+1.,1.9*radius,True)
+        matches.append(dict(feature=item['feature_id'],axis=axis,tool=t,depth=depth,
+                            height=b[5]-b[2],back=back['tag'],tags=sorted(v['tag'] for v in ring+[back])))
+    if len(matches)==1:return matches[0]
+
+
+def surface_groups(tags,faces):
+    """Keep contiguous trimmed patches together and disjoint faces in separate operations."""
+    todo=set(tags)
+    while todo:
+        seed=min(todo,key=lambda t:faces[t]['bounds'])
+        todo.remove(seed)
+        group=[seed]
+        for t in group:
+            adjacent={u for u in todo if set(faces[u]['edge_tags']).intersection(faces[t]['edge_tags'])}
+            group.extend(sorted(adjacent,key=lambda u:faces[u]['bounds']))
+            todo.difference_update(adjacent)
+        yield group
+
+
 def surface_mill(library,reach):
     choices=[t for t in p4.mills(library) if t['sourcekind']=='ball'
              and 0<t['dimensions_mm']['D']<=8. and reach<=t['dimensions_mm']['FL']<=t['dimensions_mm']['L']
              and abs(2*t['dimensions_mm']['R']-t['dimensions_mm']['D'])<1.e-6]
     require(choices,'当前刀库没有刃长足够的球刀')
     return max(choices,key=lambda t:t['dimensions_mm']['D'])
+
+
+def slot_lands(r):
+    """One or two upper lands separated from a full-width floor by verified walls."""
+    items=r['process_lookup']['items']
+    lands=[v for v in items if v['kind']=='boss_or_top_plane' and v['level']=='P5'
+           and v['state']=='suggestion' and not v['stages'] and not v.get('thread_data')]
+    grooves=[v for v in items if v['kind']=='open_pocket' and v['state']=='csv']
+    if len(lands) not in (1,2) or len(grooves)!=1 or len(items)!=len(lands)+1:return set()
+    faces={f['tag']:f for f in r['analysis']['faces']}
+    if len(faces)!=6+2*len(lands) or any(f['uf_type']!=22 for f in faces.values()):return set()
+    seeds=[v['dimensions'].get('seed_face_tags',[])for v in lands+grooves]
+    if any(len(s)!=1 for s in seeds) or len({s[0]for s in seeds})!=len(seeds):return set()
+    planes=[faces[s[0]]for s in seeds]
+    if any(len(v['edge_tags'])!=4 or v['normal'][2]<.999999 for v in planes):return set()
+    b=r['analysis']['bounds']
+    floor=planes[-1]
+    near=lambda x,y:abs(x-y)<1.e-5
+    if not b[2]<floor['bounds'][2]<b[5] or any(not near(v['bounds'][2],b[5])for v in planes[:-1]):return set()
+    for i in (0,1):
+        j=1-i
+        if not all(near(v['bounds'][h],b[h])for v in planes for h in (j,j+3)):continue
+        sections=sorted(planes,key=lambda v:v['bounds'][i])
+        if (not near(sections[0]['bounds'][i],b[i]) or not near(sections[-1]['bounds'][i+3],b[i+3])
+                or any(not near(lo['bounds'][i+3],hi['bounds'][i]) for lo,hi in zip(sections,sections[1:]))
+                or any(v['bounds'][i]>=v['bounds'][i+3] for v in sections)
+                or (len(lands)==2 and sections[1]!=floor)):continue
+        def adjacent(land,sign):
+            return any(w['normal'][i]*sign>.999999 and len(w['edge_tags'])==4
+                       and len(set(w['edge_tags'])&set(floor['edge_tags']))==1
+                       and len(set(w['edge_tags'])&set(land['edge_tags']))==1
+                       and w['tag'] in grooves[0]['face_tags'] for w in faces.values())
+        if all(adjacent(v,1 if v['bounds'][i]<floor['bounds'][i] else -1) for v in planes[:-1]):
+            return {v['feature_id'] for v in lands}
+    return set()
 
 
 def plan(r):
@@ -72,13 +176,29 @@ def plan(r):
     faces={f['tag']:f for f in a['faces']}
     surfaces=[t for t,f in faces.items() if f['uf_type'] in (20,43) and f['normal'][2]>.05 and
               t in a.get('unclassified_surface_tags',[])]
-    if not surfaces and not any(v['kind'] in POCKETS or v['kind']=='inclined_through_bore' for v in items):return
+    if not surfaces and not any(v['kind'] in POCKETS|{'planar_region','inclined_through_bore'} for v in items):return
+    for t in surfaces:
+        samples=faces[t].get('normal_samples') or []
+        if not samples or any(not s.get('trimmed_membership_verified') or s['normal'][2]<=.05 for s in samples):return
     reliefs=[]
+    upper=slot_lands(r)
     axes=[Z]
     for v in items:
         k=v['kind']
         if v.get('thread_data') or v['dimensions'].get('rim_face_tags'):return
         if v['level']=='REF' and k=='exterior':continue
+        if k=='boss_or_top_plane' and (v['level']=='P4' or v.get('feature_id') in upper):
+            # An open terrace may share its upper plane and walls with the exterior.
+            # Only consume this row if the entire patch has an explicit owner below.
+            continue
+        if k=='freeform_region' and v['level']=='P4' and v['face_tags'] and set(v['face_tags'])<=set(surfaces):
+            continue
+        if k=='planar_region' and v['level']=='P5':
+            slot=enclosed_side_pocket(v,faces,a['bounds'],lookup['tool_library'])
+            if not slot or any(set(w['tags']) & set(slot['tags']) for w in reliefs):return
+            reliefs.append(slot)
+            if slot['axis'] not in axes:axes.append(slot['axis'])
+            continue
         if k in POCKETS and v['state']=='csv' and v['stages'] and all(
                 e.get('process_type') in ('503','301') for e in v['stages']):
             relief=side_relief(v,faces,a['bounds'],lookup['tool_library'])
@@ -115,13 +235,19 @@ def plan(r):
          and abs(f['bounds'][5]-bounds[5])<.0001]
     if not top:return
     base={v['dimensions'].get('base_face_tag') for v in items if v['kind']=='exterior'}
-    if base=={None}:
+    if not base or base=={None}:
         # The planar FBM exterior has no base_face_tag. Only accept a unique
         # horizontal back spanning both planar extents at the lower limit.
         base={t for t,f in faces.items() if f['uf_type']==22 and f['normal'][2]<-.999999
               and abs(f['bounds'][5]-bounds[2])<1.e-5
               and all(abs(f['bounds'][i]-bounds[i])<1.e-5 for i in range(5))}
         if len(base)!=1:return
+    owners=set(walls+top).union(*(v['face_tags'] for v in items if v['kind'] in POCKETS))
+    for item in items:
+        if item['kind']!='boss_or_top_plane':continue
+        seeds=item['dimensions'].get('seed_face_tags',[])
+        if not seeds or not set(seeds)<=set(top) or not set(item['face_tags'])<=owners:return
+        if not any(v['kind']=='open_pocket' for v in items):return
     known=set(walls+top+surfaces+[t for v in reliefs for t in v['tags']]).union(t for v in items for t in v.get('face_tags',[]))
     if not known.union(base)=={f['tag'] for f in a['faces']}:return
     slots=[]
@@ -138,6 +264,39 @@ def plan(r):
                 reliefs=reliefs,surfaces=surfaces,ball=surface_mill(library,height) if surfaces else None)
 
 
+def refresh_relief_paths(ctx,ops,nx,folder,state):
+    """Rebuild the full indexed chain with the final supports and IPW profile active."""
+    import WorkbenchMaterial as mat
+    import WorkbenchGouge as gouge
+    import WorkbenchRecut as rest
+    from WorkbenchP4Recheck import sha
+    setup=ctx['setup']
+    names=[op.Name for op in ops]
+    entries={e['name']:e for e in source_entries(state)}
+    require(names==state['operations'] and len(names)==len(entries) and set(names)==set(entries)
+            and sorted(int(o.Tag)for o in ops)==sorted(int(o.Tag)for o in setup.CAMOperationCollection),
+            '侧向加工重算前工序集合不符')
+    def export(name):
+        file=folder/(name+'.cls')
+        setup.OutputClsf(ops,'CLSF_STANDARD',str(file),nx.CAM.CAMSetup.OutputUnits.Metric)
+        return sha(file)
+    prior=export('relief_initial')
+    _,preferences=mat._runtime()
+    with preferences(dict(execution=dict(numerical_profile=mat.PROFILE))):
+        setup.Delete3dWorkpieces(ops)
+        setup.DeleteToolPath(ops)
+        require(all(not o.AskPathExists() for o in ops),'侧向工序原刀路未清空')
+        setup.GenerateToolPath(ops)
+        for op in ops:
+            ev=entries[op.Name]
+            require(mat.valid_path(op) and abs(op.GetToolpathCuttingLength()-ev['length'])<.0001,
+                    op.Name+' 侧向重算后长度不符')
+            checked=gouge.checked_operation(setup,op,nx,holder=True,legacy_user_stock=False)
+            require(rest.valid(dict(ev,gouge=checked)),op.Name+' 侧向重算后干涉检查未通过')
+            ev.update(length=op.GetToolpathCuttingLength(),gouge=checked)
+        require(prior==export('relief_rebuilt'),'侧向重算后刀位变化')
+
+
 def execute(part,nx,r,folder,state,job,frames,sources):
     import WorkbenchOriginal as original
     import WorkbenchCsvFrame as csv
@@ -145,7 +304,8 @@ def execute(part,nx,r,folder,state,job,frames,sources):
     import WorkbenchP4Recheck as qc
     from WorkbenchBracket import select_mill
     selected=r['process_lookup']['tool_library']
-    primary=tuple(v for v in state['rows'] if v['kind'] not in SIDES)
+    # Surface recipes are executed once per connected group below.
+    primary=tuple(v for v in state['rows'] if v['kind'] not in SIDES|{'freeform_region','boss_or_top_plane'})
     side=[v for v in state['rows'] if v['kind'] in SIDES]
     # Keep the first setup independent of later planned features in the shared ledger.
     state['rows']=list(primary)
@@ -275,11 +435,12 @@ def execute(part,nx,r,folder,state,job,frames,sources):
         params.SetIntValue(op.Tag,230,0)
         require(params.AskIntValue(op.Tag,230)==0,'精修刀补回读失败')
         keep(op,ev)
-    if job['surfaces']:
+    groups=surface_groups(job['surfaces'],ctx['info']) if job['surfaces'] else ()
+    for i,tags in enumerate(groups,1):
         t=job['ball']
-        zone=dict(axis=Z,feature_id='SURFACE',rule='REST_SURFACE',face_tags=job['surfaces'])
+        zone=dict(axis=Z,feature_id='SURFACE',rule='REST_SURFACE',face_tags=tags)
         config=dict(ctx['cfg'],surface_stepover=.32,finish_stepdown=.15,surface_tolerance=.001)
-        op=p4.bind(dict(ctx,cfg=config),nx,zone,t,'REST_SURFACE','shallow_finish')
+        op=p4.bind(dict(ctx,cfg=config),nx,zone,t,'REST_SURFACE' if i==1 else 'REST_SURFACE_%02d'%i,'shallow_finish')
         keep(op,dict(tool=t['selected_id'],axis=Z,face_tags=zone['face_tags'],region='曲面球刀精修'))
     state['retained_repair_count']=len(ops)-count
     for axis in job['axes'][1:]:
@@ -307,6 +468,7 @@ def execute(part,nx,r,folder,state,job,frames,sources):
             flush()
     require(all(v.get('status')=='PATH' for v in state['rows']),'仍有未完成的装夹工序')
     if len(ops)>count:
+        if job['reliefs']:refresh_relief_paths(ctx,ops,nx,folder,state)
         p4.verify(ctx,ops,nx,folder,'cleanup',state)
         state['final_verification']='cleanup'
         flush()
@@ -328,6 +490,8 @@ def execute(part,nx,r,folder,state,job,frames,sources):
 
 def scans(folder,state,stage,ctx):
     data=state[stage]
+    require(data.get('residual') and data.get('mesh'),
+            '整件材料检查失败 '+stage+' · '+str(data.get('error') or data.get('status')))
     both=[data['residual'],json.loads((folder/stage/'fine.json').read_bytes())]
     for v in both:
         require(v['mesh_sha256']==data['mesh']['file_sha256'] and v['face_count']==len(ctx['faces']) and
@@ -409,6 +573,10 @@ def preview(r,job):
         yield '自由曲面 · 区域铣','%d 个面 · %s 球刀 · 陡峭与平缓区域精修'%(len(job['surfaces']),job['ball']['name'])
     for item in items:
         if item['level']=='REF':continue
+        if item['kind']=='freeform_region' and set(item['face_tags'])<=set(job['surfaces']):continue
+        if item['kind']=='boss_or_top_plane':
+            yield '顶面 · '+item['feature_id'],'结合整体开粗和顶面、外壁余量精修'
+            continue
         if item['feature_id'] in indexed:
             slot=indexed[item['feature_id']]
             yield '倒扣 · '+item['feature_id'],'%s 侧向型腔铣 · 深 %g mm · %s，替代上方槽工艺'%(

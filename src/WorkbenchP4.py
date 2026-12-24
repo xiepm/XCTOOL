@@ -539,6 +539,8 @@ def verify(ctx,ops,nx,folder,stage,state):
             mat.PROFILE['ipw'].update(needle_count=2400,chordal_tolerance_mm=.001,model_refinement=True)
         elif ctx.get('planar_probe') and stage in ('refine_2800','refine_3200','refine_3600','refine_4000'):
             mat.PROFILE['ipw'].update(needle_count=int(stage.split('_')[1]),chordal_tolerance_mm=.0008,model_refinement=True)
+        elif len(state.get('regions',{}).get('surfaces',[]))>1:
+            mat.PROFILE['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
         elif state.get('regions',{}).get('reliefs'):
             mat.PROFILE['ipw'].update(needle_count=1500,chordal_tolerance_mm=.001,model_refinement=True)
         elif state.get('regions') and state.get('profile'):

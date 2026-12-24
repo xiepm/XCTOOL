@@ -15,6 +15,10 @@ def eligible(plan):
     if any(x.get('dimensions',{}).get('rim_face_tags') for x in (plan.get('process_lookup') or {}).get('items',[])):return False
     if bound_frames(plan):return True
     q=plan.get('process_lookup') or {}
+    if any((r.get('kind'),r.get('level')) in {('planar_region','P5'),('boss_or_top_plane','P4')}
+           for r in q.get('items',[])):
+        from WorkbenchRegions import plan as region_plan
+        if region_plan(plan):return True
     return bool(q.get('counts',{}).get('P4') and not q['counts'].get('P5')
         and any(r['kind'].endswith('bore') or r.get('thread_data') or r['kind'] in
         ('freeform_region','surface','channel_end_wall','inverted_dovetail_slot','dovetail_slot','t_slot','right_angle_v_slot')
