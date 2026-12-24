@@ -382,6 +382,11 @@ def orient(ctx,nx,seg,a):
     import complex_cam as cc
     axis=list(map(float,seg['axis']))
     if axis[2]>.999999:return ctx
+    reuse=seg.get('backing')
+    if reuse:
+        frame=(tuple(reuse),tuple(axis))
+        a['setup_axis']=axis
+        if frame in ctx.get('index_frames',{}):return dict(ctx,wp=ctx['index_frames'][frame])
     u,v=p4.axes(axis)
     setup=ctx['setup'];g=setup.CAMGroupCollection;cam=nx.CAM;part=ctx['part']
     def make(parent,sub):
@@ -401,6 +406,7 @@ def orient(ctx,nx,seg,a):
         b.TransferClearanceBuilder.PlaneXform=pl
         cc._core._commit(b)
     a['setup_axis']=axis
+    if reuse:ctx.setdefault('index_frames',{})[frame]=mcs
     return dict(ctx,wp=mcs)
 
 def inclined_segment(row,seg,sub):
@@ -520,11 +526,19 @@ def prepare(r,rows):
     mills=p4.mills(refs)
     preview=dict(info={f['tag']:f for f in r['analysis']['faces']})
     extra=[]
+    import WorkbenchAccess as access
+    indexed,_=access.resolve(r,refs,r['process_lookup'].get('context'))
     for i,row in enumerate(rows,1):
         segs=p4.cylinders(preview,row)
         row.update(segments=segs,native=[])
         modern=cat.route(refs,row,segs)
         axial=None if modern else cat.axial_pair(refs,row,segs,catalog,mills)
+        if row['kind'] in access.TYPES:
+            pick=indexed[row['feature_id']]
+            if row['axis']!=pick['axis'] or [s['subtype']for s in row['stages']]!=access.CHAIN:
+                raise ValueError('定轴方向或孔工序已变化')
+            segs[0].update(center=pick['center'],axis=pick['axis'],backing=list(pick['plate']))
+            axial=pick['tools']
         if row['kind']=='cone_bottom_bore':
             axial=cat.cone_pair(refs,row,segs,catalog,preview['info'])
             if refs.get('sha256')==cat.V9 and not axial and [s['subtype'] for s in row['stages']]==['SPOT_DRILLING','DRILLING']:
@@ -792,7 +806,10 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
     else:result['stock_error']='选定刀库内未找到唯一、刃长合适的开粗刀'
     flush()
     from WorkbenchRegions import primary_chains
-    for row,chain in primary_chains(rows,ctx.get('region_schedule',False)):
+    import WorkbenchAccess as access
+    chains=(access.schedule(rows) if any(v['kind'] in access.TYPES for v in rows)
+            else primary_chains(rows,ctx.get('region_schedule',False)))
+    for row,chain in chains:
         for a in chain:
             sub=a['stage']['subtype']
             if thread_phase is not None and (sub=='THREAD_MILLING')!=thread_phase:continue
@@ -805,6 +822,7 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
                     ev=dict(name=name,index=a['index'],stage=a['stage'],tool=t['selected_id'] if t else 'virtual:TEST_TM125')
                     a['attempts'].append(ev)
                     saved_tools=len(ctx['tool_readback'])
+                    saved_frames=dict(ctx.get('index_frames',{}))
                     flag=s.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XC stage')
                     try:
                         if a.get('planning_error'):raise ValueError(a['planning_error'])
@@ -819,7 +837,10 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
                             import WorkbenchNativeDrill as native_drill
                             if any(previous['status']!='CHECKED' for previous in row['native'][:a['index']-1]):
                                 raise ValueError('前序点钻、底孔或粗沉孔未核实，不能继续')
-                            op=native_drill.make(ctx,nx,row,t,ev,target['segment'])
+                            seg=target['segment']
+                            if seg.get('backing'):
+                                ev['guard_tag']=int(ctx['supports'][tuple(seg['backing'])].Tag)
+                            op=native_drill.make(ctx,nx,row,t,ev,seg)
                         elif target:op=legacy(ctx,nx,row,t,ev,target['segment'])
                         elif sub in LEGACY:raise ValueError('no qualified bore')
                         elif sub=='THREAD_MILLING':
@@ -861,6 +882,7 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
                     except Exception as exc:
                         ev.update(error=str(exc),trace=traceback.format_exc()[-620:])
                         s.UndoToMark(flag,None)
+                        if 'index_frames' in ctx:ctx['index_frames']=saved_frames
                         len_tools_before_undo=len(ctx['tool_readback'])
                         del ctx['tool_readback'][saved_tools:]
                         if sub=='THREAD_MILLING' and saved_tools<len_tools_before_undo:
@@ -878,11 +900,22 @@ def run(part,nx,r,folder,*,csv_frames=False,planar_only=False,whole=False):
 
 
 def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
+    import WorkbenchMachine as machine
+    ctx=r['process_lookup'].get('context',{})
+    result,ops=_generate_checked(part,nx,r,folder,csv_frames=csv_frames,planar_only=planar_only,whole=whole)
+    if 'machine' in ctx:machine.verify_result(ctx,result,ops)
+    return result,ops
+
+
+def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
+    import WorkbenchMachine as machine
+    conditions=r['process_lookup'].get('context',{})
     import WorkbenchGouge as gouge, WorkbenchMaterial as mat
     from WorkbenchCurrent import allowed
     s=nx.Session.GetSession()
     if not allowed(nx,part,folder):raise RuntimeError('当前工作部件或任务目录不匹配')
     rows=p4.build(r)
+    if 'machine' in conditions:machine.validate(conditions,[row['axis'] for row in rows])
     result=dict(rows=rows,operations=[],production_release=False,version='v543')
     result['catalog']=register(nx,rows)
     if csv_frames:
@@ -900,12 +933,23 @@ def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
         import WorkbenchRegions as regions
         schedule=regions.plan(r)
         if schedule:
+            if 'machine' in conditions:machine.validate(conditions,schedule['axes'])
             return regions.execute(part,nx,r,folder,result,schedule,frame_rows if csv_frames else [],sources if csv_frames else {})
+    import WorkbenchAccess as access
+    if any(v['kind'] in access.TYPES for v in rows):
+        # Finish top operations before any indexed entry. Never return to a prior support.
+        selected,_=access.resolve(r,r['process_lookup']['tool_library'],r['process_lookup'].get('context'))
+        def rank(v):
+            opt=selected.get(v['feature_id']) if v['kind'] in access.TYPES else None
+            if opt:return (1 if opt['plate']==access.Z else 2,tuple(opt['axis']),tuple(opt['center']))
+            return (0,)
+        rows.sort(key=rank)
     extra=prepare(r,rows)
     if whole and not csv_frames:
         import WorkbenchBracket as bracket
         profile=bracket.profile(r)
         if profile:
+            if 'machine' in conditions:machine.validate(conditions,[bracket.Y,bracket.X,bracket.NX])
             return bracket.run(part,nx,r,folder,rows,result,profile)
     result['stock_targets']=p4.extra_regions(r)
     if csv_frames:
@@ -966,6 +1010,12 @@ def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
     if whole:ctx['dense_stock']=any(t['kind'] in ('freeform_region','surface','channel_end_wall','right_angle_v_slot','inclined_wall_slot','tapered_through_bore','tapered_blind_bore')for t in r['process_lookup']['items'])
     planar.record_at_start(ctx,nx,rows)
     ctx['fixtures']=[p4.virtual_base(part,nx,ctx['bounds'])]
+    import WorkbenchAccess as access
+    if any(v['kind'] in access.TYPES for v in rows):
+        from WorkbenchP4Recheck import direction_guard
+        ctx['supports']={access.Z:ctx['fixtures'][0]}
+        if any(q.get('backing')==list(access.BACK) for row in rows for q in row.get('segments',[])):
+            ctx['supports'][access.BACK]=direction_guard(part,nx,ctx['body'],access.BACK)
     if cycle:cycles.prepare(ctx,nx,r,frame_rows,sources,folder)
     if mixed:cycles.prepare(ctx,nx,r,mixed,{k:v for k,v in sources.items() if k in cycle_sources},folder)
     result.update(fixture=dict(model='virtual_test_plate',gap_mm=6.),tools=ctx['tool_readback'],unavailable=ctx.get('unavailable',{}))
@@ -1034,6 +1084,7 @@ def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
     elif 'uniform_before' in result:
         p4.verify(ctx,ops,nx,folder,'uniform_after',result)
         frame.follow_up(result)
+    if ctx.get('supports'):result['index_measurement']=access.measured(ops,result,nx)
     planar.capture_floor(ctx,nx,result,r)
     if any(e.get('planar_trial')and e.get('retained')for r in rows for a in r['native']for e in a['attempts']):
         result['status']='PENDING_MESH_REPEAT'

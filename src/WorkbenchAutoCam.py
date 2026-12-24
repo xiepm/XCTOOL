@@ -54,7 +54,7 @@ class BoundApi:
         self.threads=copy.deepcopy(self.thread_resolver())
     def __getattr__(self,key):return getattr(self.api,key)
     def invoke(self,action,text):
-        m.require(strategy.context(self.part,self.state)==self.conditions,'材料或装夹已变化，请重新匹配')
+        m.require(strategy.context(self.part,self.state)==self.conditions,'机床、材料或装夹已变化，请重新匹配')
         m.require(resources(self.c,self.state)==self.bound,'工作台资源已变化，请重新打开自动编程')
         m.require(setup_values(self.part,self.nx)==self.setup,'加工坐标、毛坯或安全平面已变化，请重新打开自动编程')
         m.require(self.state.get('xc_tool_assemblies',{})==self.holders,'刀柄装配已变化，请重新打开自动编程')
@@ -503,6 +503,13 @@ def _dialog(c,state,live,nx,quick,review):
                     elif review.get('open_profiles'):
                         self.blocks['label3'].Label='仅生成已匹配工序 · 开口圆弧按轮廓复核，孔口倒角与侧孔另加工。'
                     if other:self.blocks['label3'].Label='仅生成已匹配工序 · 另有 %d 项换向或相交特征待核，详见特征表。'%len(other)
+                    import WorkbenchAccess as access
+                    review_rows=access.preview((self.c.plan or {}).get('process_lookup'))
+                    if review_rows:
+                        if review_rows[0][0]=='模拟装夹 · 特征覆盖':
+                            self.blocks['label3'].Label='模拟装夹 · '+review_rows[0][1]
+                        else:
+                            self.blocks['labelInfo'].Label=review_rows[0][1]+' · '+self.blocks['labelInfo'].Label
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

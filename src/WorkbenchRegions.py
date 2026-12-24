@@ -296,6 +296,9 @@ def plan(r):
         start,end=[f['point']for f in ends]
         if abs(math.dist(start[:2],end[:2])+width-d['length_mm'])>.0001:return
         slots.append(dict(feature_id=item['feature_id'],axis=Z,center=start,end_center=end,diameter=width))
+    import WorkbenchMachine as machine
+    ctx=r['process_lookup'].get('context',{})
+    if 'machine' in ctx and not all(machine.permitted(ctx,u) for u in axes):return
     return dict(axes=axes,walls=walls,top=top,rough=rough,finish=finish,slots=slots,
                 reliefs=reliefs,surfaces=surfaces,ball=surface_mill(library,height) if surfaces else None)
 

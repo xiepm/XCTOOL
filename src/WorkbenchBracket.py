@@ -25,6 +25,9 @@ def profile(plan):
     Match by analytic surfaces and extents. No part file names or saved tags.
     """
     q=plan.get('process_lookup') or {}
+    import WorkbenchMachine as machine
+    ctx=q.get('context',{})
+    if 'machine' in ctx and not all(machine.permitted(ctx,u) for u in (Y,X,NX)):return
     items=[v for v in q.get('items',[]) if v.get('level')!='REF']
     if (not items or any(v.get('level')!='P4' or v.get('thread_data') or
         v.get('kind') not in ('through_bore','cone_bottom_bore','radial_through_bore') for v in items)):

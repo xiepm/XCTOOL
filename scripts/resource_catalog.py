@@ -104,7 +104,7 @@ def render(root, bound, index, native, *, github=None, packaged=None):
         ('XC 专用模板', basedir/'Application/templates', '*.prt', 3),
         ('刀柄、夹持、分组与延长杆', holders.SOURCE, '*.ms', 4),
         ('加工参数和配置', root/'runtime/installed/Config', '*', 6),
-        ('操作对话框', basedir/'Application/dlxs', '*.dlx', 9),
+        ('操作对话框', basedir/'Application/dlxs', '*.dlx', 10),
         ('PRT 练习件', root/'examples', '*.prt', 8),
         ('快速入门 STEP', root/'examples/quick', '*.step', 6),
         ('区域加工 STEP', root/'examples/regions', '*.step', 10)):

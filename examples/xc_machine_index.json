@@ -1,0 +1,78 @@
+{
+  "task": {
+    "xc_machine": "4B",
+    "xc_allow_flip": false
+  },
+  "context": {
+    "machine": "4B",
+    "allow_flip": false
+  },
+  "indexing": {
+    "plate": [
+      0,
+      0,
+      1
+    ],
+    "axis": [
+      1,
+      0,
+      0
+    ],
+    "entry_mm": [
+      20,
+      10,
+      16
+    ],
+    "min_gap_mm": 2.0,
+    "tool_ids": [
+      "example:spot",
+      "example:drill"
+    ]
+  },
+  "index_measurement": {
+    "tool_tags": [
+      10,
+      11
+    ],
+    "geometry_tags": [
+      17,
+      17
+    ],
+    "minutes": [
+      0.05,
+      0.1
+    ]
+  },
+  "index_review": [
+    {
+      "plate": [
+        0,
+        0,
+        1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "guard_tag": 42,
+      "features": 1,
+      "replayed": 1,
+      "clear_samples": 1,
+      "operations": [
+        "SRC_001_01",
+        "SRC_001_02"
+      ],
+      "changes_before": 1,
+      "changes_after": 1,
+      "minutes": 0.15
+    }
+  ],
+  "signature": {
+    "conditions": {
+      "machine": "4B",
+      "allow_flip": false
+    },
+    "index_sha256": "6e0aa765630681aada6a446e7fa99525422214bce3c2ad4c3b7fe2b09daadf7c"
+  }
+}

@@ -17,6 +17,11 @@ def signature(plan):
                 setup=[plan['config'].get(k)for k in ('mcs_origin','fixture_offset','stock_side','stock_top','stock_bottom','clearance')])
 
     if lookup.get('context'):signature['conditions']=lookup['context']
+    approvals=[item['indexing'] for item in lookup['items'] if item.get('indexing')]
+    if approvals:
+        keys=sorted((p['plate'],p['axis'],[round(x,6)for x in p['entry_mm']],round(p['min_gap_mm'],6),p['tool_ids'])
+                    for p in approvals)
+        signature['index_sha256']=hashlib.sha256(json.dumps(keys,allow_nan=False).encode()).hexdigest()
     binding=plan['config'].get('setup_binding') or {}
     if binding.get('blank'):
         import xc_setup_binding as sb
@@ -289,6 +294,10 @@ def worker(job):
     if not s.IsCamSessionInitialized():s.CreateCamSession()
     if Path(p.FullPath).resolve()!=target.resolve() or list(p.CAMSetup.CAMOperationCollection):raise ValueError('不是空白验证副本')
     state=dict(events=[],preferred_provider='XCTOOL')
+    conditions=data['signature'].get('conditions',{})
+    if 'machine' in conditions:
+        import WorkbenchMachine as machine
+        state['xc_machine'],state['xc_allow_flip']=machine.settings(conditions)
     for key,v in data['choices'].items():xc.confirm(cfg,state,key,v)
     _,ctx=auto.make_context(cfg,state,nx)
     ctx.body=sb.selected_target(p,nx,ctx.setup_binding)

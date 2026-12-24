@@ -128,7 +128,10 @@ def launch(part,nx,live,c,state):
         return None
     require(not s.IsBatch,'快速编程需要在 NX 界面核对零点与工序')
     import WorkbenchStrategy as strategy
-    trial=proposal(c,state,strategy.context(part,state))
+    import WorkbenchMachine as machine
+    staged=dict(state)
+    if not machine.select(nx,staged):return ['已取消选择机床，未优化面或创建加工工序。']
+    trial=proposal(c,staged,strategy.context(part,staged))
     trial.pop('xc_last_execution',None)
     trial.pop('saved_part_sha256',None)
     if strategy.rear(trial):

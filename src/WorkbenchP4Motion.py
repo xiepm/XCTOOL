@@ -304,6 +304,16 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
     flute=tool['parameters']['TlFluteLnBuilder']
     ev=dict(axis=axis,points=count,plate_clearance_mm=gap_min,holder_clearance_lower_bound_mm=gap_min+flute,
             support_projection_mm=datum,refixture=axis[2]<.999999,clear=gap_min>.001)
+    if seg and seg.get('backing'):
+        import WorkbenchAccess as access
+        support=tuple(seg['backing'])
+        if not seg.get('explicit_nx_drill') or abs(gap-6.)>1.e-6:
+            raise ValueError('unexpected support on motion')
+        distance=access.margin(seg['axis'],seg['center'],seg['depth'],tool['parameters']['TlDiameterBuilder'],
+            flute,asm['holder']['sections'],bounds,support)
+        ev.update(plate_clearance_mm=distance,holder_clearance_lower_bound_mm=distance,backing=list(support),
+                  support_projection_mm=bounds[2 if support==access.Z else 5]*support[2]-gap,
+                  refixture=support!=access.Z,clear=distance>.001)
     ev.update(comp)
     if seg:
         depth=dot(seg['center'],axis)-low

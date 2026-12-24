@@ -1531,6 +1531,9 @@ class PlanDialog(Dialog):
         self.row("treeFeat", "实体尺寸", " × ".join("%.3f" % v for v in a.get("size", [])))
         if receipt.get('process_lookup'):
             import xc_nx_bore_groups as directional
+            import WorkbenchAccess as access
+            for title,detail in access.preview(receipt['process_lookup']):
+                self.row('treeFeat',title,detail)
             for title,detail in directional.summary(receipt['process_lookup']):
                 self.row('treeFeat',title,detail)
         if receipt.get('face_review'):
@@ -1603,7 +1606,8 @@ class PlanDialog(Dialog):
                     if k=='diameter_mm' and values:continue
                     if isinstance(dims.get(k),(int,float)):values.append(label+' %g'%dims[k])
                 if d.get('native_basis')=='nx_directional_bore':
-                    values.append('入口 ('+', '.join('%g'%x for x in d['entry_center_mm'])+')')
+                    entry=processes.get(key,{}).get('indexing',{}).get('entry_mm',d['entry_center_mm'])
+                    values.append('入口 ('+', '.join('%g'%x for x in entry)+')')
                     if 'second_diameter_mm' in d:values.append('第二段直径 %g'%d['second_diameter_mm'])
                 state=states.get(item['status'],item['status'])
                 if key in status['unresolved_ids']:

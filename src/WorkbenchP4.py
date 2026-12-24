@@ -128,10 +128,19 @@ def build(r):
     import WorkbenchIslands
     WorkbenchIslands.validate(r)
     result=[]
+    import WorkbenchAccess as access
+    resolved,_=access.resolve(r,r['process_lookup']['tool_library'],r['process_lookup'].get('context'))
     for it in r['process_lookup']['items']:
         if it['level']!='P4':continue
         d=it['dimensions']
-        candidates=choices(it,fs,tools)
+        if it['kind'] in access.TYPES:
+            proof=resolved.get(it['feature_id'])
+            if (not proof or it['thread_data'] or [t['name'] for t,h in proof['tools'].values()]!=it['tool_candidates']
+                or it.get('indexing')!=access.binding(proof)
+                or [t.get('subtype') for t in it['stages']]!=access.CHAIN):
+                raise ValueError('定轴方向、刀具或装夹条件改变，请重新分析')
+            candidates=[t for t,h in proof['tools'].values()]
+        else:candidates=choices(it,fs,tools)
         # Leave room for the quarter-turn approach when the cutter would span
         # about half of a single bore. Keep original candidates if none reach.
         bore=d.get('diameter_mm',0.)
@@ -154,6 +163,7 @@ def build(r):
                  rule=it['source']['rule'],stages=it['stages'],dimensions=d,setup=it['setup'],
                  axis=d.get('access_axis',[0.,0.,1.]),thread=it['thread_data'],limits=it['limits'],
                  tools=candidates[:5],status='PLANNED' if candidates else 'NO_TOOL')
+        if row['kind'] in access.TYPES:row.update(axis=proof['axis'])
         if row['kind']=='countersunk_through_bore':
             row['cone_tools']=candidates[:1]
             row['tools']=choices(dict(it,tool_class='平刀',kind='through_bore'),fs,tools)[:2]
@@ -785,7 +795,12 @@ def run(part,nx,r,folder,limit=None):
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     if not s.IsBatch:raise ValueError('P4 验证只在独立副本运行')
     if list(part.CAMSetup.CAMOperationCollection):raise ValueError('P4 副本需空工序')
+    if any(t.get('indexing') for t in r['process_lookup']['items']):
+        raise ValueError('多方向定轴试算需使用原模板工序和支承复查，请选择当前工程生成')
     rows=build(r)
+    import WorkbenchMachine as machine
+    ctx=r['process_lookup'].get('context',{})
+    if 'machine' in ctx:machine.validate(ctx,[row['axis'] for row in rows])
     if limit:rows=rows[:limit]
     state=dict(rows=rows,production_release=False,operations=[],status='GENERATING')
     def flush():
@@ -941,6 +956,8 @@ def preview(plan):
         if entry['level']!='P4':continue
         row=choices[entry['feature_id']]
         names=[t['name']+('（虚拟验证）' if t.get('inventory') else '')for t in row['tools']]
+        if row['kind'] in ('indexed_cone_bore','interrupted_through_bore'):
+            names=[t['name']for t in row['tools']]
         if row['kind']=='cone_bottom_bore':
             import WorkbenchCatalogCutters as cat,xc_hole_tools as ht
             ref=lookup['tool_library']
@@ -951,7 +968,7 @@ def preview(plan):
         entry['tool_candidates']=names
         if names:
             entry['limits']=[s for s in entry['limits'] if s!='未绑定'+entry['tool_class']]
-            entry['limits'].append('直孔段按整厚加工，孔口倒角另验' if entry['dimensions'].get('rim_face_tags') else '仅用于 NX 副本试算，成形与到达深度另验')
+            entry['limits'].append('直孔段按整厚加工，孔口倒角另验' if entry['dimensions'].get('rim_face_tags') else '仅用于 NX 试算，成形与到达深度另验')
         if row.get('undercut_tool'):entry['limits'].append('下槽另用模拟 T 刀')
         if row.get('thread'):entry['limits'].append('底孔先行，M8×1.25 可试算虚拟攻丝，未验证牙型')
         if row.get('cone_tools'):entry['limits'].append('锥口另用 '+row['cone_tools'][0]['name'])

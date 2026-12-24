@@ -14,9 +14,13 @@ def context(part,state):
         return recorded
     values=dict(material=read('材料','XC_MATERIAL','requirements',0),
                 fixture=read('夹具标识','XC_FIXTURE','resources',2))
+    if 'xc_machine' in state:
+        import WorkbenchMachine as machine
+        values.update(machine=state['xc_machine'],allow_flip=state.get('xc_allow_flip',False))
+        machine.settings(values)
     note=read('装夹说明','XC_SETUP','resources',3)
     if note:values['fixture']=(values['fixture']+' '+note).strip()
-    return {k:v for k,v in values.items() if v}
+    return {k:v for k,v in values.items() if v or k=='allow_flip'}
 
 def material(value):
     if re.search(r'铝|\b(?:AL(?:UMIN[I]?UM)?[- ]?)?(?:6061|6063|7075|5052)\b|\bALUMIN[I]?UM\b',value,re.I):return '铝'
@@ -27,7 +31,7 @@ def defaults(ctx,standard):
     import WorkbenchMatch as m
     mat=material(ctx.get('material',''))
     fix=m.fixtures(ctx.get('fixture',''))
-    if not ctx:return standard
+    if not ctx.get('fixture') and not ctx.get('material'):return standard
     if ctx.get('material') and not mat:raise ValueError('未识别材料组，请核对加工要求和模板。')
     if ctx.get('fixture') and not fix:raise ValueError('未识别夹具，请填写实际装夹方式或指定匹配的工艺表。')
     if '钢' in ctx.get('material','') and '铝' in ctx.get('material',''):raise ValueError('材料组冲突')

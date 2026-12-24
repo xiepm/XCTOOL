@@ -735,6 +735,18 @@
     "thread_post_check": {
       "type": "object",
       "description": "Native operation-chain identity check; not physical thread or machine acceptance."
+    },
+    "xc_machine": {
+      "enum": [
+        "3",
+        "4A",
+        "4B",
+        "4C",
+        "5"
+      ]
+    },
+    "xc_allow_flip": {
+      "type": "boolean"
     }
   },
   "additionalProperties": false,

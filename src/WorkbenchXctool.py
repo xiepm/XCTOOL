@@ -439,4 +439,6 @@ def native_operation(action,selected,state,live,nx,session,part):
 
 def auto_dialog(c,state,live,nx):
     import WorkbenchAutoCam
+    import WorkbenchMachine as machine
+    if not machine.select(nx,state):return ['已取消选择机床，未生成加工工序。']
     return WorkbenchAutoCam.run(c,state,live,nx)

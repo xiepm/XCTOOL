@@ -993,6 +993,84 @@
               "additionalProperties": false
             },
             "minItems": 0
+          },
+          "indexing": {
+            "type": "object",
+            "properties": {
+              "plate": {
+                "enum": [
+                  [
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    0,
+                    0,
+                    -1
+                  ]
+                ]
+              },
+              "axis": {
+                "enum": [
+                  [
+                    0,
+                    0,
+                    -1
+                  ],
+                  [
+                    0,
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    -1,
+                    0
+                  ],
+                  [
+                    1,
+                    0,
+                    0
+                  ],
+                  [
+                    -1,
+                    0,
+                    0
+                  ]
+                ]
+              },
+              "entry_mm": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "min_gap_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0.001
+              },
+              "tool_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "plate",
+              "axis",
+              "entry_mm",
+              "min_gap_mm",
+              "tool_ids"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1221,7 +1299,32 @@
       "const": false
     },
     "context": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "machine": {
+          "enum": [
+            "3",
+            "4A",
+            "4B",
+            "4C",
+            "5"
+          ]
+        },
+        "allow_flip": {
+          "type": "boolean"
+        },
+        "fixture": {
+          "type": "string"
+        },
+        "material": {
+          "type": "string"
+        }
+      },
+      "dependentRequired": {
+        "allow_flip": [
+          "machine"
+        ]
+      }
     },
     "checks": {
       "type": "array",

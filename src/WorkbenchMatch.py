@@ -315,7 +315,9 @@ def stock_reference(plan,bound,item):
 
 def search(cfg,r,bound,context=None,*,recipes=()):
     import xc_template_match as tm
-    context=context or {}
+    import WorkbenchMachine as machine
+    context=dict(context or {})
+    machine.settings(context)
     a=r['analysis']
     if a['units']!='mm':raise ValueError('只接受毫米分析')
     index,inv=catalog(cfg,bound)
@@ -373,6 +375,8 @@ def search(cfg,r,bound,context=None,*,recipes=()):
         return rows and all(resolved(t)
                             and names[t['tool']]==1 and tool_index.check(
                                 role,csv_rows[role,meta['sha256']][t['line']]['fields'])[0]=='named' for t in rows)
+    import WorkbenchAccess as access
+    entries,rejections=access.resolve(r,bound['tool_library'],context)
     def route(item):
         nonlocal nominal
         key,kind,role=item['feature_id'],item['kind'],item['role']
@@ -402,9 +406,15 @@ def search(cfg,r,bound,context=None,*,recipes=()):
             return dict(rec,level='P5',state='suggestion',name=hint,suggestions=defaults(kind,role),limits=[reason]+flags)
         import xc_nx_bore_groups as directional
         if d.get('native_basis') in (directional.BASIS,directional.SLOPE):
-            note=directional.guidance(kind,d)
+            if key in entries and not annotations and not prev.get('thread_faces') and not item.get('threads'):
+                return access.trial_row(rec,entries[key],rules,native,dict(path=str(TEMPLATES),sha256=sha(raw)))
+            note=rejections.get(key) or directional.guidance(kind,d)
             return dict(rec,level='P5',state='suggestion',name=label+' · 工艺待核',
                         suggestions=[note],limits=['已识别，未生成刀路，需另核装夹和刀具'])
+        if 'machine' in context and kind=='reverse_stepped_bore' and not machine.permitted(context,machine.BACK):
+            return fallback(machine.reason(context,machine.BACK))
+        if 'machine' in context and 'access_axis' in d and not machine.permitted(context,d['access_axis']):
+            return fallback(machine.reason(context,d['access_axis']))
         if role=='hole' and any(set(tags).intersection(v['face_tags'])
                                 for v in r.get('face_review',{}).get('open_profiles',[])):
             return dict(rec,level='P5',state='suggestion',name='开口圆弧通槽',

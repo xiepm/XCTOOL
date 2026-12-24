@@ -890,7 +890,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
                   if legacy and 'CONTROL' in part.Leaf.upper() else '')
             reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 当前工程已有刀路',nx.NXMessageBox.DialogType.Question,
                 note+'当前基准为 %s，已有 %d 道 XCTOOL 工序。\n是否按现有工序和刀具参数原位重算刀路？\n'
-                '不追加工序，不重新套用模板或刀库，不自动保存。\n选择“否”保留现状。'%(source.Name,len(existing[3])))
+                '沿用已有刀轴。要换机床请使用无工序副本。不会追加工序、重选刀库或自动保存。\n选择“否”保留现状。'%(source.Name,len(existing[3])))
             if reply!=1:return done(['已保留原有工序和刀路，未重算。'])
             name,count=datum.recalculate(part,nx)
             threads.invalidate(state)

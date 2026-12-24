@@ -62,7 +62,11 @@ def run():
             log.update(prepared=note,blank=b['blank'],origin=b['mcs_origin'],stage='proposal')
             state=act.load_task(act.task_path(live,p))
             for role,name in test.get('selection',[]):xc.confirm(cfg,state,role,name)
-            state=quick.proposal(cfg,state,test.get('setup',{}))
+            conditions=dict(test.get('setup',{}))
+            if 'machine' in conditions:
+                import WorkbenchMachine as machine
+                state['xc_machine'],state['xc_allow_flip']=machine.settings(conditions)
+            state=quick.proposal(cfg,state,conditions)
             ui,ctx=auto.make_context(cfg,state,nx)
             ctx.body=sb.selected_target(p,nx,ctx.setup_binding)
             log['stage']='plan'

@@ -31,6 +31,38 @@
         "setup"
       ],
       "properties": {
+        "conditions": {
+          "type": "object",
+          "properties": {
+            "machine": {
+              "enum": [
+                "3",
+                "4A",
+                "4B",
+                "4C",
+                "5"
+              ]
+            },
+            "allow_flip": {
+              "type": "boolean"
+            },
+            "fixture": {
+              "type": "string"
+            },
+            "material": {
+              "type": "string"
+            }
+          },
+          "dependentRequired": {
+            "allow_flip": [
+              "machine"
+            ]
+          }
+        },
+        "index_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "rules": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"

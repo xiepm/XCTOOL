@@ -251,7 +251,7 @@ def html(lookup):
         size=('Ø%g × %g'%(d['diameter_mm'],d['depth_mm']) if d['native_basis']==BASIS
               else '%g × %g'%(d['length_mm'],d['width_mm']))
         entry=', '.join('%g'%x for x in d.get('entry_center_mm',[])) or '—'
-        cells=[row['label'],size,entry,guidance(row['kind'],d),', '.join(map(str,row['face_tags']))]
+        cells=[row['label'],size,entry,(row.get('suggestions') or [guidance(row['kind'],d)])[0],', '.join(map(str,row['face_tags']))]
         lines.append('<tr>'+''.join('<td>'+escape(v)+'</td>' for v in cells)+'</tr>')
     return ('<section><b>已识别，尚未生成刀路 · %d 项</b>'%len(rows)+
             '<p>单位为 mm。入口按模型坐标列出，方向由孔内指向孔外。双向通孔只计一次，锥底深度为理论尖端深度。</p>'

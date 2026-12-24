@@ -163,7 +163,7 @@ def generate(ctx,nx,root,*,batch_directory=None):
             api.threads==api.thread_resolver(),'资源、加工坐标、毛坯或螺纹发生变化，请重新匹配')
     require(plan['workbench_binding']['resources']==api.bound,'模板或刀库不一致')
     import WorkbenchStrategy as strategy
-    require(strategy.context(part,api.state)==plan['process_lookup'].get('context',{}),'材料或装夹已变化，请重新匹配')
+    require(strategy.context(part,api.state)==plan['process_lookup'].get('context',{}),'机床、材料或装夹已变化，请重新匹配')
     require(not strategy.rear(api.state),'钢件反面仅允许在预钻毛坯副本验证')
     mode=scope(plan)
     require(mode,'尚未匹配到可生成的工序')
@@ -282,6 +282,14 @@ def finish(ctx,nx):
     lines=['已在当前工程生成 %d 道有刀路的工序 · %s范围'%(len(info['operations']),info['mode']),
            '在工序导航器 → 程序顺序查看。检查后保存，或用 NX 撤销。']
     replay=info['replay']
+    import WorkbenchMachine as machine
+    conditions=ctx.plan['process_lookup'].get('context',{})
+    if 'machine' in conditions:lines.insert(1,'模拟机床 · '+machine.title(conditions))
+    if info.get('index_review'):
+        groups=info['index_review']
+        lines.append('模拟底板复查 · 首装 %d 项，翻面 %d 项 · 组内换刀 %d → %d 次'%(
+            sum(g['replayed'] for g in groups if g['plate'][2]>0),sum(g['replayed'] for g in groups if g['plate'][2]<0),
+            sum(g['changes_before'] for g in groups),sum(g['changes_after'] for g in groups)))
     lines.append('独立三维复查 %d/%d 道通过 · 保留原工序诊断'%(len(replay['passed']),len(info['operations'])))
     if replay['transient']:lines.append('临时网格检查 %d 道，已恢复网格，重开状态需另查。'%len(replay['transient']))
     if replay['pending']:lines.append('三维复查未通过 · '+', '.join(replay['pending']))
@@ -335,6 +343,17 @@ def write_report(folder,info):
     import xc_nx_bore_groups as directional
     lookup=json.loads(plan_file.read_bytes()).get('process_lookup') if plan_file.is_file() else None
     review=directional.html(lookup or {})
+    import WorkbenchAccess as access
+    if any(it.get('indexing') for it in (lookup or {}).get('items',[])):
+        state=json.loads((folder/'stages.json').read_bytes())
+        info['index_review']=access.audit(lookup,state,data['checks'])
+        review=access.html(lookup,info['index_review'])+review
+    elif lookup and access.preview(lookup):
+        review='<p>'+escape(access.preview(lookup)[0][1])+'</p>'+review
+    needs=access.reorient(lookup)
+    if needs:
+        review='<section><b>当前机床和装夹未覆盖的方向</b>'+''.join(
+            '<p>'+escape(label+'　'+text)+'</p>' for label,text in needs)+'</section>'+review
     held=escape('、'.join(info['held']) or '本次未记录')
     if len(info['held'])>4:
         held='<details><summary>%d 项未完整执行，展开查看编号</summary>%s</details>'%(len(info['held']),held)
@@ -351,6 +370,8 @@ def write_report(folder,info):
         extra='<section><b>厂家目录补充刀具（mm）</b><p>目录尺寸已经回读。库存、夹持和切削参数待核。沉孔刀尖按外包圆柱作干涉检查。</p><table>'+''.join(parts)+'</table></section>'
     rows=[]
     axes={s['name']:s['axis'] for s in info.get('fixed_axis',{}).get('steps',[])}
+    guards={n:('首装' if tuple(g['plate'])==access.Z else '翻面')+' · '+access.axis_label(g['axis'])
+            for g in info.get('index_review',[]) for n in g['operations']}
     for name in info['operations']:
         q=data['checks'][name]
         g=q.get('gouge',{})
@@ -363,6 +384,7 @@ def write_report(folder,info):
         axis=(q.get('cycle') or {}).get('axis')
         guard='方向底板' if axis and axis[2]<=.999999 else '测试底板'
         if name in axes:guard=axes[name]+' 模拟底板'
+        if name in guards:guard=guards[name]
         cells=[name,label,result,'一致' if q.get('path_unchanged') and q.get('matched') else '待查',
                g.get('gouges','未查'),g.get('holder_collisions','未查'),guard]
         css='err' if result!='通过' else 'review' if status else ''

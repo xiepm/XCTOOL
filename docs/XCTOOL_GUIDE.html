@@ -22,12 +22,13 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 <p><a href="RESOURCES.html"><strong>打开离线资源目录</strong></a>　17 份刀库、64 种刀柄组合、40 份工艺表、12 个 PRT 模板和 23 个练习件都可在本机查找。首次无需导入。解压目录中的 <code>Check.cmd</code> 检查安装包，安装目录中的同名脚本检查实际资源。</p>
 <p>从“特征与工艺”选择刀具库和工序模板。首次未指定工况时使用 <strong>XCWB_V9_Complex</strong> 与吸盘外形、V9 复杂吸盘框槽、孔工艺。未改动的配套库可从新包恢复，个人修改与任务请自行备份。</p></section>
 <section><h2>第一次使用自己的零件</h2>
-<nav><b>打开 STEP / PRT</b> → <b class="on">XCTOOL 自动编程</b> → <b>核对零点</b> → <b>确认工序</b> → <b>检查刀路</b></nav>
+<nav><b>打开 STEP / PRT</b> → <b class="on">XCTOOL 自动编程</b> → <b>选择机床</b> → <b>核对零点</b> → <b>确认工序</b> → <b>检查刀路</b></nav>
 <ol><li>把 <a href="../examples/quick/NEST.step">NEST.step</a> 复制到可写目录，使用桌面上的 <strong>NX 2412 - XCTOOL 0.9.2</strong> 启动。在空白 NX 中把文件拖到“发现中心”右侧的空白标签栏，或用“文件 → 打开”。已有工程时不要拖入模型图形区，NX 可能进入装配对齐。</li>
-<li>等待实体出现，点 <strong>XC工作台 → XCTOOL 自动编程</strong>。首次自动进入加工，按零件公差检查并优化面，创建缺失的工件、毛坯和安全平面。新件四周与顶部各留 1 mm，底面留 0，安全平面高于毛坯 10 mm。已有合适的几何绑定将沿用。</li>
+<li>等待实体出现，点 <strong>XC工作台 → XCTOOL 自动编程</strong>。选择机床，四轴还要选回转轴。三轴和四轴 C 以 +Z 为刀轴，四轴 A 在 YZ 平面转位，四轴 B 在 XZ 平面转位，五轴按 3+2 定轴试算。</li>
+<li>默认<strong>仅当前装夹</strong>。允许人工翻面时才选<strong>首装及翻面试算</strong>。确认后进入加工，按零件公差检查并优化面，创建缺失的工件、毛坯和安全平面。新件四周与顶部各留 1 mm，底面留 0，安全平面高于毛坯 10 mm。已有合适的几何绑定将沿用。</li>
 <li>核对毛坯顶面推荐的中心点。可点击青色球改选。点“确定”后查看已匹配的工序。若已有明确基准可直接进入预览。</li>
 <li>确认毛坯、装夹方向、刀具及工艺表。新件预选 XCWB_V9_Complex 刀库和吸盘系列模板。选择<strong>当前工程生成</strong>并点<strong>确定</strong>。取消准备时撤销本次优化、毛坯和零点，可能保留空的加工环境。</li>
-<li>生成后点击工作台的“查看本批检查报告”。在“工序导航器 → 程序顺序”逐道查看。核对无误后另存 PRT。重新生成已有 XCTOOL 工序会沿用原有参数。</li></ol>
+<li>生成后点击工作台的“查看本批检查报告”。先看首装、翻面与待核项，按需另装的方向重建加工坐标系。模拟支承无法证明真实回转行程、夹具扫掠和定位精度。在“工序导航器 → 程序顺序”逐道查看。核对无误后另存 PRT。重新生成已有 XCTOOL 工序会沿用原有参数。</li></ol>
 <aside>试算使用模拟装夹。请核对实际刀具、刀柄、夹具和安全距离。不能将试算结果直接用于机床。</aside>
 <p>点击图片查看大图。查看这次 NX 逐道复查记录　<a href="xc066/NEST.html">双腔板</a>　<a href="xc066/VALVE.html">阀板</a>　<a href="xc066/YOKE.html">双通槽板</a>　<a href="xc066/COVER.html">无孔盖板</a></p>
 <div class="screens">

@@ -162,6 +162,91 @@
     },
     "status": {
       "const": "review"
+    },
+    "index_review": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "plate": {
+            "enum": [
+              [
+                0,
+                0,
+                1
+              ],
+              [
+                0,
+                0,
+                -1
+              ]
+            ]
+          },
+          "axis": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "guard_tag": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "features": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "replayed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clear_samples": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "changes_before": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changes_after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minutes": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "plate",
+          "axis",
+          "guard_tag",
+          "features",
+          "replayed",
+          "clear_samples",
+          "operations",
+          "changes_before",
+          "changes_after",
+          "minutes"
+        ],
+        "additionalProperties": false
+      }
     }
   }
 }

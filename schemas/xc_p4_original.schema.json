@@ -88640,6 +88640,41 @@
         }
       },
       "additionalProperties": false
+    },
+    "index_measurement": {
+      "type": "object",
+      "properties": {
+        "tool_tags": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "geometry_tags": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "minutes": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "required": [
+        "tool_tags",
+        "geometry_tags",
+        "minutes"
+      ],
+      "additionalProperties": false
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
