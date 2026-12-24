@@ -12,11 +12,18 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 .screens{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 .screens figure{margin:0}.screens img{display:block;width:100%;border:1px solid #c4d3de}
 .screens figcaption{font-size:14px;color:#244f6d;margin:6px 0}
-</style><main><header><small>XCTOOL 0.6.6　/　NX 2412 CAM　/　独立版</small>
-<h1>从拖入零件到查看刀路</h1>毫米制单实体 · 绝对 +Z · 当前工程生成</header>
+</style><main><header><small>XCTOOL 0.9.2　/　NX 2412 CAM　/　独立版</small>
+<h1>从拖入零件到查看刀路</h1>毫米制单实体 · 当前工程生成 · NX 试算</header>
+<section><h2>只有 NX 的电脑怎么安装</h2>
+<p>需要 Windows x64、NX 2412 加工模块和许可、NX Open Python 与 NX 标准公制加工资源。实测简体中文 NX 2412.1700。无需安装其他插件、系统 Python 或编译器。</p>
+<ol><li>下载 XCTOOL 完整 ZIP，解压到本地短路径，关闭 NX。保留整个目录结构。</li>
+<li>在解压目录双击 <strong>Install.cmd</strong>。程序会校验文件、展开离线环境、检查刀库和工艺表并注册菜单。找不到 NX 时选 NX 2412 目录内的 <code>NXBIN\ugraf.exe</code>。</li>
+<li>显示安装完成后从桌面 <strong>NX 2412 - XCTOOL 0.9.2</strong> 启动。默认安装在 <code>%LOCALAPPDATA%\XC_NX_092</code>，实际路径见安装窗口。隔离安装时请运行安装目录里的 <code>StartNX.cmd</code>。</li></ol>
+<p><a href="RESOURCES.html"><strong>打开离线资源目录</strong></a>　17 份刀库、64 种刀柄组合、40 份工艺表、12 个 PRT 模板和 23 个练习件都可在本机查找。首次无需导入。解压目录中的 <code>Check.cmd</code> 检查安装包，安装目录中的同名脚本检查实际资源。</p>
+<p>从“特征与工艺”选择刀具库和工序模板。首次未指定工况时使用 <strong>XCWB_V9_Complex</strong> 与吸盘外形、V9 复杂吸盘框槽、孔工艺。未改动的配套库可从新包恢复，个人修改与任务请自行备份。</p></section>
 <section><h2>第一次使用自己的零件</h2>
 <nav><b>打开 STEP / PRT</b> → <b class="on">XCTOOL 自动编程</b> → <b>核对零点</b> → <b>确认工序</b> → <b>检查刀路</b></nav>
-<ol><li>把 <a href="../examples/quick/NEST.step">NEST.step</a> 复制到可写目录，使用桌面上的 <strong>NX 2412 - XCTOOL 0.6.6</strong> 启动。在空白 NX 中把文件拖到“发现中心”右侧的空白标签栏，或用“文件 → 打开”。已有工程时不要拖入模型图形区，NX 可能进入装配对齐。</li>
+<ol><li>把 <a href="../examples/quick/NEST.step">NEST.step</a> 复制到可写目录，使用桌面上的 <strong>NX 2412 - XCTOOL 0.9.2</strong> 启动。在空白 NX 中把文件拖到“发现中心”右侧的空白标签栏，或用“文件 → 打开”。已有工程时不要拖入模型图形区，NX 可能进入装配对齐。</li>
 <li>等待实体出现，点 <strong>XC工作台 → XCTOOL 自动编程</strong>。首次自动进入加工，按零件公差检查并优化面，创建缺失的工件、毛坯和安全平面。新件四周与顶部各留 1 mm，底面留 0，安全平面高于毛坯 10 mm。已有合适的几何绑定将沿用。</li>
 <li>核对毛坯顶面推荐的中心点。可点击青色球改选。点“确定”后查看已匹配的工序。若已有明确基准可直接进入预览。</li>
 <li>确认毛坯、装夹方向、刀具及工艺表。新件预选 XCWB_V9_Complex 刀库和吸盘系列模板。选择<strong>当前工程生成</strong>并点<strong>确定</strong>。取消准备时撤销本次优化、毛坯和零点，可能保留空的加工环境。</li>
@@ -31,10 +38,17 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 <figure><a href="xc066/nest_cam.png"><img src="xc066/nest_cam.png" alt="5　同一工作部件生成 14 道工序"></a><figcaption>5　同一工作部件生成 14 道工序</figcaption></figure>
 <figure><a href="xc066/nest_result.png"><img src="xc066/nest_result.png" alt="6　核对初检和独立三维复查结果"></a><figcaption>6　核对初检和独立三维复查结果</figcaption></figure>
 </div></section>
+<section><h2>0.9.2 区域加工示例</h2>
+<p>点试件名找到文件，复制到可写目录再打开。进入自动编程后核对零点、装夹方向和工序列表，选择当前工程生成。展开 <strong>SRC_PROGRAM</strong>，选中工序后使用 <strong>主页 → 显示刀轨</strong>。点下方图片可放大，右侧两个链接可查看相应的结果和工序树。</p>
+<h3><a href="../examples/regions/VECTOR.step">VECTOR · 双斜轴通孔</a>　<a href="xc092/VECTOR_result.jpg">查看生成结果</a>　<a href="xc092/VECTOR_tree.jpg">查看工序树</a></h3><figure><a href="xc092/VECTOR_plan.jpg"><img loading="lazy" src="xc092/VECTOR_plan.jpg" alt="VECTOR 工序预览"></a></figure>
+<h3><a href="../examples/regions/TWIN.step">TWIN · 双曲面</a>　<a href="xc092/TWIN_result.jpg">查看生成结果</a>　<a href="xc092/TWIN_tree.jpg">查看工序树</a></h3><figure><a href="xc092/TWIN_plan.jpg"><img loading="lazy" src="xc092/TWIN_plan.jpg" alt="TWIN 工序预览"></a></figure>
+<h3><a href="../examples/regions/LOCK.step">LOCK · 开口侧向倒扣</a>　<a href="xc092/LOCK_result.jpg">查看生成结果</a>　<a href="xc092/LOCK_tree.jpg">查看工序树</a></h3><figure><a href="xc092/LOCK_plan.jpg"><img loading="lazy" src="xc092/LOCK_plan.jpg" alt="LOCK 工序预览"></a></figure>
+<h3><a href="../examples/regions/VAULT.step">VAULT · 侧腔及顶部型腔</a>　<a href="xc092/VAULT_result.jpg">查看生成结果</a>　<a href="xc092/VAULT_tree.jpg">查看工序树</a></h3><figure><a href="xc092/VAULT_plan.jpg"><img loading="lazy" src="xc092/VAULT_plan.jpg" alt="VAULT 工序预览"></a></figure>
+<p>四件试验只对应各自几何、装夹与仿真条件。未验证实际机床和夹具，禁止据此直接上机。生产后处理需要现场配置。下方教学副本保留历史版本截图，工序数量以本次工程为准。</p></section>
 <section><h2>可选练习　使用 CONTROL 教学副本</h2>下面的例子带有预先配置的加工环境，也可按需手动调整。</section>
 <section><h2>01　启动并准备教学件</h2>
 <nav><b class="on">XC工作台</b> → <b>XC工作台</b> → <b>输入准备</b> → <b>打开教学示例</b></nav>
-<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.6.6</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
+<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.9.2</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
 <li>工作台会自动进入加工。如果 NX 提示初始化，请先完成加工环境设置。若左侧切到了工序导航器，再点顶部的工作台图标。</li>
 <li>点工作台底部的 <strong>保存</strong>，保存当前教学副本。使用自己的模型时，先另存副本，核对 WORKPIECE、毛坯、MCS 与安全平面。</li></ol></section>
 <section><h2>02　核对已确认的资源</h2><table><tr><th>教学件绑定</th><th>名称</th></tr>

@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+from install_runtime import SOURCE_ONLY
 import WorkbenchPaths as paths
 import WorkbenchP4Probe
 import WorkbenchThreadMesh
@@ -39,10 +40,12 @@ def check():
     require(exclude_882132(np.empty((0, 3)), 100, .0004)[0] == 0,
             'Thread access control')
     require(Path(sys.executable).resolve() == paths.PYTHON, 'Expected private Python')
+    packaged = set()
     for line in (root / 'payload.sha256').read_text('utf8').splitlines():
         digest, name = line.split('  ', 1)
-        if name.startswith('reproductions/'):
+        if name in SOURCE_ONLY or name.startswith('reproductions/'):
             continue
+        packaged.add(name)
         path = root / name
         if name.startswith(('bin/', 'src/')):
             path = root / 'dist/v0523' / path.name
@@ -71,10 +74,10 @@ def check():
             'Unverified operation type or template reference')
     print('Process inventory: 40 tables, 1588 non-empty blocks, 5273 rows, 130 NX subtype bindings')
     for role, counts in expected.items():
-        records = xc.choices(cfg,role)
+        records = [r for r in xc.choices(cfg,role) if r['origin'] != 'measured']
         unique = {r['sha256']:r for r in records}
         print(role, 'entries', len(records), 'distinct files', len(unique))
-        require(len(records) >= counts[0] and len(unique) >= counts[1], 'Incomplete '+role)
+        require((len(records), len(unique)) == counts, 'Incomplete '+role)
         if role == 'tool_library':
             size = sum(r['record_count'] for r in unique.values())
             print('Cutter records:', size)
@@ -84,8 +87,12 @@ def check():
         xc.confirm(cfg,state,role,choices[role])
     combinations = holders.combinations()
     rows = holders.catalog_rows(cfg,state)
-    require(combinations and rows, 'Missing holders or V9 cutters')
+    require(len(combinations) == 64 and len(rows) == 199, 'Missing holders or V9 cutters')
     print('V9 example rows:',len(rows),'holder combinations:',len(combinations))
+    from resource_catalog import render
+    require((root/'docs/RESOURCES.html').read_bytes() ==
+            render(root, bound, index, native, packaged=packaged).encode('utf8'),
+            'Resources differ from the supplied offline catalog')
     print('PASS: offline runtime, template hashes and V9 example selection.')
 
 

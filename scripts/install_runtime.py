@@ -6,6 +6,9 @@ import shutil
 from pathlib import Path, PurePosixPath
 
 
+SOURCE_ONLY = {'Install.cmd', 'Uninstall.cmd', 'scripts/install.ps1'}
+
+
 def verified_files(root):
     files = {}
     for line in (root / 'payload.sha256').read_text('utf8').splitlines():
@@ -24,6 +27,8 @@ def install(root, dest):
     site = dest / 'runtime/python/Lib/site-packages'
     site.mkdir(parents=True, exist_ok=True)
     for name, path in files.items():
+        if name in SOURCE_ONLY:
+            continue
         if name.startswith('reproductions/'):
             if not name.endswith('.whl'):
                 continue

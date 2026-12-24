@@ -1,13 +1,6 @@
 ﻿param([string]$NxRoot,[string]$Destination,[switch]$Isolated,[switch]$Uninstall)
 $ErrorActionPreference='Stop'
-function Get-XcPackageHash([string]$File) {
-    $sha=[Security.Cryptography.SHA256]::Create()
-    try {
-        $stream=[IO.File]::OpenRead($File)
-        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
-        finally { $stream.Dispose() }
-    } finally { $sha.Dispose() }
-}
+. (Join-Path $PSScriptRoot 'package_hash.ps1')
 $source=Split-Path -Parent $PSScriptRoot
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
 if (-not $Destination) {
@@ -33,6 +26,7 @@ if ($Uninstall) {
     Write-Host "已移除插件入口，工程和数据保留在 $Destination"
     return
 }
+& (Join-Path $PSScriptRoot 'check_package.ps1') -SourceOnly
 if(!$NxRoot) {
     $candidates=@($env:UGII_BASE_DIR,"$env:ProgramFiles\Siemens\NX2412")
     foreach($drive in [IO.DriveInfo]::GetDrives()){
@@ -51,8 +45,10 @@ if(!$NxRoot) {
     }
 }
 $NxRoot=[IO.Path]::GetFullPath($NxRoot).TrimEnd('\')
-foreach($f in 'NXBIN/ugraf.exe','NXBIN/run_journal.exe','MACH/resource/library/tool/metric/tool_database.dat'){
-    if(!(Test-Path -LiteralPath (Join-Path $NxRoot $f))){throw "找不到 NX 2412 CAM 文件 $NxRoot\$f"}
+foreach($f in 'NXBIN/ugraf.exe','NXBIN/run_journal.exe','NXBIN/nxpythonldr.dll','NXBIN/libufun_cam.dll',
+    'MACH/resource/template_part/metric/mill_planar.prt','MACH/resource/template_part/metric/hole_making.prt',
+    'MACH/resource/library/tool/metric/tool_database.dat'){
+    if(!(Test-Path -LiteralPath (Join-Path $NxRoot $f))){throw "请检查 NX 2412 加工模块及 NX Open 安装。找不到 NX 自带文件 $NxRoot\$f"}
 }
 Write-Host "NX 2412  $NxRoot"
 Write-Host "XCTOOL   $Destination"
@@ -105,4 +101,6 @@ if(!$Isolated){
 }
 @{UserDir=$userDir; OwnVariable=$own; Shortcut=$shortcut; Isolated=[bool]$Isolated; Manifest=(Get-XcPackageHash $payload)} |
     ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding UTF8
+Write-Host "资源目录  $Destination\docs\RESOURCES.html"
+Write-Host "随时自检  $Destination\Check.cmd"
 Write-Host '安装完成。重新启动 NX，打开毫米制单实体，再点 XC工作台 → XCTOOL 自动编程。' -ForegroundColor Green

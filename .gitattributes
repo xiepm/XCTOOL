@@ -15,7 +15,6 @@ examples/regions/*.step binary
 *.zip binary
 *.ms binary
 *.dlx -text
-*.cmd text eol=crlf
 *.html text eol=lf
 payload.sha256 text eol=lf
 scripts/register.ps1 -text
@@ -26,3 +25,8 @@ runtime/**/*.txt binary
 runtime/**/*.dlx binary
 runtime/**/*.py whitespace=cr-at-eol
 scripts/register.ps1 whitespace=cr-at-eol
+# Windows launchers in the byte-verified source kit must survive GitHub ZIP and checkout unchanged.
+*.cmd -text whitespace=cr-at-eol
+scripts/check_package.ps1 -text whitespace=cr-at-eol
+scripts/install.ps1 -text whitespace=cr-at-eol
+scripts/package_hash.ps1 -text whitespace=cr-at-eol

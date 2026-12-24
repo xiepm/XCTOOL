@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XCTOOL 0.9.2 · 离线资源目录</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1240px;padding:24px;background:#f4f7fa;color:#17364a;font:15px/1.65 "Microsoft YaHei",sans-serif}
+header{padding:24px 30px;background:#10334e;color:#fff;border-radius:8px}
+h1,h2,p{margin:.45em 0}h1{font-size:27px}h2{font-size:19px}a{color:#075d91;text-decoration:underline;text-underline-offset:3px}
+header a{color:#9ce8ef}nav{position:sticky;top:0;padding:14px 0;background:#f4f7fa;display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+input{padding:10px;min-width:260px;border:1px solid #879cad;border-radius:4px;font-size:15px}
+section{scroll-margin-top:135px;margin-bottom:24px}.scroll{overflow:auto;border:1px solid #d5dfe6}
+table{border-collapse:collapse;background:#fff;width:100%;text-align:left;font-size:14px}
+td,th{padding:8px 12px;border-bottom:1px solid #dae5ec;overflow-wrap:anywhere;min-width:66px}
+th{background:#dceaf2}tr:hover{background:#ecf7fc}b{background:#dcf3ea;color:#05634a;border-radius:3px;padding:2px 6px}
+@media(max-width:760px){nav{position:static}body{padding:10px}td{min-width:105px}}
+</style>
+<header><small>XCTOOL　 /　NX 2412　 /　0.9.2</small><h1>离线资源目录</h1>
+<p>1,972 条刀具记录　·　40 份工艺表　·　1,588 个配置块　·　5,273 行工序</p>
+<p><a href="XCTOOL_GUIDE.html">图文安装与试跑</a>　<a href="../payload.sha256">文件校验清单</a></p></header>
+<p>首次试跑可直接使用标为“默认”的刀库和三张工艺表。要更换时，在工作台的“特征与工艺”中打开刀具库或工序模板。请保留分发文件原样，练习件复制后使用。</p>
+<p>按内容合并了 31 个刀库入口和 49 个工艺表入口。不同刀库可有同款刀具。同名库若内容不同会分行显示。历史来源名称仅标识数据，电脑无需安装相应插件。</p>
+<p>此页展示可读取的资源。候选工序需通过尺寸、刀具和工况核对。示范装夹和刀柄需按现场复核，工序行数不代表已通过实物加工验证。</p>
+<nav><input type="search" id="search" placeholder="查刀库、吸盘、试件或倒角" aria-label="筛选资源">
+<a href="#libraries">刀库</a><a href="#process">工艺表</a><a href="#files">模板与试件</a><a href="#holders">刀柄</a><a href="#rules">补充规则</a><span id="status" aria-live="polite"></span></nav>
+<section id="libraries"><h2>刀库 · 17 份</h2><div class="scroll"><table><thead><tr><th>名称</th><th>格式</th><th>记录</th><th>来源与文件</th><th>内容指纹前 12 位</th></tr></thead><tbody><tr><td><b>默认</b> XCWB_V9_Complex</td><td>V9</td><td>199</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/XCWB_V9_Complex.ms">内置 · XCWB_V9_Complex.ms</a></td><td>f2299bbae504</td></tr>
+<tr><td>FBSJ自动钻孔刀库</td><td>V6</td><td>195</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/FBSJ自动钻孔刀库.ms">内置 · FBSJ自动钻孔刀库.ms</a></td><td>8501c29ee00e</td></tr>
+<tr><td>FBSJ自动钻孔刀库_1</td><td>V9</td><td>199</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/FBSJ自动钻孔刀库_1.ms">内置 · FBSJ自动钻孔刀库_1.ms</a></td><td>671a5d82af58</td></tr>
+<tr><td>产品加工刀库</td><td>V1</td><td>80</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/产品加工刀库.ms">内置 · 产品加工刀库.ms</a><br><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/钢料通用刀库.ms">内置 · 钢料通用刀库.ms</a><br><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/铝件加工刀库.ms">内置 · 铝件加工刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/产品加工刀库.ms">参考 · 产品加工刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/钢料通用刀库.ms">参考 · 钢料通用刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/铝件加工刀库.ms">参考 · 铝件加工刀库.ms</a></td><td>0a1ca467b11e</td></tr>
+<tr><td>孔加工示范刀库</td><td>V6</td><td>88</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/孔加工示范刀库.ms">内置 · 孔加工示范刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/孔加工示范刀库.ms">参考 · 孔加工示范刀库.ms</a></td><td>b35f7ee49b02</td></tr>
+<tr><td>孔加工示范刀库</td><td>V6</td><td>90</td><td><a href="../runtime/xc/workbench/XCWB_pilotpacks/d11a6adea2d293f3cea4635e4c0ecba7310c4f3512008247fa8f9c82702ddd61/孔加工示范刀库.ms">试验 · 孔加工示范刀库.ms</a></td><td>d11a6adea2d2</td></tr>
+<tr><td>模圣零件自动编程示范刀库</td><td>V6</td><td>239</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/模圣零件自动编程示范刀库.ms">内置 · 模圣零件自动编程示范刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/模圣零件自动编程示范刀库.ms">参考 · 模圣零件自动编程示范刀库.ms</a></td><td>17a86fd4b0b3</td></tr>
+<tr><td>电极通用刀库</td><td>V3</td><td>40</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/电极通用刀库.ms">内置 · 电极通用刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/电极通用刀库.ms">参考 · 电极通用刀库.ms</a></td><td>56b5697412cc</td></tr>
+<tr><td>电极高速机刀库</td><td>V3</td><td>51</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/电极高速机刀库.ms">内置 · 电极高速机刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/电极高速机刀库.ms">参考 · 电极高速机刀库.ms</a></td><td>f0f83098a14b</td></tr>
+<tr><td>石墨电极刀库</td><td>V3</td><td>48</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/石墨电极刀库.ms">内置 · 石墨电极刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/石墨电极刀库.ms">参考 · 石墨电极刀库.ms</a></td><td>4e511e6a7286</td></tr>
+<tr><td>钢料高速机刀库</td><td>V1</td><td>85</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/钢料高速机刀库.ms">内置 · 钢料高速机刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/钢料高速机刀库.ms">参考 · 钢料高速机刀库.ms</a></td><td>e2d5da2488c5</td></tr>
+<tr><td>铝-自动钻孔刀库</td><td>V6</td><td>45</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/铝-自动钻孔刀库.ms">内置 · 铝-自动钻孔刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/铝-自动钻孔刀库.ms">参考 · 铝-自动钻孔刀库.ms</a></td><td>597dc9242e7d</td></tr>
+<tr><td>铝-自动钻孔刀库</td><td>V6</td><td>49</td><td><a href="../runtime/xc/workbench/XCWB_pilotpacks/c3eb44516cc277ac03751d2dac773372b64590439db94ee780c937abf6520114/铝-自动钻孔刀库.ms">试验 · 铝-自动钻孔刀库.ms</a></td><td>c3eb44516cc2</td></tr>
+<tr><td>铝-自动钻孔刀库-2</td><td>V6</td><td>192</td><td><a href="../runtime/xc/workbench/XCWB_dedicated/48f80fb301606ecf7896b531d8e6e303387122fe4404d025dd2de6ebbd417266/铝-自动钻孔刀库-2.ms">专用 · 铝-自动钻孔刀库-2.ms</a></td><td>48f80fb30160</td></tr>
+<tr><td>铝-自动钻孔刀库-2</td><td>V6</td><td>192</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/铝-自动钻孔刀库-2.ms">内置 · 铝-自动钻孔刀库-2.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/铝-自动钻孔刀库-2.ms">参考 · 铝-自动钻孔刀库-2.ms</a></td><td>5f68456b2736</td></tr>
+<tr><td>零件加工示范刀库</td><td>V6</td><td>91</td><td><a href="../runtime/xc/workbench/XCWB_pilotpacks/aacb2c33f9efebcc1deb30c3bbb8d4527bc0d69b074aeb1ab922da66196c087d/零件加工示范刀库.ms">试验 · 零件加工示范刀库.ms</a></td><td>aacb2c33f9ef</td></tr>
+<tr><td>零件加工示范刀库</td><td>V6</td><td>89</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/零件加工示范刀库.ms">内置 · 零件加工示范刀库.ms</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/零件加工示范刀库.ms">参考 · 零件加工示范刀库.ms</a></td><td>bbc1e28a4638</td></tr>
+</tbody></table></div></section>
+<section id="process"><h2>工艺表 · 外形 16 / 框槽 10 / 孔 14</h2><div class="scroll"><table><thead><tr><th>类别</th><th>工艺表</th><th>格式</th><th>配置块</th><th>工序行</th><th>原表刀库与适配说明</th><th>来源与文件</th></tr></thead><tbody><tr><td>外形</td><td><b>默认</b> 外形加工-示范配置-吸盘</td><td>V4</td><td>0</td><td>3</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/外形加工-示范配置-吸盘.csv">内置 · 外形加工-示范配置-吸盘.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/外形加工-示范配置-吸盘.csv">参考 · 外形加工-示范配置-吸盘.csv</a></td></tr>
+<tr><td>外形</td><td>XCWB-V9复杂吸盘外形</td><td>V6</td><td>0</td><td>5</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/XCWB-V9复杂吸盘外形.csv">内置 · XCWB-V9复杂吸盘外形.csv</a></td></tr>
+<tr><td>外形</td><td>外形加工-示范配置-虎钳</td><td>V4</td><td>0</td><td>3</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/外形加工-示范配置-虎钳.csv">内置 · 外形加工-示范配置-虎钳.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/外形加工-示范配置-虎钳.csv">参考 · 外形加工-示范配置-虎钳.csv</a></td></tr>
+<tr><td>外形</td><td>钢件外形-磁台AB胶-分层</td><td>V6</td><td>0</td><td>4</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/钢件外形-磁台AB胶-分层.csv">内置 · 钢件外形-磁台AB胶-分层.csv</a></td></tr>
+<tr><td>外形</td><td>钢件外形-磁台AB胶-精板中光</td><td>V6</td><td>0</td><td>4</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/钢件外形-磁台AB胶-精板中光.csv">内置 · 钢件外形-磁台AB胶-精板中光.csv</a></td></tr>
+<tr><td>外形</td><td>钢件虎钳-分层</td><td>V6</td><td>0</td><td>3</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/钢件虎钳-分层.csv">内置 · 钢件虎钳-分层.csv</a></td></tr>
+<tr><td>外形</td><td>铝件-IPW</td><td>V6</td><td>0</td><td>11</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件-IPW.csv">内置 · 铝件-IPW.csv</a></td></tr>
+<tr><td>外形</td><td>铝件反面-外形倒角</td><td>V6</td><td>0</td><td>1</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件反面-外形倒角.csv">内置 · 铝件反面-外形倒角.csv</a></td></tr>
+<tr><td>外形</td><td>铝件外形-吸盘AB胶</td><td>V6</td><td>0</td><td>4</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形-吸盘AB胶.csv">内置 · 铝件外形-吸盘AB胶.csv</a></td></tr>
+<tr><td>外形</td><td>铝件外形-吸盘AB胶水-D4清角</td><td>V6</td><td>0</td><td>5</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形-吸盘AB胶水-D4清角.csv">内置 · 铝件外形-吸盘AB胶水-D4清角.csv</a></td></tr>
+<tr><td>外形</td><td>铝件外形-吸盘AB胶水-斜面</td><td>V6</td><td>0</td><td>5</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形-吸盘AB胶水-斜面.csv">内置 · 铝件外形-吸盘AB胶水-斜面.csv</a></td></tr>
+<tr><td>外形</td><td>铝件外形加工</td><td>V6</td><td>0</td><td>4</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形加工.csv">内置 · 铝件外形加工.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形加工.csv">参考 · 铝件外形加工.csv</a></td></tr>
+<tr><td>外形</td><td>铝件外形加工-斜面</td><td>V6</td><td>0</td><td>5</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形加工-斜面.csv">内置 · 铝件外形加工-斜面.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件外形加工-斜面.csv">参考 · 铝件外形加工-斜面.csv</a></td></tr>
+<tr><td>外形</td><td>铝件虎钳-分层</td><td>V6</td><td>0</td><td>3</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件虎钳-分层.csv">内置 · 铝件虎钳-分层.csv</a></td></tr>
+<tr><td>外形</td><td>铝件虎钳-动态分层</td><td>V6</td><td>0</td><td>3</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件虎钳-动态分层.csv">内置 · 铝件虎钳-动态分层.csv</a></td></tr>
+<tr><td>外形</td><td>铝件虎钳-粗皮刀</td><td>V6</td><td>0</td><td>3</td><td>原表未指定</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/ShapeTempls/铝件虎钳-粗皮刀.csv">内置 · 铝件虎钳-粗皮刀.csv</a></td></tr>
+<tr><td>框槽</td><td><b>默认</b> XC增补-V9复杂吸盘框</td><td>V6</td><td>87</td><td>240</td><td>XCWB_V9_Complex</td><td><a href="../runtime/xc/workbench/XCWB_supplements/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/XC增补-V9复杂吸盘框.csv">增补 · XC增补-V9复杂吸盘框.csv</a></td></tr>
+<tr><td>框槽</td><td>XCWB-V9吸盘框</td><td>V6</td><td>82</td><td>231</td><td>FBSJ自动钻孔刀库_1</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/XCWB-V9吸盘框.csv">内置 · XCWB-V9吸盘框.csv</a></td></tr>
+<tr><td>框槽</td><td>XCWB-V9复杂吸盘框</td><td>V6</td><td>82</td><td>231</td><td>XCWB_V9_Complex</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/XCWB-V9复杂吸盘框.csv">内置 · XCWB-V9复杂吸盘框.csv</a></td></tr>
+<tr><td>框槽</td><td>XC增补-V9吸盘框</td><td>V6</td><td>87</td><td>240</td><td>FBSJ自动钻孔刀库_1</td><td><a href="../runtime/xc/workbench/XCWB_supplements/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/XC增补-V9吸盘框.csv">增补 · XC增补-V9吸盘框.csv</a></td></tr>
+<tr><td>框槽</td><td>模圣零件编程示范配置</td><td>V4</td><td>33</td><td>135</td><td>MSaaa（原表占位名） · 已适配的通腰槽使用 模圣零件自动编程示范刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/模圣零件编程示范配置.csv">内置 · 模圣零件编程示范配置.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/模圣零件编程示范配置.csv">参考 · 模圣零件编程示范配置.csv</a></td></tr>
+<tr><td>框槽</td><td>钢件编程配置-磁台2-9</td><td>V6</td><td>82</td><td>231</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/钢件编程配置-磁台2-9.csv">内置 · 钢件编程配置-磁台2-9.csv</a></td></tr>
+<tr><td>框槽</td><td>钢件编程配置2-9</td><td>V6</td><td>82</td><td>231</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/钢件编程配置2-9.csv">内置 · 钢件编程配置2-9.csv</a></td></tr>
+<tr><td>框槽</td><td>铝件编程配置-吸盘2-9</td><td>V6</td><td>82</td><td>231</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/铝件编程配置-吸盘2-9.csv">内置 · 铝件编程配置-吸盘2-9.csv</a></td></tr>
+<tr><td>框槽</td><td>铝件编程配置2-9</td><td>V6</td><td>82</td><td>231</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/铝件编程配置2-9.csv">内置 · 铝件编程配置2-9.csv</a></td></tr>
+<tr><td>框槽</td><td>铝件编程配置9-1</td><td>V6</td><td>81</td><td>228</td><td>产品加工刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/铝件编程配置9-1.csv">内置 · 铝件编程配置9-1.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamFrame/FrameTempls/铝件编程配置9-1.csv">参考 · 铝件编程配置9-1.csv</a></td></tr>
+<tr><td>孔加工</td><td><b>默认</b> XC增补-V9复杂吸盘孔</td><td>V4</td><td>9</td><td>40</td><td>XCWB_V9_Complex</td><td><a href="../runtime/xc/workbench/XCWB_supplements/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/XC增补-V9复杂吸盘孔.csv">增补 · XC增补-V9复杂吸盘孔.csv</a></td></tr>
+<tr><td>孔加工</td><td>XCWB-V9吸盘孔</td><td>V4</td><td>70</td><td>280</td><td>FBSJ自动钻孔刀库_1</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/XCWB-V9吸盘孔.csv">内置 · XCWB-V9吸盘孔.csv</a></td></tr>
+<tr><td>孔加工</td><td>XCWB-V9复杂吸盘孔</td><td>V4</td><td>4</td><td>10</td><td>XCWB_V9_Complex</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/XCWB-V9复杂吸盘孔.csv">内置 · XCWB-V9复杂吸盘孔.csv</a></td></tr>
+<tr><td>孔加工</td><td>XC增补-V9吸盘孔</td><td>V4</td><td>72</td><td>292</td><td>FBSJ自动钻孔刀库_1</td><td><a href="../runtime/xc/workbench/XCWB_supplements/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/XC增补-V9吸盘孔.csv">增补 · XC增补-V9吸盘孔.csv</a></td></tr>
+<tr><td>孔加工</td><td>模圣零件-孔加工示范配置</td><td>V3</td><td>70</td><td>310</td><td>零件加工示范刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/模圣零件-孔加工示范配置.csv">内置 · 模圣零件-孔加工示范配置.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/模圣零件-孔加工示范配置.csv">参考 · 模圣零件-孔加工示范配置.csv</a></td></tr>
+<tr><td>孔加工</td><td>钢件</td><td>V4</td><td>70</td><td>280</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/钢件.csv">内置 · 钢件.csv</a></td></tr>
+<tr><td>孔加工</td><td>钢件反面</td><td>V4</td><td>65</td><td>166</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/钢件反面.csv">内置 · 钢件反面.csv</a></td></tr>
+<tr><td>孔加工</td><td>钢件磁台</td><td>V4</td><td>70</td><td>280</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/钢件磁台.csv">内置 · 钢件磁台.csv</a></td></tr>
+<tr><td>孔加工</td><td>铝-钻孔配置-NX12</td><td>V1</td><td>49</td><td>169</td><td>铝-自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝-钻孔配置-NX12.csv">内置 · 铝-钻孔配置-NX12.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝-钻孔配置-NX12.csv">参考 · 铝-钻孔配置-NX12.csv</a></td></tr>
+<tr><td>孔加工</td><td>铝材</td><td>V4</td><td>70</td><td>290</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝材.csv">内置 · 铝材.csv</a></td></tr>
+<tr><td>孔加工</td><td>铝材AB胶水</td><td>V4</td><td>71</td><td>284</td><td>铝-自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝材AB胶水.csv">内置 · 铝材AB胶水.csv</a><br><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝材AB胶水.csv">参考 · 铝材AB胶水.csv</a></td></tr>
+<tr><td>孔加工</td><td>铝材反面</td><td>V3</td><td>59</td><td>146</td><td>铝-自动钻孔刀库</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝材反面.csv">参考 · 铝材反面.csv</a></td></tr>
+<tr><td>孔加工</td><td>铝材反面</td><td>V4</td><td>59</td><td>151</td><td>铝-自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝材反面.csv">内置 · 铝材反面.csv</a></td></tr>
+<tr><td>孔加工</td><td>铝材吸盘</td><td>V4</td><td>70</td><td>280</td><td>FBSJ自动钻孔刀库</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/CamHole/HoleTempls/铝材吸盘.csv">内置 · 铝材吸盘.csv</a></td></tr>
+</tbody></table></div></section>
+<section id="files"><h2>模板、配置和试件</h2><div class="scroll"><table><thead><tr><th>类别</th><th>文件</th><th>相对目录</th></tr></thead><tbody><tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam/DK-45.prt">DK-45.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam/DK-6061.prt">DK-6061.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/PartAutoCam/FBSJ-45.prt">FBSJ-45.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/PartAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/PartAutoCam/FBSJ-6061.prt">FBSJ-6061.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/PartAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/PartAutoCam/ms_cam_frame.prt">ms_cam_frame.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/PartAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam/ms_cam_hole.prt">ms_cam_hole.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam/ms_cam_hole2.prt">ms_cam_hole2.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam/ms_cam_hole4.prt">ms_cam_hole4.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam</td></tr>
+<tr><td>NX 工序模板</td><td><a href="../runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam/ms_cam_hole9.prt">ms_cam_hole9.prt</a></td><td>runtime/xc/reference/MS_NXTOOLS/Template/Cam/HoleAutoCam</td></tr>
+<tr><td>XC 专用模板</td><td><a href="../runtime/xc/Application/templates/xc_ms_base_v1.prt">xc_ms_base_v1.prt</a></td><td>runtime/xc/Application/templates</td></tr>
+<tr><td>XC 专用模板</td><td><a href="../runtime/xc/Application/templates/xc_ms_frame_v1.prt">xc_ms_frame_v1.prt</a></td><td>runtime/xc/Application/templates</td></tr>
+<tr><td>XC 专用模板</td><td><a href="../runtime/xc/Application/templates/xc_ms_hole_v1.prt">xc_ms_hole_v1.prt</a></td><td>runtime/xc/Application/templates</td></tr>
+<tr><td>刀柄、夹持、分组与延长杆</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolExtensionRod.ms">ToolExtensionRod.ms</a></td><td>runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement</td></tr>
+<tr><td>刀柄、夹持、分组与延长杆</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolGripper.ms">ToolGripper.ms</a></td><td>runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement</td></tr>
+<tr><td>刀柄、夹持、分组与延长杆</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolGroup.ms">ToolGroup.ms</a></td><td>runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement</td></tr>
+<tr><td>刀柄、夹持、分组与延长杆</td><td><a href="../runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolHilt.ms">ToolHilt.ms</a></td><td>runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement</td></tr>
+<tr><td>加工参数和配置</td><td><a href="../runtime/installed/Config/ms_cams_oper_params_config.txt">ms_cams_oper_params_config.txt</a></td><td>runtime/installed/Config</td></tr>
+<tr><td>加工参数和配置</td><td><a href="../runtime/installed/Config/ms_hole_auto_cam.txt">ms_hole_auto_cam.txt</a></td><td>runtime/installed/Config</td></tr>
+<tr><td>加工参数和配置</td><td><a href="../runtime/installed/Config/ms_part_cam_auto_config.txt">ms_part_cam_auto_config.txt</a></td><td>runtime/installed/Config</td></tr>
+<tr><td>加工参数和配置</td><td><a href="../runtime/installed/Config/ms_preferences.ms">ms_preferences.ms</a></td><td>runtime/installed/Config</td></tr>
+<tr><td>加工参数和配置</td><td><a href="../runtime/installed/Config/ms_tool_paramtype_name.txt">ms_tool_paramtype_name.txt</a></td><td>runtime/installed/Config</td></tr>
+<tr><td>加工参数和配置</td><td><a href="../runtime/installed/Config/ms_toolmagazine_config.txt">ms_toolmagazine_config.txt</a></td><td>runtime/installed/Config</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XC2DCam.dlx">XC2DCam.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XC2DCamSelect.dlx">XC2DCamSelect.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCCommandBrowser.dlx">XCCommandBrowser.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCOptimizeFace.dlx">XCOptimizeFace.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCOriginPick.dlx">XCOriginPick.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCPartAutoCam.dlx">XCPartAutoCam.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCPartAutoCamSelect.dlx">XCPartAutoCamSelect.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCPartProcessConfig.dlx">XCPartProcessConfig.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>操作对话框</td><td><a href="../runtime/xc/Application/dlxs/XCPartSourceAutoCam.dlx">XCPartSourceAutoCam.dlx</a></td><td>runtime/xc/Application/dlxs</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/CONTROL.prt">CONTROL.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/FREEFORM.prt">FREEFORM.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/PROFILES.prt">PROFILES.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/PROFILES_XC_RELIEF_TEST.prt">PROFILES_XC_RELIEF_TEST.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/SLOTS.prt">SLOTS.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/THREAD.prt">THREAD.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/THREAD_XC_RELIEF_TEST.prt">THREAD_XC_RELIEF_TEST.prt</a></td><td>examples</td></tr>
+<tr><td>PRT 练习件</td><td><a href="../examples/XC067_REAR.prt">XC067_REAR.prt</a></td><td>examples</td></tr>
+<tr><td>快速入门 STEP</td><td><a href="../examples/quick/CLAMP.step">CLAMP.step</a></td><td>examples/quick</td></tr>
+<tr><td>快速入门 STEP</td><td><a href="../examples/quick/COVER.step">COVER.step</a></td><td>examples/quick</td></tr>
+<tr><td>快速入门 STEP</td><td><a href="../examples/quick/HOUSING.step">HOUSING.step</a></td><td>examples/quick</td></tr>
+<tr><td>快速入门 STEP</td><td><a href="../examples/quick/NEST.step">NEST.step</a></td><td>examples/quick</td></tr>
+<tr><td>快速入门 STEP</td><td><a href="../examples/quick/VALVE.step">VALVE.step</a></td><td>examples/quick</td></tr>
+<tr><td>快速入门 STEP</td><td><a href="../examples/quick/YOKE.step">YOKE.step</a></td><td>examples/quick</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/BLOCK.step">BLOCK.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/DIE.step">DIE.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/FLOW.step">FLOW.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/LOCK.step">LOCK.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/SLIDE.step">SLIDE.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/TILT.step">TILT.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/TWIN.step">TWIN.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/VAULT.step">VAULT.step</a></td><td>examples/regions</td></tr>
+<tr><td>区域加工 STEP</td><td><a href="../examples/regions/VECTOR.step">VECTOR.step</a></td><td>examples/regions</td></tr>
+</tbody></table></div></section>
+<section id="holders"><h2>参考刀柄组合 · 64 种</h2><div class="scroll"><table><thead><tr><th>序号</th><th>组合</th></tr></thead><tbody><tr><td>1</td><td>BT30-15-L60</td></tr>
+<tr><td>2</td><td>BT30-15-L60 + 延长杆 D10_L100</td></tr>
+<tr><td>3</td><td>BT40-28-L73</td></tr>
+<tr><td>4</td><td>BT40-28-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>5</td><td>BT40-30-L120</td></tr>
+<tr><td>6</td><td>BT40-30-L120 + 延长杆 D10_L100</td></tr>
+<tr><td>7</td><td>BT40-35-L73</td></tr>
+<tr><td>8</td><td>BT40-35-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>9</td><td>BT40-42-L93</td></tr>
+<tr><td>10</td><td>BT40-42-L93 + 延长杆 D10_L100</td></tr>
+<tr><td>11</td><td>BT40-50-L70</td></tr>
+<tr><td>12</td><td>BT40-50-L70 + 延长杆 D10_L100</td></tr>
+<tr><td>13</td><td>BT40-L10</td></tr>
+<tr><td>14</td><td>BT40-L10 + 延长杆 D10_L100</td></tr>
+<tr><td>15</td><td>BT40-L200-SDC</td></tr>
+<tr><td>16</td><td>BT40-L200-SDC + 延长杆 D10_L100</td></tr>
+<tr><td>17</td><td>BT40-L90-SDC</td></tr>
+<tr><td>18</td><td>BT40-L90-SDC + 延长杆 D10_L100</td></tr>
+<tr><td>19</td><td>BT50-30-L60</td></tr>
+<tr><td>20</td><td>BT50-30-L60 + 延长杆 D10_L100</td></tr>
+<tr><td>21</td><td>BT50-42-L150</td></tr>
+<tr><td>22</td><td>BT50-42-L150 + 延长杆 D10_L100</td></tr>
+<tr><td>23</td><td>BT50-46-L150-8</td></tr>
+<tr><td>24</td><td>BT50-46-L150-8 + 延长杆 D10_L100</td></tr>
+<tr><td>25</td><td>BT50-46-L150</td></tr>
+<tr><td>26</td><td>BT50-46-L150 + 延长杆 D10_L100</td></tr>
+<tr><td>27</td><td>BT50-L10</td></tr>
+<tr><td>28</td><td>BT50-L10 + 延长杆 D10_L100</td></tr>
+<tr><td>29</td><td>BT50-L90-SDC</td></tr>
+<tr><td>30</td><td>BT50-L90-SDC + 延长杆 D10_L100</td></tr>
+<tr><td>31</td><td>D13-L100</td></tr>
+<tr><td>32</td><td>D13-L100 + 延长杆 D10_L100</td></tr>
+<tr><td>33</td><td>D16-L100</td></tr>
+<tr><td>34</td><td>D16-L100 + 延长杆 D10_L100</td></tr>
+<tr><td>35</td><td>D23-L100</td></tr>
+<tr><td>36</td><td>D23-L100 + 延长杆 D10_L100</td></tr>
+<tr><td>37</td><td>D26-L100</td></tr>
+<tr><td>38</td><td>D26-L100 + 延长杆 D10_L100</td></tr>
+<tr><td>39</td><td>D4-0.5-L73</td></tr>
+<tr><td>40</td><td>D4-0.5-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>41</td><td>D4-1-L73</td></tr>
+<tr><td>42</td><td>D4-1-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>43</td><td>D4-1.5-L73</td></tr>
+<tr><td>44</td><td>D4-1.5-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>45</td><td>D4-2-L73</td></tr>
+<tr><td>46</td><td>D4-2-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>47</td><td>D4-3-L73</td></tr>
+<tr><td>48</td><td>D4-3-L73 + 延长杆 D10_L100</td></tr>
+<tr><td>49</td><td>D40-L35</td></tr>
+<tr><td>50</td><td>D40-L35 + 延长杆 D10_L100</td></tr>
+<tr><td>51</td><td>R10-L160</td></tr>
+<tr><td>52</td><td>R10-L160 + 延长杆 D10_L100</td></tr>
+<tr><td>53</td><td>R10-L190</td></tr>
+<tr><td>54</td><td>R10-L190 + 延长杆 D10_L100</td></tr>
+<tr><td>55</td><td>R10-L250</td></tr>
+<tr><td>56</td><td>R10-L250 + 延长杆 D10_L100</td></tr>
+<tr><td>57</td><td>SLD10-L150</td></tr>
+<tr><td>58</td><td>SLD10-L150 + 延长杆 D10_L100</td></tr>
+<tr><td>59</td><td>SLD10-L250</td></tr>
+<tr><td>60</td><td>SLD10-L250 + 延长杆 D10_L100</td></tr>
+<tr><td>61</td><td>SLD8-L150</td></tr>
+<tr><td>62</td><td>SLD8-L150 + 延长杆 D10_L100</td></tr>
+<tr><td>63</td><td>SLD8-L200</td></tr>
+<tr><td>64</td><td>SLD8-L200 + 延长杆 D10_L100</td></tr>
+</tbody></table></div></section>
+<section id="rules"><h2>补充匹配规则 · 55 条</h2><div class="scroll"><table><thead><tr><th>特征</th><th>方向</th><th>刀具类别</th><th>候选步骤</th><th>适用限制</th></tr></thead><tbody><tr><td>多段盲孔</td><td>正面</td><td>分段孔刀</td><td>最小盲段控底 → 由浅入深加工台肩 → 保留各段底面</td><td>底形与钻尖余量</td></tr>
+<tr><td>反面台肩孔</td><td>两端分装夹</td><td>分段孔刀</td><td>正面可达孔段 → 翻面加工反台肩 → 两面同轴精修</td><td>两端分界及翻面基准</td></tr>
+<tr><td>开放通槽</td><td>正面</td><td>立铣刀</td><td>开口侧分层去料 → 沿贯穿侧壁精修</td><td>出口避让及支承</td></tr>
+<tr><td>角部贯穿缺口</td><td>正面</td><td>立铣刀</td><td>从外角进刀 → 修两侧贯穿壁</td><td>外角边界</td></tr>
+<tr><td>侧边贯穿缺口</td><td>正面</td><td>立铣刀</td><td>侧开口去料 → 沿缺口贯穿精修</td><td>开放端及出口</td></tr>
+<tr><td>外缘顶面</td><td>正面</td><td>面铣刀</td><td>沿外缘修顶面</td><td>顶面有余量才加工</td></tr>
+<tr><td>侧向盲孔</td><td>侧向</td><td>孔刀</td><td>侧向定心 → 沿实测轴控深</td><td>底形及刀柄侧向空间</td></tr>
+<tr><td>封闭型腔</td><td>正面</td><td>立铣刀</td><td>内部斜坡开粗 → 角部清余 → 精修内壁 → 精修底面</td><td>入口和内角半径</td></tr>
+<tr><td>单岛型腔</td><td>正面</td><td>立铣刀</td><td>以岛为保留区开粗 → 分别精修岛壁和外壁 → 岛外清底</td><td>岛外最小间距</td></tr>
+<tr><td>圆底槽</td><td>正面</td><td>球刀</td><td>留圆底余量 → 顺槽扫圆底</td><td>圆底半径与球头</td></tr>
+<tr><td>开放缺口</td><td>正面</td><td>立铣刀</td><td>从开口去料 → 精修缺口壁 → 修缺口底</td><td>开放边范围</td></tr>
+<tr><td>槽底带圆角的直槽</td><td>正面</td><td>球刀</td><td>槽中粗铣留底圆角 → 平底清根前修整 → 顺底角精扫</td><td>底圆角与直壁交界</td></tr>
+<tr><td>90° V 形槽</td><td>正面</td><td>90°成形刀</td><td>对中沿槽开口预加工 → 双斜面成形</td><td>刀尖截平量及槽底</td></tr>
+<tr><td>T 型槽</td><td>正面侧入</td><td>T槽刀</td><td>预开直颈槽 → 从开放端加工下槽 → 修下槽壁</td><td>刀颈直径、头厚和侧入空间</td></tr>
+<tr><td>圆柱凸台</td><td>正面</td><td>立铣刀</td><td>凸台外分层去料 → 柱面精铣</td><td>柱外包络与顶面保护</td></tr>
+<tr><td>局部圆底槽</td><td>正面</td><td>球刀</td><td>局部开粗限界 → 圆底止于端壁</td><td>端壁截断位置</td></tr>
+<tr><td>底部带圆角的开放槽</td><td>正面</td><td>球刀</td><td>开口入刀保留底角 → 修槽侧壁 → 扫掠开放底角</td><td>开放端过渡</td></tr>
+<tr><td>斜通孔</td><td>沿斜轴定位</td><td>孔刀</td><td>斜入口局部找正 → 按孔轴钻通</td><td>斜面切入和背面出口</td></tr>
+<tr><td>环形台肩面</td><td>正面</td><td>立铣刀</td><td>内外环限界修肩 → 清内外圆边</td><td>保留中心及高差</td></tr>
+<tr><td>端面环形槽</td><td>正面</td><td>立铣刀</td><td>沿环带去料 → 分修内外壁 → 清环底</td><td>中心岛保护</td></tr>
+<tr><td>闭合贯穿异形槽</td><td>正面</td><td>立铣刀</td><td>封闭域内分层开粗 → 沿异形贯穿边界精修</td><td>落料与支承</td></tr>
+<tr><td>V 形槽</td><td>正面</td><td>成形刀</td><td>斜面分层留量 → 按实测夹角修两壁</td><td>实际槽角及刀尖半径</td></tr>
+<tr><td>侧向通孔</td><td>侧向</td><td>孔刀</td><td>侧向定心 → 沿侧轴钻通</td><td>出口避让</td></tr>
+<tr><td>倒燕尾槽</td><td>正面侧入</td><td>反燕尾刀</td><td>先开通道 → 反向锥面成形</td><td>反角与刀杆干涉</td></tr>
+<tr><td>内径环槽</td><td>内孔侧切</td><td>内槽刀</td><td>校核内孔通道 → 径向分层铣内槽 → 修两肩</td><td>颈径与孔内退让</td></tr>
+<tr><td>台阶区域</td><td>正面</td><td>立铣刀</td><td>台阶面分层去料 → 沿立壁精修 → 精底</td><td>相邻面保护</td></tr>
+<tr><td>异形盲槽</td><td>正面</td><td>立铣刀</td><td>异形域内开粗 → 修异形内壁 → 清盲槽底</td><td>最窄通道</td></tr>
+<tr><td>弧形盲腰槽</td><td>正面</td><td>立铣刀</td><td>沿中心弧开盲槽 → 修两端圆弧 → 沿弧清底</td><td>内弧最小半径</td></tr>
+<tr><td>弧形通腰槽</td><td>正面</td><td>立铣刀</td><td>沿中心弧分层贯穿 → 修内外弧及两端</td><td>贯穿出口</td></tr>
+<tr><td>斜盲孔</td><td>沿斜轴定位</td><td>孔刀</td><td>斜入口建立引导 → 按有效轴长控底</td><td>钻尖及盲底余量</td></tr>
+<tr><td>曲面通道端壁</td><td>正面</td><td>球刀</td><td>沿端壁精修 → 过渡处接刀</td><td>相邻通道边界</td></tr>
+<tr><td>燕尾槽</td><td>正面侧入</td><td>燕尾刀</td><td>粗铣直槽 → 开放端进入修燕尾壁</td><td>刀颈与燕尾角</td></tr>
+<tr><td>背面盲孔</td><td>翻面</td><td>孔刀</td><td>反面定心 → 反向控底</td><td>翻面零点</td></tr>
+<tr><td>自由曲面区域</td><td>正面</td><td>球刀</td><td>区域限界开粗 → 陡区等高 → 缓区沿面精扫 → 复查交界残料</td><td>修剪域和坡度分区</td></tr>
+<tr><td>锥口通孔</td><td>正面</td><td>锪钻</td><td>先成通孔 → 按锥口尺寸锪孔</td><td>锥角及入口大径</td></tr>
+<tr><td>锥形盲孔</td><td>正面</td><td>球刀</td><td>分层留锥壁 → 等高精锥面 → 退至盲孔底</td><td>锥尖和底形</td></tr>
+<tr><td>锥形通孔</td><td>正面</td><td>球刀</td><td>小径通道预加工 → 沿锥壁分层精铣</td><td>出口小径与锥度</td></tr>
+<tr><td>多段通孔</td><td>正面</td><td>分段孔刀</td><td>最小段通孔 → 分段铣台肩 → 按段精修孔壁</td><td>逐段深度与肩面</td></tr>
+<tr><td>开放槽</td><td>正面</td><td>立铣刀</td><td>从实测开口入刀 → 沿非开放壁精修 → 按槽深清底</td><td>开口数和最窄间距</td></tr>
+<tr><td>圆柱凸台顶</td><td>正面</td><td>立铣刀</td><td>修圆顶 → 沿凸台外周修壁</td><td>台高和外螺纹保护</td></tr>
+<tr><td>通槽</td><td>正面</td><td>立铣刀</td><td>闭合槽分层贯穿 → 精两长壁及端面</td><td>无底面及出口</td></tr>
+<tr><td>矩形凸台</td><td>正面</td><td>立铣刀</td><td>保留矩形台体开粗 → 四侧精修 → 顶面修整</td><td>根部台阶</td></tr>
+<tr><td>斜壁槽</td><td>正面</td><td>球刀</td><td>斜壁分层开粗 → 依斜壁角精修 → 缓区接刀</td><td>倾角与下切</td></tr>
+<tr><td>盲孔</td><td>正面</td><td>孔刀</td><td>定心 → 按盲深制孔</td><td>孔底形状</td></tr>
+<tr><td>通孔</td><td>正面</td><td>孔刀</td><td>定心 → 贯穿</td><td>出口</td></tr>
+<tr><td>通腰槽</td><td>正面</td><td>立铣刀</td><td>分层贯穿腰槽 → 修两端圆弧及直壁</td><td>出口及圆端</td></tr>
+<tr><td>锥底盲孔</td><td>正面</td><td>孔刀</td><td>定心 → 依锥底控深</td><td>钻尖角</td></tr>
+<tr><td>腰型槽</td><td>正面</td><td>立铣刀</td><td>沿腰槽开粗 → 精修圆端 → 清底</td><td>圆端与底角</td></tr>
+<tr><td>圆角型腔</td><td>正面</td><td>立铣刀</td><td>保留圆角开粗 → 修圆角壁 → 清底</td><td>圆角半径</td></tr>
+<tr><td>开放型腔</td><td>正面</td><td>立铣刀</td><td>从开放边入刀 → 修内壁 → 清底</td><td>开放方向</td></tr>
+<tr><td>曲面</td><td>正面</td><td>球刀</td><td>陡区等高 → 缓区精扫</td><td>颜色选区与边界</td></tr>
+<tr><td>多岛型腔</td><td>正面</td><td>立铣刀</td><td>多岛保护开粗 → 沿各岛修壁 → 岛间清底</td><td>岛间隙</td></tr>
+<tr><td>内圆角</td><td>正面</td><td>球刀</td><td>清根余量 → 依内圆角半径顺接</td><td>两侧相切及截断边界</td></tr>
+<tr><td>外圆角</td><td>正面</td><td>球刀</td><td>沿外缘相切精修</td><td>保护相邻外壁</td></tr>
+<tr><td>45° 倒角</td><td>正面</td><td>倒角刀</td><td>沿两支承面的交边倒角</td><td>截断及端点避让</td></tr>
+</tbody></table></div></section><script>
+const box=document.getElementById('search');
+box.addEventListener('input',()=>{
+ const q=box.value.trim().toLowerCase();let total=0;
+ for(const group of document.querySelectorAll('section')){
+  let n=0;
+  for(const row of group.querySelectorAll('tbody tr')){
+   row.hidden=!row.textContent.toLowerCase().includes(q);
+   if(!row.hidden)n++;
+  }
+  group.hidden=n===0;total+=n;
+ }
+ document.getElementById('status').textContent=q?'匹配 '+total+' 行':'';
+});
+</script></html>

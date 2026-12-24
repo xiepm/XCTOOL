@@ -10,11 +10,14 @@ PATTERNS = ['src/*.py', 'src/*.json', 'bin/XCtoolWorkbench.dll', 'runtime/xc/*.p
     'examples/PROFILES_XC_RELIEF_TEST.prt','examples/THREAD_XC_RELIEF_TEST.prt',
     'examples/CONTROL.prt','examples/PROFILES.prt','examples/THREAD.prt','examples/SLOTS.prt','examples/FREEFORM.prt','docs/XCTOOL_GUIDE.html','docs/xc061/*.png','docs/xc062/*.png','docs/xc063/*.png','docs/xc063/*.html','docs/xc064/*.png','docs/xc065/*.png','docs/xc065/*.html',
     'examples/XC067_REAR.prt','examples/quick/*.step','examples/regions/*.step','docs/xc066/*.html','docs/xc066/*.png','reproductions/win64/*.whl','reproductions/win64/embed.zip',
-    'scripts/*.py','scripts/register.ps1','scripts/uninstall.ps1']
+    'scripts/*.py','scripts/register.ps1','scripts/check_package.ps1','scripts/package_hash.ps1','Check.cmd',
+    'Install.cmd','Uninstall.cmd','scripts/install.ps1','docs/RESOURCES.html','docs/xc092/*.jpg']
 def payload():
     return sorted({p.relative_to(ROOT).as_posix() for pattern in PATTERNS for p in ROOT.glob(pattern)
                    if p.is_file() and '__pycache__' not in p.parts})
 if __name__ == '__main__':
+    from resource_catalog import write_catalog
+    write_catalog()
     files = payload()
     with (ROOT/'payload.sha256').open('w', encoding='utf8', newline='\n') as out:
         for name in files:
