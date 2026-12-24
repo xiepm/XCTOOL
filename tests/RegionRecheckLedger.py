@@ -19,6 +19,20 @@ def read(file):
     return json.loads(file.read_bytes())
 
 
+def verified_precision(material, reference):
+    """Every replay must use and restore the same verified NX numerical profile."""
+    prefs = material['preferences']
+    native = prefs['native_readback']
+    target = prefs['profile']
+    return (prefs['restored'] is True and native == reference
+            and target == material['profile']['ipw']
+            and native['IpwToleranceMode'] == '1' and native['VisualizeAnimationAccuracy'] == '0'
+            and all(int(native['IpwNeedleCount'+level]) == target['needle_count']
+                    for level in ('Coarse', 'Medium', 'Fine'))
+            and float(native['VisualizeChordalTolerance']) == target['chordal_tolerance_mm']
+            and native['VisualizeIpwModelRefinement'] == str(target['model_refinement']))
+
+
 def inspect(root, name):
     case = name.split('@', 1)[0]
     batch = root/'receipt'/case
@@ -47,10 +61,11 @@ def inspect(root, name):
                  and not info['held'] and not info['warnings'] and not info['pending'] and info['unresolved'] == []
                  and not info['replay']['transient'] and not info['replay']['pending']
                  and all(report['checks'][n]['verified'] for n in names))
+    precision = read(batch/stage/'material.json')['preferences']['native_readback']
     for data, folder, mesh in [(original, batch/stage, raw), (regenerated, rerun/'regenerated', rebuilt)]:
         material = read(folder/'material.json')
         clear &= (data['status'] == material['status'] == 'MESH_GENERATED'
-                  and material['preferences']['restored'] and material['cache_reset']['paths_unchanged']
+                  and verified_precision(material, precision) and material['cache_reset']['paths_unchanged']
                   and material['checkpoint_removed'] and material['mesh']['file_sha256'] == mesh
                   and [v['name'] for v in material['operations']] == names)
         observed = set(data['residual']['faces'])
@@ -68,7 +83,13 @@ def inspect(root, name):
     need_baseline = bool(state['regions'].get('reliefs'))
     baseline_ok = not need_baseline
     if baseline:
+        retained = read(rerun/'retained'/'material.json')
         baseline_ok = (need_baseline and baseline['ipw_equal']
+                       and retained['status'] == 'MESH_GENERATED'
+                       and verified_precision(retained, precision)
+                       and retained['cache_reset']['paths_unchanged'] and retained['checkpoint_removed']
+                       and retained['mesh']['file_sha256'] == raw
+                       and [v['name'] for v in retained['operations']] == names
                        and digest(rerun/'retained'/'final_ipw.json') == baseline['ipw_sha256'] == raw
                        and digest(rerun/'retained.cls') == baseline['clsf_sha256'] == cl
                        and baseline['triangles'] == original['mesh']['triangles'])
@@ -80,7 +101,10 @@ def inspect(root, name):
                 clsf_sha256=cl, regenerated_clsf_sha256=cl2, ipw_sha256=raw, regenerated_ipw_sha256=rebuilt,
                 saved_prt_sha256=report['saved_sha256'], native_recheck_sha256=digest(rerun/'regenerated.json'),
                 retained_ipw_sha256=baseline.get('ipw_sha256',''),
-                strict_pass=bool(clear and report['passed'] and baseline_ok and cl==cl2 and raw==rebuilt))
+                needles=int(precision['IpwNeedleCountFine']),
+                chordal_mm=float(precision['VisualizeChordalTolerance']),
+                model_refinement=precision['VisualizeIpwModelRefinement'],
+                strict_pass=bool(clear and report['clsf_equal'] and report['ipw_equal'] and report['passed'] and baseline_ok and cl==cl2 and raw==rebuilt))
 
 
 if __name__ == '__main__':

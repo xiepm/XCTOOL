@@ -1,0 +1,38 @@
+﻿case,name,region,axis,number,diameter_mm,tool,length_mm,builder,regenerated_mm,verified,gouges,holder_collisions,diagnostic
+LOCK_F,SRC_STOCK,整块开粗 · CavityMilling,+Z,4,20.0,D20-粗,20113.966,CavityMillingBuilder,20113.96646,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,SRC_001_01,铣孔 · CylinderMilling,+Z,2,6.0,D6-精,232.126,CylinderMillingBuilder,232.126331,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,SRC_002_01,铣孔 · CylinderMilling,+Z,2,6.0,D6-精,232.126,CylinderMillingBuilder,232.126331,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,CV_01_01,台阶粗 · CavityMilling,+Z,6,10.0,D10-粗,4122.38,CavityMillingBuilder,4122.37991,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,CV_01_02,底精 · VolumeBased25DMillingOperation,+Z,2,6.0,D6-精,411.345,VolumeBased25DMillingOperationBuilder,411.345164,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,CV_01_03,底侧精 · VolumeBased25DMillingOperation,+Z,2,6.0,D6-精,155.777,VolumeBased25DMillingOperationBuilder,155.77699,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,REST_TOP,顶面余量精修 · CavityMilling,+Z,5,20.0,D20-精,2086.125,CavityMillingBuilder,2086.125227,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,REST_WALLS,外壁余量精修 · ZLevelMilling,+Z,5,20.0,D20-精,16173.168,ZLevelMillingBuilder,16173.167903,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,REST_FLOOR_01,型腔底侧零余量补加工 · CavityMilling,+Z,2,6.0,D6-精,4917.376,CavityMillingBuilder,4917.375709,True,0,0,OBSERVED_NO_DIAGNOSTIC
+LOCK_F,SRC_RELIEF_01,倒扣侧向开槽 · CavityMilling,+Y,7,12.0,D12-精,12742.908,CavityMillingBuilder,12742.907546,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,SRC_STOCK,整块开粗 · CavityMilling,+Z,4,20.0,D20-粗,23283.831,CavityMillingBuilder,23283.830518,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,SRC_001_01,铣孔 · CylinderMilling,+Z,2,6.0,D6-精,244.851,CylinderMillingBuilder,244.850862,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,SRC_002_01,铣孔 · CylinderMilling,+Z,2,6.0,D6-精,244.851,CylinderMillingBuilder,244.850862,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,CV_01_01,台阶粗 · CavityMilling,+Z,6,10.0,D10-粗,5978.283,CavityMillingBuilder,5978.283417,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,CV_01_02,底精 · VolumeBased25DMillingOperation,+Z,2,6.0,D6-精,554.628,VolumeBased25DMillingOperationBuilder,554.628351,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,CV_01_03,底侧精 · VolumeBased25DMillingOperation,+Z,2,6.0,D6-精,176.06,VolumeBased25DMillingOperationBuilder,176.060175,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,REST_TOP,顶面余量精修 · CavityMilling,+Z,5,20.0,D20-精,2426.285,CavityMillingBuilder,2426.284809,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,REST_WALLS,外壁余量精修 · ZLevelMilling,+Z,5,20.0,D20-精,17916.531,ZLevelMillingBuilder,17916.530717,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,REST_FLOOR_01,底侧零余量精修 · VolumeBased25DMillingOperation,+Z,2,6.0,D6-精,175.774,VolumeBased25DMillingOperationBuilder,175.774334,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VAULT_G,SRC_RELIEF_01,倒扣侧向开槽 · CavityMilling,+Y,7,12.0,D12-精,6341.334,CavityMillingBuilder,6341.334287,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,SRC_STOCK,整块开粗 · CavityMilling,+Z,2,20.0,D20-粗,28396.791,CavityMillingBuilder,28396.790897,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,CV_01_01,台阶粗 · CavityMilling,+Z,4,10.0,D10-粗,14629.907,CavityMillingBuilder,14629.906841,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,CV_01_02,底精 · VolumeBased25DMillingOperation,+Z,5,6.0,D6-精,961.953,VolumeBased25DMillingOperationBuilder,961.953133,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,CV_01_03,底侧精 · VolumeBased25DMillingOperation,+Z,5,6.0,D6-精,452.687,VolumeBased25DMillingOperationBuilder,452.686721,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,REST_TOP,顶面余量精修 · CavityMilling,+Z,3,20.0,D20-精,5027.246,CavityMillingBuilder,5027.246469,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,REST_WALLS,外壁余量精修 · ZLevelMilling,+Z,3,20.0,D20-精,14988.672,ZLevelMillingBuilder,14988.672403,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,REST_FLOOR_01,底侧零余量精修 · VolumeBased25DMillingOperation,+Z,5,6.0,D6-精,452.115,VolumeBased25DMillingOperationBuilder,452.11504,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,SRC_RADIAL_01,定轴铣通孔 · CylinderMilling,"3+2 (+0.338539,-0.219593,+0.914970)",6,12.0,D12-精,113.097,CylinderMillingBuilder,113.097336,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,SRC_RADIAL_03,定轴铣通孔 · CylinderMilling,"3+2 (+0.338539,-0.219593,+0.914970)",6,12.0,D12-精,113.097,CylinderMillingBuilder,113.097336,True,0,0,OBSERVED_NO_DIAGNOSTIC
+VECTOR_D,SRC_RADIAL_02,定轴铣通孔 · CylinderMilling,"3+2 (-0.460396,+0.247250,+0.852586)",6,12.0,D12-精,131.947,CylinderMillingBuilder,131.946891,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,SRC_STOCK,整块开粗 · CavityMilling,+Z,4,20.0,D20-粗,25420.782,CavityMillingBuilder,25420.781979,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,SRC_001_01,铣孔 · CylinderMilling,+Z,2,8.0,D8-精,334.041,CylinderMillingBuilder,334.041394,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,SRC_002_01,铣孔 · CylinderMilling,+Z,2,8.0,D8-精,334.041,CylinderMillingBuilder,334.041394,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,REST_TOP,顶面余量精修 · CavityMilling,+Z,5,20.0,D20-精,1810.6,CavityMillingBuilder,1810.600182,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,REST_WALLS,外壁余量精修 · ZLevelMilling,+Z,5,20.0,D20-精,14151.243,ZLevelMillingBuilder,14151.242531,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,REST_SURFACE,曲面球刀精修 · SurfaceContour,+Z,6,8.0,R4,15636.627,SurfaceContourBuilder,15636.627166,True,0,0,OBSERVED_NO_DIAGNOSTIC
+TWIN_D,REST_SURFACE_02,曲面球刀精修 · SurfaceContour,+Z,6,8.0,R4,14195.887,SurfaceContourBuilder,14195.886975,True,0,0,OBSERVED_NO_DIAGNOSTIC

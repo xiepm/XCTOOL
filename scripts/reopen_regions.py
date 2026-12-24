@@ -3,6 +3,7 @@
 Run in a fresh NX batch session. Never resave the input or emit machine code.
 """
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 import traceback
@@ -19,7 +20,7 @@ def verify(root,prt,batch,out):
     import WorkbenchPassages as passages
     from WorkbenchP4Recheck import sha
     from WorkbenchCurrent import require
-    from WorkbenchCsvFrame import verify_reopen
+    from WorkbenchCsvFrame import verify_reopen,verify_finish_tolerance
     import WorkbenchGouge as gouge
     report=dict(passed=False,production_release=False,scope='NX parameter regeneration')
     def flush():
@@ -66,6 +67,7 @@ def verify(root,prt,batch,out):
                     and abs(row['length']-ev['length'])<.0001,op.Name+' 原刀路或刀库变化')
             builder=setup.CAMOperationCollection.CreateBuilder(op)
             try:
+                verify_finish_tolerance(builder,ev)
                 row['builder']=type(builder).__name__
                 require(row['builder']==op.GetStringUserAttribute('XC_PARAMETRIC_BUILDER',-1)
                         ==ev['native_builder'],op.Name+' 构建器绑定变化')
@@ -102,7 +104,7 @@ def verify(root,prt,batch,out):
         # mirroring the original material pass before the final rebuild. Keep
         # both unmodified native meshes. A mismatch on either is a failure.
         if state.get('regions',{}).get('reliefs'):
-            retained=material.run(part,setup,ops,nx,s,out/'retained')
+            retained=material.run(part,setup,ops,nx,s,out/'retained',profile=material.relief_profile())
             require(retained['status']=='MESH_GENERATED' and retained['checkpoint_removed']
                     and retained['cache_reset']['paths_unchanged']
                     and [op['name'] for op in retained['operations']]==names,
@@ -117,10 +119,11 @@ def verify(root,prt,batch,out):
             flush()
             require(report['retained']['clsf_sha256']==src['clsf_sha256'],'重开回放导致保存刀位变化')
             setup.Delete3dWorkpieces(ops)
-        setup.DeleteToolPath(ops)
-        report['deleted']=[o.Name for o in ops if not o.AskPathExists()]
-        require(report['deleted']==names,'清除原路径失败')
-        setup.GenerateToolPath(ops)
+        with material.relief_preferences() if 'retained' in report else nullcontext():
+            setup.DeleteToolPath(ops)
+            report['deleted']=[o.Name for o in ops if not o.AskPathExists()]
+            require(report['deleted']==names,'清除原路径失败')
+            setup.GenerateToolPath(ops)
         for op in ops:
             row=report['checks'][op.Name]
             row.update(name=op.Name,regenerated_length=op.GetToolpathCuttingLength(),valid=material.valid_path(op))

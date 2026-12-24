@@ -282,6 +282,14 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
     spec=dict(hole=dict(center=seg['center'],diameter=seg['diameter'],depth=seg['depth']),auto_tool=tool,
               cycle_type='Drill,Deep',cycle_max_step_mm=c['depth_per_cut'])
     face=ctx['faces'][seg['face_tag']]
+    if (ctx.get('region_schedule') and not drill and source_op is None and
+            row['kind']=='inclined_through_bore' and len(row['segments'])==1):
+        if int(face.OwningPart.Tag)!=int(part.Tag) or face.GetBody().Tag!=ctx['body'].Tag:
+            raise ValueError('定轴孔柱面不属于当前加工实体')
+        feature=ctx['indexed_features'][face.Tag]
+        if str(feature.Type)!='STEP1HOLE' or [f.Tag for f in feature.GetFaces()]!=[face.Tag]:
+            raise ValueError('定轴孔与原始特征不符')
+        spec['indexed_cylinder']=True
     factory=oc.CreateHoleDrillingBuilder if drill else oc.CreateBuilder
     with cc._core._builder(factory(op)) as b:
         if drill:cycle.configure(b,spec,face,part,nx,c,plane,op,{op.Tag},cc)
@@ -326,7 +334,10 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
     with cc._core._builder(factory(op)) as b:
         hs=b.Geometry.HoleBossGeom.HoleList.GetContents()[0]
         f=hs.GetMachiningFeature()
-        if face.Tag not in [a.Tag for a in f.GetFaces()]:raise ValueError('孔组面回读失败')
+        native_faces=[a.Tag for a in f.GetFaces()]
+        if face.Tag not in native_faces:raise ValueError('孔组面回读失败')
+        if 'indexed_cylinder' in spec and native_faces!=[face.Tag]:
+            raise ValueError('定轴孔必须只关联当前圆柱面')
         seg.update(native_depth=float(hs.Depth),native_diameter=float(hs.Diameter),area=area,cs=cc._core._cs_record(f.CoordinateSystem))
         if seg.get('taper_pilot') and abs(hs.Depth-seg['depth'])>.001:raise ValueError('pilot depth mismatch')
         if abs(hs.Diameter-seg['diameter'])>.001:raise ValueError('孔径回读不符')
@@ -531,28 +542,26 @@ def verify(ctx,ops,nx,folder,stage,state):
         result['motion']=proof
     except Exception as e:result['clsf_error']=str(e)
     try:
-        old=mat.PROFILE
-        mat.PROFILE=copy.deepcopy(old)
+        profile=copy.deepcopy(mat.PROFILE)
         if stage in ('uniform_before','uniform_after'):
-            mat.PROFILE['ipw'].update(needle_count=3200,chordal_tolerance_mm=.0008,model_refinement=False)
+            profile['ipw'].update(needle_count=3200,chordal_tolerance_mm=.0008,model_refinement=False)
         elif stage in ('refine_before','refine_after'):
-            mat.PROFILE['ipw'].update(needle_count=2400,chordal_tolerance_mm=.001,model_refinement=True)
+            profile['ipw'].update(needle_count=2400,chordal_tolerance_mm=.001,model_refinement=True)
         elif ctx.get('planar_probe') and stage in ('refine_2800','refine_3200','refine_3600','refine_4000'):
-            mat.PROFILE['ipw'].update(needle_count=int(stage.split('_')[1]),chordal_tolerance_mm=.0008,model_refinement=True)
-        elif len(state.get('regions',{}).get('surfaces',[]))>1:
-            mat.PROFILE['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
+            profile['ipw'].update(needle_count=int(stage.split('_')[1]),chordal_tolerance_mm=.0008,model_refinement=True)
         elif state.get('regions',{}).get('reliefs'):
-            mat.PROFILE['ipw'].update(needle_count=1500,chordal_tolerance_mm=.001,model_refinement=True)
+            profile=mat.relief_profile()
+        elif len(state.get('regions',{}).get('surfaces',[]))>1:
+            profile['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
         elif state.get('regions') and state.get('profile'):
-            mat.PROFILE['ipw'].update(needle_count=1600,chordal_tolerance_mm=.002,model_refinement=False)
+            profile['ipw'].update(needle_count=1600,chordal_tolerance_mm=.002,model_refinement=False)
         elif ctx.get('dense_stock'):
-            mat.PROFILE['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
-        else:mat.PROFILE['ipw'].update(needle_count=800,chordal_tolerance_mm=.025,model_refinement=False)
+            profile['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
+        else:profile['ipw'].update(needle_count=800,chordal_tolerance_mm=.025,model_refinement=False)
         if ctx.get('large_conical_ipw') and stage.startswith('refine_'):
-            mat.PROFILE['resource_budget']['maximum_accounted_bytes']=1450000000
-            mat.PROFILE['ipw']['max_polygons']=8000000
-        try:ipw=mat.run(part,setup,ops,nx,s,dest)
-        finally:mat.PROFILE=old
+            profile['resource_budget']['maximum_accounted_bytes']=1450000000
+            profile['ipw']['max_polygons']=8000000
+        ipw=mat.run(part,setup,ops,nx,s,dest,profile=profile)
         result.update(status=ipw['status'],error=ipw.get('error'),mesh=ipw.get('mesh'),operations=len(ipw['operations']))
         if ipw['status']!='MESH_GENERATED':return
         pts=folder/'samples.json'

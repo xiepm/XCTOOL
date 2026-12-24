@@ -281,8 +281,7 @@ def refresh_relief_paths(ctx,ops,nx,folder,state):
         setup.OutputClsf(ops,'CLSF_STANDARD',str(file),nx.CAM.CAMSetup.OutputUnits.Metric)
         return sha(file)
     prior=export('relief_initial')
-    _,preferences=mat._runtime()
-    with preferences(dict(execution=dict(numerical_profile=mat.PROFILE))):
+    with mat.relief_preferences():
         setup.Delete3dWorkpieces(ops)
         setup.DeleteToolPath(ops)
         require(all(not o.AskPathExists() for o in ops),'侧向工序原刀路未清空')
@@ -298,6 +297,67 @@ def refresh_relief_paths(ctx,ops,nx,folder,state):
 
 
 def execute(part,nx,r,folder,state,job,frames,sources):
+    # Bind before the first toolpath. NX may otherwise cache an upstream IPW
+    # made at the previous user's resolution before the final replay starts.
+    if job.get('reliefs'):
+        import WorkbenchMaterial as mat
+        with mat.relief_preferences():
+            return _execute(part,nx,r,folder,state,job,frames,sources)
+    return _execute(part,nx,r,folder,state,job,frames,sources)
+
+
+def unique_bores(features,tags):
+    matched={}
+    for feature in features:
+        faces=list(feature.GetFaces())
+        require(str(feature.Type)=='STEP1HOLE' and len(faces)==1 and faces[0].Tag in tags
+                and faces[0].Tag not in matched,'定轴孔需唯一关联所选圆柱面')
+        matched[faces[0].Tag]=feature
+    require(set(matched)==set(tags),'定轴孔加工特征不完整')
+    return matched
+
+
+def indexed_features(part,body_tag,rows,nx):
+    """Limit parametric recognition to the current single-cylinder bores and their axes."""
+    targets={}
+    directions=[]
+    for row in rows:
+        if row['kind']!='inclined_through_bore':continue
+        seg,=row['segments']
+        tag=seg['face_tag']
+        require(tag not in targets,'定轴孔面重复')
+        targets[tag]=seg
+        axis=seg['axis']
+        if not any(math.dist(axis,d)<1.e-8 for d in directions):directions.append(axis)
+    if not targets:return {}
+    body,=[v for v in part.Bodies if v.Tag==body_tag]
+    faces=[v for v in body.GetFaces() if v.Tag in targets]
+    require(len(faces)==len(targets),'定轴孔面与当前实体不一致')
+    before={v.Tag for v in part.CAMFeatures}
+    rb=nx.CAM.FeatureRecognitionBuilder
+    b=part.CAMSetup.CreateFeatureRecognitionBuilder(nx.CAM.CAMObject.Null)
+    try:
+        b.RecognitionType=rb.RecognitionEnum.Parametric
+        b.GeometrySearchType=rb.GeometrySearch.Selected
+        b.SetSearchGeometry(faces)
+        b.AssignColor=False
+        b.MapFeatures=False
+        b.IgnoreExistingFeatures=True
+        b.IgnoreWarnings=False
+        b.SetMachiningAccessDirection([
+            part.Directions.CreateDirection(nx.Point3d(0.,0.,0.),nx.Vector3d(*v),
+                                            nx.SmartObject.UpdateOption.WithinModeling) for v in directions],.01)
+        b.SetFeatureTypes(['STEP1HOLE'])
+        matched=unique_bores(b.FindFeatures(),targets)
+        b.Commit()
+    finally:b.Destroy()
+    created={v.Tag for v in matched.values()}
+    require(len(created)==len(targets) and before.isdisjoint(created)
+            and {v.Tag for v in part.CAMFeatures}==before|created,'定轴孔创建后加工特征集合变化')
+    return matched
+
+
+def _execute(part,nx,r,folder,state,job,frames,sources):
     import WorkbenchOriginal as original
     import WorkbenchCsvFrame as csv
     import WorkbenchRecut as rest
@@ -329,8 +389,10 @@ def execute(part,nx,r,folder,state,job,frames,sources):
         row['tools']=[cutter]
         pool.append(cutter)
     state['stock_targets']=[]
+    bound=indexed_features(part,r['analysis']['body_tag'],side,nx)
     ctx=p4.context(part,nx,r,list(primary)+extra+[dict(kind='tool',tools=[t])for t in pool],'SRC')
-    ctx.update(region_schedule=True,side_openings=[d['axis'] for d in job['reliefs']],stock_tool=job['rough'],wall_allowance=min(.25,float(r['config']['finish_allowance'])),
+    ctx.update(region_schedule=True,closed_side=any(len(slot['tags'])==9 for slot in job['reliefs']),
+               side_openings=[d['axis'] for d in job['reliefs']],stock_tool=job['rough'],wall_allowance=min(.25,float(r['config']['finish_allowance'])),
                planar_probe=True,fixtures=[p4.virtual_base(part,nx,ctx['bounds'])])
     state.update(fixture=dict(model='virtual_test_plate',gap_mm=6.),tools=ctx['tool_readback'],
                  unavailable=ctx.get('unavailable',{}),regions=job,auxiliary=[])
@@ -470,7 +532,7 @@ def execute(part,nx,r,folder,state,job,frames,sources):
     for axis in job['axes'][1:]:
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='REGION_'+str(len(ops))))
         guard=qc.direction_guard(part,nx,ctx['body'],axis)
-        local=dict(local,fixtures=[guard])
+        local=dict(local,fixtures=[guard],indexed_features=bound)
         for idx,slot in enumerate(job['reliefs'],1):
             if slot['axis']!=axis:continue
             t=slot['tool']

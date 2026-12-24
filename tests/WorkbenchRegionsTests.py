@@ -25,7 +25,7 @@ def sample():
         dict(kind='radial_through_bore',level='P4',dimensions=dict(access_axis=[-1,0,0]),face_tags=[8])]
     return dict(config=dict(automatic_hole_method='mixed',automatic_rough_family='mixed',
                             setup_binding=dict(blank=dict(kind='auto_block',bounds=[-1,-1,0,101,51,21]))),
-                analysis=dict(units='mm',bounds=[0,0,0,100,50,20],size=[100,50,20],faces=faces),
+                analysis=dict(body_tag=10,units='mm',bounds=[0,0,0,100,50,20],size=[100,50,20],faces=faces),
                 process_lookup=dict(items=features,tool_library='library'))
 
 

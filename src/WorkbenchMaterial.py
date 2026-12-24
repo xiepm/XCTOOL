@@ -18,6 +18,18 @@ PROFILE = dict(ipw=dict(needle_count=1500, chordal_tolerance_mm=.001,
                                     maximum_accounted_bytes=900000000))
 
 
+def relief_profile():
+    """Uniform native model for indexed reliefs, independent of session defaults."""
+    p = copy.deepcopy(PROFILE)
+    p['ipw'].update(needle_count=1500, chordal_tolerance_mm=.0005, model_refinement=False)
+    return p
+
+
+def relief_preferences():
+    _, preferences = _runtime()
+    return preferences(dict(execution=dict(numerical_profile=relief_profile())))
+
+
 def _runtime():
     from WorkbenchPaths import P08
     candidates = [P08]
@@ -37,14 +49,15 @@ def valid_path(op):
             op.GetToolpathCuttingLength() > 0)
 
 
-def run(part, setup, ops, nx, session, folder):
+def run(part, setup, ops, nx, session, folder, *, profile=None):
     """Requires exact whole-part ordered operations; does not save the user's PRT."""
+    profile = copy.deepcopy(PROFILE if profile is None else profile)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=False)
     receipt = folder/'material.json'
     r = dict(schema='xcwb.material_removal/1.0', status='RUNNING',
              part=str(part.FullPath), part_tag=int(part.Tag),
-             operations=[], profile=copy.deepcopy(PROFILE),
+             operations=[], profile=profile,
              mesh=None, checkpoint_removed=False, production_release=False,
              cache_reset=dict(status='NOT_RUN',api='NXOpen.CAM.CAMSetup.Delete3dWorkpieces',paths_unchanged=False),
              residual_assessment='NOT_RUN', holder_collision='NOT_RUN',
@@ -65,7 +78,7 @@ def run(part, setup, ops, nx, session, folder):
             raise ValueError('存在无效刀路，请先更新刀路并读取工序')
         native, preferences = _runtime()
         flush()
-        with preferences(dict(execution=dict(numerical_profile=PROFILE))) as used:
+        with preferences(dict(execution=dict(numerical_profile=profile))) as used:
             r['preferences'] = used
             def path_signature():
                 return [(int(o.Tag),str(o.GetStatus()),bool(o.AskPathExists()),
@@ -123,7 +136,7 @@ def run(part, setup, ops, nx, session, folder):
             if body is None or int(body.Tag) == 0:
                 raise RuntimeError('未取得最终 IPW')
             mesh_path = folder/'final_ipw.json'
-            mesh = native(body, PROFILE, mesh_path, use_c_api=True)
+            mesh = native(body, profile, mesh_path, use_c_api=True)
             body.SetName('XCWB_FINAL_IPW_' + folder.name[:12])
             body.Blank()
             with mesh_path.open('rb') as stream:

@@ -24,6 +24,29 @@ def snapshot(b,cc):
         part=cc._core._tags(b.PartGeometry),area=cc._core._tags(b.CutAreaGeometry),walls=cc._core._tags(b.WallGeometry))
     return rec
 
+def pin_finish_tolerance(cp):
+    """Keep native quarter arcs stable on enclosed side-access jobs."""
+    t=cp.Tolerances
+    values=[min(.001,float(v)) for v in (t.Value0,t.Value1)]
+    if min(values)<=0:raise ValueError('底侧精修公差无效')
+    t.InheritanceStatus=False
+    t.Value0,t.Value1=values
+    return values
+
+
+def verify_finish_tolerance(builder,ev):
+    if 'finish_tolerance_mm' in ev:
+        if not builder.UseExactPositioning:
+            raise ValueError('底侧精修未使用 NX 精确定位')
+        points=builder.NonCuttingBuilder.GetRegionStartPoints()
+        if len(points)!=1 or math.dist([points[0].Coordinates.X,points[0].Coordinates.Y,points[0].Coordinates.Z],
+                                      ev['start_point'])>1.e-7:
+            raise ValueError('底侧精修进刀点回读不一致')
+        t=builder.CutParameters.Tolerances
+        if t.InheritanceStatus or math.dist([t.Value0,t.Value1],ev['finish_tolerance_mm'])>1.e-9:
+            raise ValueError('底侧精修公差回读不一致')
+
+
 def configure(ctx,nx,item,stage,ev):
     import complex_cam as cc
     setup=ctx['setup'];oc=setup.CAMOperationCollection;cam=nx.CAM;part=ctx['part'];c=ctx['cfg']
@@ -110,10 +133,17 @@ def configure(ctx,nx,item,stage,ev):
             cc._core._value(b.FeedsBuilder,attr,value);writes[k]=value
         if float(f['stepover'])!=-1.:raise ValueError('unverified step')
         ev['writes']=writes
+        if (ctx.get('closed_side') and not rough and not walls and item['kind']=='rounded_rectangular_pocket'
+                and cp.WallStock.Value<=.1):
+            # Exact positioning prevents NX from subdividing the same corner
+            # differently after the UI part is saved and loaded in batch.
+            b.UseExactPositioning=True
+            ev['finish_tolerance_mm']=pin_finish_tolerance(cp)
         plane=part.Planes.CreatePlane(nx.Point3d(0.,0.,ctx['bounds'][5]+c['stock_top']+c['clearance']),nx.Vector3d(0.,0.,1.),nx.SmartObject.UpdateOption.WithinModeling)
         nc=b.NonCuttingBuilder;nc.ClearanceBuilder.ClearanceType=cam.NcmClearanceBuilder.ClearanceTypes.Plane
         nc.ClearanceBuilder.PlaneXform=plane
-        if (ctx.get('region_schedule') and not ctx.get('side_openings') and not rough and not walls and
+        if (ctx.get('region_schedule') and (not ctx.get('side_openings') or ctx.get('closed_side'))
+                and not rough and not walls and
                 item['kind']=='rounded_rectangular_pocket' and b.CutParameters.WallStock.Value<=.1):
             # Equal straight walls can exchange their automatic lead after a reload.
             # Pin the entry to the midpoint of the long straight side in part coordinates.
@@ -133,6 +163,7 @@ def configure(ctx,nx,item,stage,ev):
         cc._core._commit(b)
     with cc._core._builder(oc.CreateBuilder(op))as b:
         milling.check_registers(b,t,nx)
+        verify_finish_tolerance(b,ev)
         readback=ev['actual']=snapshot(b,cc)
         if not (readback['spindle_rpm']>0 and readback['cut_feed']>0):raise ValueError('no feed/speed')
         if rough:
