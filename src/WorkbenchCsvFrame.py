@@ -46,7 +46,7 @@ def configure(ctx,nx,item,stage,ev):
     ev.update(geom_tags=tags,builder=stage['nx_builder'])
     for k,v in [('TABLE',stage['csv_sha256']),('LINE',str(stage['line'])),('HASH',stage['row_sha256']),
                ('TEMPLATE',stage['native_sha256']),('FEATURE',item['feature_id']),('TOOL',ev['tool'])]:
-        op.SetUserAttribute('XC_CSV_'+k,-1,v,nx.Update.Option.Now)
+        op.SetUserAttribute(('XC_PARENT_' if ev.get('derived_from') else 'XC_CSV_')+k,-1,v,nx.Update.Option.Now)
     with cc._core._builder(oc.CreateBuilder(op))as b:
         if type(b).__name__!=stage['nx_builder']:raise ValueError('wrong builder')
         import WorkbenchCsvMilling as milling
@@ -73,6 +73,14 @@ def configure(ctx,nx,item,stage,ev):
         else:b.Geometry.AutoWallSelection=False
         cp=b.CutParameters
         writes={}
+        if ev.get('derived_from'):
+            if rough or f['process_type']!='503':raise ValueError('仅从已验证的底侧工序派生精修')
+            if walls:
+                if item['kind']!='through_capsule_slot' or not ev.get('blocked_slot'):
+                    raise ValueError('无通槽出口受阻证据')
+                f=dict(f,side_stock='0',floor_stock='0',bottom_offset='0.20')
+            else:
+                f=dict(f,side_stock='0',floor_stock='0')
         for k,obj,attr in [('side_stock',cp,'WallStock'),('floor_stock',cp,'FloorStock'),
                           ('top_offset',b,'TopOffset'),('bottom_offset',b,'ZDepthOffset'),('depth_per_cut',b,'DepthPerCut')]:
             value=float(f[k])
@@ -96,6 +104,16 @@ def configure(ctx,nx,item,stage,ev):
         plane=part.Planes.CreatePlane(nx.Point3d(0.,0.,ctx['bounds'][5]+c['stock_top']+c['clearance']),nx.Vector3d(0.,0.,1.),nx.SmartObject.UpdateOption.WithinModeling)
         nc=b.NonCuttingBuilder;nc.ClearanceBuilder.ClearanceType=cam.NcmClearanceBuilder.ClearanceTypes.Plane
         nc.ClearanceBuilder.PlaneXform=plane
+        if (ctx.get('region_schedule') and not rough and not walls and
+                item['kind']=='rounded_rectangular_pocket' and b.CutParameters.WallStock.Value<=.1):
+            # Equal straight walls can exchange their automatic lead after a reload.
+            # Pin the entry to the midpoint of the long straight side in part coordinates.
+            x,y,z,X,Y,_=ctx['info'][tags[0]]['bounds']
+            start=[(x+X)/2,y,z] if X-x>=Y-y else [x,(y+Y)/2,z]
+            pt=part.Points.CreatePoint(nx.Point3d(*start))
+            pt.Blank()
+            nc.SetRegionStartPoints([pt])
+            ev['start_point']=start
         nc.InitialType=cam.NcmPlanarBuilder.InitialTypes.Clearance
         nc.FinalType=cam.NcmPlanarBuilder.FinalTypes.Clearance
         if rough:

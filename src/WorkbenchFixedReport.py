@@ -18,6 +18,7 @@ def describe(name):
 
 def summarize(folder,plan,state,info):
     from WorkbenchCurrent import source_entries,require
+    parametric='regions' in state
     raw=state[state['final_verification']]
     fine=json.loads((folder/state['final_verification']/'fine.json').read_bytes())
     tools={v['source_id']:v for v in state['tools']}
@@ -26,7 +27,10 @@ def summarize(folder,plan,state,info):
     require(len(entries)==len(names) and set(entries)==set(names)==set(raw['motion']['operations']),
             '有未覆盖的刀轨，无法汇总')
     used={e['tool'] for e in entries.values()}
-    require(set(tools)==used and len(tools)==len(state['tools']),'刀具来源与回读不一致')
+    require(used<=set(tools) and len(tools)==len(state['tools']),'刀具来源与回读不一致')
+    if parametric:
+        tools={k:t for k,t in tools.items() if k in used}
+    else:require(set(tools)==used,'刀具来源与回读不一致')
     ids=[int(v['parameters']['TlNumberBuilder']) for v in tools.values()]
     require(min(ids)>0 and len(set(ids))==len(ids),'刀号重复或未绑定')
     virtual=sum(k.startswith('virtual:') or t.get('inventory')=='virtual' for k,t in tools.items())
@@ -39,28 +43,39 @@ def summarize(folder,plan,state,info):
         motion=raw['motion']['operations'][name]
         axis=LABELS[tuple(motion['axis'])]
         number=int(tool['parameters']['TlNumberBuilder'])
-        require(motion['clear'] and motion['points']>0 and
-                tuple(ev.get('axis') or ev['segment']['axis'])==tuple(motion['axis']),'装夹方向或刀位不一致')
+        intended=ev.get('axis') or ev.get('segment',{}).get('axis') or ((0,0,1) if parametric else ())
+        require(motion['clear'] and motion['points']>0 and tuple(intended)==tuple(motion['axis']),
+                '装夹方向或刀位不一致')
         if not setups or setups[-1]!=axis:setups.append(axis)
         if steps and steps[-1]['number']!=number:changes+=1
-        steps.append(dict(name=name,region=describe(name),axis=axis,number=number,
+        region=describe(name)
+        if parametric:
+            sub=ev.get('stage',{}).get('subtype')
+            title={'SPOT_DRILLING':'定心','DRILLING':'钻孔','HOLE_MILLING':'铣孔',
+                   'COUNTERBORING':'沉孔','BORING':'镗孔'}.get(sub,sub)
+            region=ev.get('region') or ev.get('source',{}).get('title') or title or '整块开粗'
+            region+=' · '+ev['native_builder'].removesuffix('Builder')
+        steps.append(dict(name=name,region=region,axis=axis,number=number,
                           diameter_mm=tool['parameters']['TlDiameterBuilder'],
                           tool=tool.get('source_name',tool['name']),length_mm=round(ev['length'],3)))
     samples=[raw['residual'],fine]
     scans=[{k:v[k] for k in ('offset_mm','face_count','sample_count','stock','missing','boundary_or_nonmanifold_edges')}
            for v in samples]
-    stock=state['profile']['blank']
+    stock=plan['config']['setup_binding']['blank']['bounds'] if parametric else state['profile']['blank']
     blank=math.prod(stock[i+3]-stock[i] for i in range(3))
     nominal=plan['analysis']['native_volume_mm3']
     measured=raw['mesh']['volume_mm3']
     require(0<nominal<blank and 0<measured<blank,'材料体积异常')
     ports=state['passages']
-    require(ports and len(ports)==sum('through' in r['kind'] for r in state['rows']),'通孔复核不完整')
+    require((ports or parametric) and len(ports)==len(state.get('regions',{}).get('slots',[]))+sum('through' in r['kind'] for r in state['rows']),'通孔复核不完整')
+    if parametric:
+        require(setups==[LABELS[tuple(v)]for v in state['regions']['axes']],'实际装夹顺序不符')
     clear=(not info['held'] and not info['warnings'] and not virtual and info['unresolved']==[]
            and all(h['passed'] for h in ports) and not info['replay']['pending']
            and not info['replay']['transient'] and set(info['replay']['passed'])==set(names)
            and not any(v['missing'] or v['stock'] or v['boundary_or_nonmanifold_edges'] for v in scans))
-    return dict(scope='fixed_axis_simulation',production_release=False,simulation_clear=clear,
+    scope='parametric_region_simulation' if parametric else 'fixed_axis_simulation'
+    return dict(scope=scope,production_release=False,simulation_clear=clear,
                 setups=setups,steps=steps,tool_changes=changes,tools=len(tools),virtual=virtual,
                 checks=scans,initial_stock=state['planar_recut']['initial'],passages=ports,
                 blank_mm3=blank,nominal_mm3=nominal,ipw_mm3=measured)
@@ -72,9 +87,11 @@ def lines(c):
     f=c['checks']
     return ['装夹方向 '+' → '.join(c['setups'])+' · %d 把刀，虚拟 %d，换刀 %d 次'%(c['tools'],c['virtual'],c['tool_changes']),
             '残料点 '+ '　'.join('%g mm 档 %d → %d'%(q['offset_mm'],n,q['stock']) for n,q in zip(b,f)),
-            '通孔出口 %d/%d 畅通 · 复查 %d 个面 · 两档疑似缺料 %d / %d'%(
-                sum(v['passed'] for v in holes),len(holes),f[1]['face_count'],f[0]['missing'],f[1]['missing']),
-            '固定轴导入刀轨，改动后请用干净副本重跑星标，勿用 NX 生成全部重算。']
+            ('贯通孔槽 %d/%d 畅通'% (sum(v['passed']for v in holes),len(holes)) if holes else '无待查圆形通孔或通腰槽')+
+            ' · 复查 %d 个面 · 两档疑似缺料 %d / %d'%(f[1]['face_count'],f[0]['missing'],f[1]['missing']),
+            ('NX 原生参数化工序，可编辑重算。修改后需要重新验证。'
+             if c['scope']=='parametric_region_simulation' else
+             '固定轴导入刀轨，改动后请用干净副本重跑星标，勿用 NX 生成全部重算。')]
 
 
 def html(c):
@@ -93,9 +110,10 @@ def html(c):
           '通过' if h['passed'] else '待检查')for h in c['passages']])
     status='当前工程仿真检查通过' if c['simulation_clear'] else '有项目待复核'
     preview=''.join('<p>'+escape(s)+'</p>' for s in lines(c))
-    return f"""<section><b>{status}　·　固定轴支架</b>{preview}
+    mode='NX 原生参数化加工' if c['scope']=='parametric_region_simulation' else '固定轴支架'
+    return f"""<section><b>{status}　·　{mode}</b>{preview}
     <p>毛坯 {c['blank_mm3']:.2f} mm³　目标 {c['nominal_mm3']:.2f} mm³　剩余实体 {c['ipw_mm3']:.2f} mm³　
     网格体积差 {c['ipw_mm3']-c['nominal_mm3']:+.3f} mm³</p>{checks}
     <p>两档均针对同一份 NX 原生 IPW。采样零异常仍受网格分辨率限制。刀具来自刀库和厂家目录，未核对实物。</p></section>
-    <section><b>通孔出口</b><p>将全部 IPW 三角面投影到孔轴法平面，检查孔内遮挡。径向判据仅用于仿真，不代表图纸公差。</p>{bore}</section>
+    <section><b>贯通孔槽</b><p>将全部 IPW 三角面投影到孔轴法平面，检查孔内遮挡。通腰槽核对整条中心线的最小净宽。径向判据仅用于仿真，不代表图纸公差。</p>{bore}</section>
     <section><b>装夹顺序与选刀</b><p>每个方向独立校核模拟底板。未模拟换装、机床运动以及工序间转位。实际定位、夹紧和刀柄伸出需现场复核。刀名与建模尺寸分列，名称中的数字不可代替刀库尺寸。</p>{tools}</section>"""

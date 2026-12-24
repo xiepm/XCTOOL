@@ -23,7 +23,22 @@ def check(vertices, bore, margin):
     radius=float(bore['diameter'])/2
     if not (0<margin<radius and np.isfinite(center).all() and math.isfinite(radius)):
         raise ValueError('贯通判据无效')
-    nearest=float('inf')
+    if 'end_center' in bore:
+        # The swept circular opening of a through slot is the Minkowski sum
+        # of the centre segment and a disk. Endpoint disks cover the two caps.
+        end=np.asarray(bore['end_center'],dtype=float)[keep]
+        axis=end-center
+        if not np.isfinite(axis).all() or np.dot(axis,axis)<1.e-12:
+            raise ValueError('腰槽中心线无效')
+        first=dict(bore)
+        del first['end_center']
+        caps=[check(vertices,dict(first,center=point),margin)['clear_diameter_mm']/2
+              for point in (bore['center'],bore['end_center'])]
+        nearest=min(caps)**2
+        segment=True
+    else:
+        segment=False
+        nearest=float('inf')
     triangles=np.asarray(vertices).reshape(-1,3,3)
     if not len(triangles):raise ValueError('没有材料网格')
     for start in range(0,len(triangles),65536):
@@ -32,6 +47,22 @@ def check(vertices, bore, margin):
         xy=batch[:,:,keep]-center
         # Nearest point on all projected segments, including zero-length edges.
         edges=np.roll(xy,-1,axis=1)-xy
+        if segment:
+            # Minima at a triangle vertex projected onto the segment, or
+            # at an interior crossing of two projected edges. Cap distances
+            # include containment of either end within a projected triangle.
+            q=np.clip((xy@axis)/np.dot(axis,axis),0.,1.)
+            delta=xy-q[:,:,None]*axis
+            nearest=min(nearest,float(np.min((delta*delta).sum(axis=2))))
+            scale=edges[:,:,0]*axis[1]-edges[:,:,1]*axis[0]
+            valid=np.abs(scale)>1.e-14
+            denom=np.where(valid,scale,1.)
+            along=(edges[:,:,0]*xy[:,:,1]-edges[:,:,1]*xy[:,:,0])/denom
+            edge_t=(axis[0]*xy[:,:,1]-axis[1]*xy[:,:,0])/denom
+            if np.any(valid & (along>=0) & (along<=1) & (edge_t>=0) & (edge_t<=1)):
+                nearest=0.
+                break
+            continue
         square=(edges*edges).sum(axis=2)
         param=(-(xy*edges).sum(axis=2)/np.where(square>0,square,1.)).clip(0.,1.)
         delta=xy+param[:,:,None]*edges
@@ -50,10 +81,10 @@ def verify(folder,phase,state):
     import WorkbenchRecut as rest
     import WorkbenchPaths as paths
     import os,subprocess
-    holes=[]
+    holes=list(state.get('regions',{}).get('slots',[]))
     for row in state['rows']:
-        if row['kind'] in ('through_bore','radial_through_bore'):
-            seg,=row['segments']
+        if row['kind'] in ('through_bore','radial_through_bore','stepped_through_bore'):
+            seg=min(row['segments'],key=lambda q:q['diameter'])
             holes.append(dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')}))
     if not holes:raise ValueError('未找到待查通孔')
     sub=Path(folder)/phase

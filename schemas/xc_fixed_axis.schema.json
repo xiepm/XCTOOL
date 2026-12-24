@@ -2,7 +2,10 @@
   "type": "object",
   "properties": {
     "scope": {
-      "const": "fixed_axis_simulation"
+      "enum": [
+        "fixed_axis_simulation",
+        "parametric_region_simulation"
+      ]
     },
     "production_release": {
       "const": false
@@ -184,8 +187,7 @@
           "passed"
         ],
         "additionalProperties": false
-      },
-      "minItems": 1
+      }
     }
   },
   "required": [
@@ -244,6 +246,22 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "fixed_axis_simulation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "passages": {
+            "minItems": 1
           }
         }
       }

@@ -407,6 +407,8 @@ def bind(ctx,nx,row,tool,name,mode):
     c['surface_stepover']=min(c['surface_stepover'],dia*.2)
     spec=dict(kind=mode,stock=0.,stepdown=min(c['depth_per_cut'],dia*.4),auxiliary_geometry={},
               finish_region=dict(area_containment='all',overlap_angle_degrees=2.))
+    if mode=='rough' and row.get('feature_id')=='STOCK' and 'wall_allowance' in ctx:
+        spec.update(stock=ctx['wall_allowance'])
     factory=oc.CreateZlevelUndercutBuilder if mode=='undercut' else cc._operation_factory(oc,mode)
     with cc._core._builder(factory(op)) as b:
         if mode=='undercut':

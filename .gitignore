@@ -15,6 +15,7 @@ __pycache__/
 *.stp
 *.step
 !/examples/quick/*.step
+!/examples/regions/*.step
 *.x_t
 *.pyd
 *.ply

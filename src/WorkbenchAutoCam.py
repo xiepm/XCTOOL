@@ -376,10 +376,29 @@ def _dialog(c,state,live,nx,quick,review):
 
         def _populate(self,receipt):
             import WorkbenchBracket as bracket
-            self.bracket=None
+            import WorkbenchRegions as regions
+            self.bracket=self.regions=None
             if (receipt.get('process_lookup') and receipt.get('analysis') and
                     receipt.get('config',{}).get('setup_binding') and not receipt.get('queue_edit_base')):
                 self.bracket=bracket.profile(receipt)
+                if not self.bracket and not getattr(self.c,'frame_strategy_profile',None):
+                    self.regions=regions.plan(receipt)
+            if self.regions:
+                for key,nodes in self.nodes.items():
+                    for node in nodes:self.blocks[key].DeleteNode(node)
+                    nodes.clear()
+                a=receipt['analysis']
+                self.row('treeFeat',a['part_name'],'NX 参数化工序 · %d 个面 · 毫米'%len(a['faces']))
+                self.row('treeFeat','实体尺寸',' × '.join('%g'%v for v in a['size']))
+                self.row('treeFeat','刀具库',library)
+                for key,desc in regions.preview(receipt,self.regions):
+                    self.row('treeOper',key,desc)
+                for item in receipt['process_lookup']['items']:
+                    if item['level']=='REF':continue
+                    d=item['dimensions']
+                    self.row('treeFeat',item['feature_id']+' · '+item['label'],
+                             '%s · %s · 深 %g mm'%(item['level'],item['name'],d.get('depth_mm',0)))
+                return
             if self.bracket:
                 for key,nodes in self.nodes.items():
                     for node in nodes:self.blocks[key].DeleteNode(node)
@@ -465,7 +484,10 @@ def _dialog(c,state,live,nx,quick,review):
                     notes=WorkbenchRimBores.notes(self.c.plan or {})
                     if notes:self.blocks['label3'].Label='确认后生成到当前工程 · '+notes[0]
                     review=(self.c.plan or {}).get('face_review',{})
-                    if getattr(self,'bracket',None):
+                    if getattr(self,'regions',None):
+                        self.blocks['labelInfo'].Label='当前工程 · NX 参数化 · 零点 (%g, %g, %g)'%tuple(self.c.plan['config']['mcs_origin'])
+                        self.blocks['label3'].Label='确定后生成原生工序，按在制品与末道留量精修。模拟装夹，完成后请另存。'
+                    elif getattr(self,'bracket',None):
                         self.blocks['labelInfo'].Label='当前工程 · 固定轴支架 · 零点 (%g, %g, %g)'%tuple(0. if abs(v)<1.e-9 else v for v in self.c.plan['config']['mcs_origin'])
                         self.blocks['label3'].Label='确定后生成固定轴刀轨，按余量补加工并复核。模拟装夹，请另存。'
                     elif review.get('open_profiles'):

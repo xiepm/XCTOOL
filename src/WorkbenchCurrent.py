@@ -42,6 +42,8 @@ def finish_allowances(result):
         side=vals['side_stock']
         floor=0. if kind=='106' else vals['floor_stock']
         if side>1.e-6 or floor>1.e-6:
+            from WorkbenchRegions import closes_allowance
+            if closes_allowance(result,step):continue
             yield step['name'],'原表末道保留侧壁 %g、底部 %g mm，需精加工复核'%(side,floor)
 
 def summarize(result):
@@ -230,7 +232,7 @@ def generate(ctx,nx,root,*,batch_directory=None):
             anchors=[g for g in datum.frames(setup) if g.Tag==source_binding['mcs_tag']]
             require(len(anchors)==1,'来源加工基准已失效')
             datum.remember(part,nx,anchors[0])
-        if result.get('profile') and result.get('passages'):
+        if result.get('regions') or (result.get('profile') and result.get('passages')):
             import WorkbenchFixedReport as fixed
             info['fixed_axis']=fixed.summarize(folder,routed,result,info)
         info['part_name']=str(part.Leaf)
@@ -355,7 +357,7 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.7.0　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.8.0　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
 {detail}<section><b>材料去除采样</b>　{escape(summary)}

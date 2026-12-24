@@ -782,6 +782,7 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
         try:
             stock=p4.bind(ctx,nx,dict(feature_id='STOCK',rule='XC-STOCK',face_tags=[],axis=[0.,0.,1.]),general,'SRC_STOCK','rough')
             result['stock']=p4.checked_path(ctx,nx,stock)
+            result['stock']['tool']=general['selected_id']
             if not p4.positive(result['stock']):raise ValueError('stock check')
             ops.append(stock);result['operations'].append(stock.Name)
         except Exception as ex:
@@ -790,8 +791,9 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
         finally:s.DeleteUndoMark(mark,None)
     else:result['stock_error']='选定刀库内未找到唯一、刃长合适的开粗刀'
     flush()
-    for row in rows:
-        for a in row['native']:
+    from WorkbenchRegions import primary_chains
+    for row,chain in primary_chains(rows,ctx.get('region_schedule',False)):
+        for a in chain:
             sub=a['stage']['subtype']
             if thread_phase is not None and (sub=='THREAD_MILLING')!=thread_phase:continue
             targets=a.get('targets',[{}])
@@ -894,6 +896,11 @@ def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
     mixed=[r0 for r0 in frame_rows if cycles.drills.ream.mixed_row(r0)] if csv_frames and not cycle else []
     if mixed and (not whole or len(mixed)!=1):raise ValueError('混合孔表仅用于整件单孔复查')
     cycle_sources={cycles.drills.uid(a) for r0 in mixed for a in r0['stages']}
+    if whole and csv_frames and frame_rows:
+        import WorkbenchRegions as regions
+        schedule=regions.plan(r)
+        if schedule:
+            return regions.execute(part,nx,r,folder,result,schedule,frame_rows,sources)
     extra=prepare(r,rows)
     if whole and not csv_frames:
         import WorkbenchBracket as bracket
