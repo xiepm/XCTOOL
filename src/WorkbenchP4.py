@@ -941,6 +941,13 @@ def preview(plan):
         if entry['level']!='P4':continue
         row=choices[entry['feature_id']]
         names=[t['name']+('（虚拟验证）' if t.get('inventory') else '')for t in row['tools']]
+        if row['kind']=='cone_bottom_bore':
+            import WorkbenchCatalogCutters as cat,xc_hole_tools as ht
+            ref=lookup['tool_library']
+            if ref.get('sha256')==cat.V9:
+                fs={f['tag']:f for f in plan['analysis']['faces']}
+                pair=cat.cone_pair(ref,row,cylinders(dict(info=fs),row),ht.catalog(ref['path']),fs)
+                if pair:names=[t['name'] for t,h in pair.values()]
         entry['tool_candidates']=names
         if names:
             entry['limits']=[s for s in entry['limits'] if s!='未绑定'+entry['tool_class']]

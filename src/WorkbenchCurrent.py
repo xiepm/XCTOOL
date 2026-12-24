@@ -298,7 +298,11 @@ def finish(ctx,nx):
     scan=info['scan']
     lines.append('最终采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
         '未查' if v is None else v for v in scan.values()))
-    if info['held']:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
+    if info['held']:
+        if len(info['held'])>4:
+            lines[0]+=' · 另有 %d 项未完整执行'%len(info['held'])
+            lines.append('未执行项目及装夹方向见本批检查报告。')
+        else:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
     if info.get('fixed_axis'):
         import WorkbenchFixedReport as fixed
         c=info['fixed_axis']
@@ -328,7 +332,13 @@ def write_report(folder,info):
     data=json.loads(raw)
     import WorkbenchStrategy as strategy
     plan_file=folder/'plan.json'
-    comparison=strategy.html(json.loads(plan_file.read_bytes()).get('process_lookup') or {}) if plan_file.is_file() else ''
+    import xc_nx_bore_groups as directional
+    lookup=json.loads(plan_file.read_bytes()).get('process_lookup') if plan_file.is_file() else None
+    review=directional.html(lookup or {})
+    held=escape('、'.join(info['held']) or '本次未记录')
+    if len(info['held'])>4:
+        held='<details><summary>%d 项未完整执行，展开查看编号</summary>%s</details>'%(len(info['held']),held)
+    comparison=review+(strategy.html(lookup or {}) if plan_file.is_file() else '')
     require(data['expected']==info['operations'],'检查记录工序不一致')
     extra=''
     catalog=active_catalog(folder)
@@ -374,11 +384,11 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.9.0　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.9.2　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
 {detail}<section><b>材料去除采样</b>　{escape(summary)}
-<p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{escape('、'.join(info['held']) or '本次未记录')}</p>
+<p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{held}</p>
 这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
 {comparison}{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
 {''.join(rows)}</table></section><section><a href="current.json">本批摘要</a>　<a href="current_full/checks.json">逐道复查</a>　<a href="stages.json">原始诊断</a>　<a href="plan.json">匹配计划</a></section></main></html>"""

@@ -32,7 +32,8 @@ def test_manifest_has_installer_examples_and_all_linked_assets():
     assert {'Install.cmd', 'Uninstall.cmd', 'Check.cmd', 'scripts/install.ps1',
             'scripts/check_package.ps1', 'scripts/package_hash.ps1', 'scripts/register.ps1',
             'docs/RESOURCES.html', 'docs/XCTOOL_GUIDE.html'} <= files.keys()
-    assert len([f for f in files if f.startswith('examples/') and f.endswith('.step')]) == 15
+    assert len([f for f in files if f.startswith('examples/') and f.endswith('.step')]) == 16
+    assert 'examples/regions/CROSS.step' in files
     assert len([f for f in files if f.startswith('examples/') and f.endswith('.prt')]) == 8
     assert len([f for f in files if f.endswith('.whl')]) == 5
     for name, path in files.items():

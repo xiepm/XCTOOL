@@ -1,0 +1,41 @@
+{
+  "native_basis": "nx_directional_bore",
+  "native_types": [
+    "STEP1HOLE"
+  ],
+  "seed_face_tags": [
+    1
+  ],
+  "entry_center_mm": [
+    0,
+    0,
+    0
+  ],
+  "access_axis": [
+    1,
+    0,
+    0
+  ],
+  "observed_axes": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      -1,
+      0,
+      0
+    ]
+  ],
+  "entry_face_tag": 2,
+  "exit_face_tag": 3,
+  "diameter_mm": 4,
+  "depth_mm": 10,
+  "nx_envelope_mm": 10,
+  "cone_face_tags": [],
+  "bottom_face_tags": [],
+  "crossing_face_tags": [
+    4
+  ]
+}

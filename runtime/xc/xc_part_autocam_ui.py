@@ -1527,8 +1527,12 @@ class PlanDialog(Dialog):
                             '原框源行 %s；单选本行可清空该特征完整待生成队列' % len(feature.get('source_row_ids', [])))
             self.feature_nodes[int(node.Tag)] = feature['feature_id']
         a = receipt.get("analysis", {})
-        self.row("treeFeat", a.get("part_name", "当前工件"), "实体 %s；mm；固定 +Z" % a.get("body_tag", "?"))
+        self.row("treeFeat", a.get("part_name", "当前工件"), "实体 %s · mm · 主方向 +Z" % a.get("body_tag", "?"))
         self.row("treeFeat", "实体尺寸", " × ".join("%.3f" % v for v in a.get("size", [])))
+        if receipt.get('process_lookup'):
+            import xc_nx_bore_groups as directional
+            for title,detail in directional.summary(receipt['process_lookup']):
+                self.row('treeFeat',title,detail)
         if receipt.get('face_review'):
             import WorkbenchFaceReview
             for title,detail in WorkbenchFaceReview.summary(receipt['face_review']):
@@ -1598,6 +1602,9 @@ class PlanDialog(Dialog):
                                 ('opening_mm','开口'),('inset_mm','内伸'),('radius_mm','半径')]:
                     if k=='diameter_mm' and values:continue
                     if isinstance(dims.get(k),(int,float)):values.append(label+' %g'%dims[k])
+                if d.get('native_basis')=='nx_directional_bore':
+                    values.append('入口 ('+', '.join('%g'%x for x in d['entry_center_mm'])+')')
+                    if 'second_diameter_mm' in d:values.append('第二段直径 %g'%d['second_diameter_mm'])
                 state=states.get(item['status'],item['status'])
                 if key in status['unresolved_ids']:
                     title='待核实 · '+title
@@ -1608,11 +1615,14 @@ class PlanDialog(Dialog):
                     state=process['level']+' · '+process['name']
                     if process['level']!='REF':
                         src=process['source'] or {}
-                        source=Path(src['path']).stem if src else '缺少匹配依据'
+                        source=Path(src['path']).stem if src else ('几何已核对' if d.get('native_basis') in
+                                ('nx_directional_bore','uf_exterior_incline') else '缺少匹配依据')
                         if src.get('line'):source+=' L'+str(src['line'])
                         self.row('treeOper',process['level']+' '+title+' · '+key,source+' · '+process['name'])
                         if process.get('suggestions'):
-                            self.row('treeOper','默认建议 · 未选模板',' → '.join(process['suggestions']))
+                            self.row('treeOper','换向与装夹复核' if d.get('native_basis') in
+                                     ('nx_directional_bore','uf_exterior_incline') else '默认建议 · 未选模板',
+                                     ' → '.join(process['suggestions']))
                         if process.get('alternatives'):
                             self.row('treeOper','跨库尺寸初筛 · 未套用',' / '.join(x['table']+' L'+str(x['line']) for x in process['alternatives'][:3]))
                         for step in process['stages']:

@@ -53,6 +53,45 @@ def stacked(segs):
             and math.dist([*a['center'][:2],a['center'][2]-a['depth']],b['center'])<1e-5)
 
 
+SUPPLEMENT_DRILLS='b35f7ee49b02191abbe3aa8ce6409d94ad08c024e841a707ef0c154ae5f4122d'
+
+
+def supplement_drills():
+    from WorkbenchPaths import INSTALLED
+    import xc_part_process_config as cfg,xc_hole_tools as ht
+    result=ht.catalog(str(INSTALLED/cfg.TOOL_FOLDER/'孔加工示范刀库.ms'))
+    require(result['sha256']==SUPPLEMENT_DRILLS,'配套孔加工刀库校验失败')
+    return result
+
+
+def verify_supplement(tool,identity,diameter):
+    source=supplement_drills()
+    rows=[t for t in source['tools'] if t['selected_id']==identity]
+    require(len(rows)==1 and tool.Name=='P4_'+rows[0]['name'],'补充钻头身份不符')
+    t=rows[0]
+    d=t['dimensions_mm'];angle=t['fields']['230']['value']
+    require(diameter is not None and angle in (118.,120.) and
+            _tip_drills(source,diameter,1.,angle)==[t],'补充钻头规格不符')
+    b=tool.OwningPart.CAMSetup.CAMGroupCollection.CreateDrillStdToolBuilder(tool)
+    try:
+        values=dict(TlDiameterBuilder=d['D'],TlHeightBuilder=d['L'],TlFluteLnBuilder=d['FL'],
+                    TlShankDiaBuilder=d['D'],TlNumFlutesBuilder=t['fields']['2B8']['value'],TlPointAngBuilder=angle)
+        for k,v in values.items():
+            actual=float(getattr(b,k).Value)
+            require(math.isfinite(actual) and abs(actual-v)<1.e-6,'补充钻头参数已变化 '+k)
+    finally:b.Destroy()
+    return t
+
+
+def _tip_drills(catalog,d,h,angle):
+    return [t for t in catalog['tools'] if t['family']=='drill' and not t['reasons']
+            and t['sha256']==catalog['sha256'] and abs(t['dimensions_mm']['D']-d)<1.e-6
+            and h+1.<=t['dimensions_mm']['FL']<=t['dimensions_mm']['L']
+            and t['fields']['2B8']['value'] in (2,4)
+            and abs(t['fields']['230']['value']-angle)<1.e-6
+            and t['fields']['1B8']['value'] in (0.,t['dimensions_mm']['D'])]
+
+
 def cone_pair(ref,row,segs,catalog,faces):
     if (ref.get('sha256')!=V9 or catalog['sha256']!=V9 or len(segs)!=1
             or row['kind']!='cone_bottom_bore'
@@ -67,10 +106,18 @@ def cone_pair(ref,row,segs,catalog,faces):
             or math.dist(cone['point'][:2],seg['center'][:2])>1.e-6):return None
     tip=d/2/math.tan(math.radians(angle/2))
     if abs(seg['center'][2]-h-tip-(cone['point'][2]-cone['radius']/math.tan(cone['radius2'])))>1.e-6:return None
-    choices=[t for t in catalog['tools'] if t['family']=='drill' and not t['reasons']
-             and t['sha256']==V9 and abs(t['dimensions_mm']['D']-d)<1.e-6
-             and t['dimensions_mm']['FL']>=h+tip+1. and t['fields']['2B8']['value'] in (2,4)
-             and abs(t['fields']['230']['value']-angle)<1.e-6 and t['fields']['1B8']['value'] in (0.,d)]
+    choices=_tip_drills(catalog,d,h+tip,angle)
+    if not choices:
+        # A library mismatch cannot change the tip geometry. Permit a secondary
+        # source only for a complete unthreaded +Z cylinder with one closed tip.
+        wall=faces.get(seg.get('face_tag'),{})
+        if (row.get('thread_data') or row.get('thread') or wall.get('uf_type')!=16 or wall['sense']!=-1
+                or len(wall['edge_tags'])!=2 or len(cone.get('edge_tags',[]))!=1
+                or not set(cone['edge_tags'])<=set(wall['edge_tags'])
+                or any(not f.get('attributes_complete') or f.get('attributes')
+                       or abs(f['uv_bounds'][1]-f['uv_bounds'][0]-math.tau)>1.e-6
+                       or abs(abs(f['direction'][2])-1.)>1.e-6 for f in (wall,cone))):return None
+        choices=_tip_drills(supplement_drills(),d,h+tip,angle)
     if len(choices)!=1:return None
     drill=choices[0]
     return {'SPOT_DRILLING':(spec('9007230040000'),min(1.,.2*h,.4*d)),

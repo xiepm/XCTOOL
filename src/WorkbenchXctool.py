@@ -221,6 +221,8 @@ class ToolIndex(dict):
         self.native_matches={}
         self.native_match_errors={}
     def resolve_native_tool(self,tool,diameter,uf):
+        self.native_matches.pop(int(tool.Tag),None)
+        self.native_match_errors.pop(int(tool.Tag),None)
         try:identity=tool.GetStringUserAttribute('XC_TOOL_SOURCE_ID',-1)
         except Exception:return self.resolve_tool(str(tool.Name),diameter)
         if identity.startswith('catalog:'):
@@ -242,6 +244,19 @@ class ToolIndex(dict):
                 return []
         found=self.source_records.get(identity)
         if not found:
+            import WorkbenchCatalogCutters as cat
+            if identity.startswith(cat.SUPPLEMENT_DRILLS+':'):
+                try:
+                    m.require(self.library_path and m.sha(Path(self.library_path).read_bytes())==cat.V9,
+                              '配套钻头须与对应 V9 刀库一起使用')
+                    t=cat.verify_supplement(tool,identity,diameter)
+                    nominal=t['dimensions_mm']['D']
+                    self.native_matches[int(tool.Tag)]=dict(basis='supplement_drill',source_id=identity,
+                        source_diameter_mm=nominal,effective_diameter_mm=nominal,physical_tool_verified=False)
+                    return [(t['name'],nominal,0,0)]
+                except Exception as exc:
+                    self.native_match_errors[int(tool.Tag)]=str(exc)
+                    return []
             try:return self.resolve_tap(tool,identity)
             except Exception as exc:
                 self.native_match_errors[int(tool.Tag)]=str(exc)

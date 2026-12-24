@@ -400,6 +400,11 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                   'hole':'按轴向与孔段重建孔组，保留孔底、锥口和螺纹要求',
                   'shape':'按边界与坡度拆分区域，单独处理保护面'}.get(role,'保留原面组及方向')
             return dict(rec,level='P5',state='suggestion',name=hint,suggestions=defaults(kind,role),limits=[reason]+flags)
+        import xc_nx_bore_groups as directional
+        if d.get('native_basis') in (directional.BASIS,directional.SLOPE):
+            note=directional.guidance(kind,d)
+            return dict(rec,level='P5',state='suggestion',name=label+' · 工艺待核',
+                        suggestions=[note],limits=['已识别，未生成刀路，需另核装夹和刀具'])
         if role=='hole' and any(set(tags).intersection(v['face_tags'])
                                 for v in r.get('face_review',{}).get('open_profiles',[])):
             return dict(rec,level='P5',state='suggestion',name='开口圆弧通槽',
@@ -671,10 +676,13 @@ def search(cfg,r,bound,context=None,*,recipes=()):
         if kind=='cone_bottom_bore' and [s['subtype'] for s in steps]==['SPOT_DRILLING','DRILLING']:
             import WorkbenchCatalogCutters as cat,WorkbenchP4 as p4,xc_hole_tools as ht
             lib=bound['tool_library']
-            trial=dict(kind=kind,stages=steps,dimensions=d)
-            if lib['sha256']==cat.V9 and not cat.cone_pair(
-                    lib,trial,p4.cylinders(dict(info=faces),trial),ht.catalog(lib['path']),faces):
-                return fallback('所选刀库无唯一匹配的同径、同钻尖角且刃长足够的钻头，锥底孔未生成')
+            trial=dict(kind=kind,stages=steps,dimensions=d,thread_data=annotations or item.get('threads'))
+            if lib['sha256']==cat.V9:
+                pair=cat.cone_pair(lib,trial,p4.cylinders(dict(info=faces),trial),ht.catalog(lib['path']),faces)
+                if not pair:return fallback('未找到唯一匹配的同径、同钻尖角且刃长足够的钻头，锥底孔未生成')
+                drill=pair['DRILLING'][0]
+                if drill['sha256']!=lib['sha256']:
+                    flags.append('跨库选刀 · 孔加工示范刀库 · %s · %.2f°，请核实现场刀具'%(drill['name'],drill['point_angle']))
         if (kind in ('through_bore','blind_bore') and not annotations and not prev.get('thread_faces')
                 and len(d.get('axial_segments',[]))==1 and not d.get('cone_face_tags')
                 and [s['subtype']for s in steps]==['SPOT_DRILLING','DRILLING']):

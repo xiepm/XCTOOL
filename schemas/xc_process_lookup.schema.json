@@ -741,7 +741,202 @@
             "minItems": 0
           },
           "dimensions": {
-            "type": "object"
+            "type": "object",
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "native_basis"
+                  ],
+                  "properties": {
+                    "native_basis": {
+                      "const": "nx_directional_bore"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "native_types",
+                    "seed_face_tags",
+                    "entry_center_mm",
+                    "access_axis",
+                    "observed_axes",
+                    "entry_face_tag",
+                    "diameter_mm",
+                    "depth_mm",
+                    "nx_envelope_mm",
+                    "cone_face_tags",
+                    "bottom_face_tags",
+                    "crossing_face_tags"
+                  ],
+                  "properties": {
+                    "native_types": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "STEP1HOLE",
+                          "STEP1POCKET",
+                          "STEP2POCKET"
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 1
+                    },
+                    "seed_face_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "uniqueItems": true,
+                      "minItems": 1
+                    },
+                    "entry_center_mm": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "access_axis": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "observed_axes": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "minItems": 1,
+                      "maxItems": 2,
+                      "uniqueItems": true
+                    },
+                    "entry_face_tag": {
+                      "type": "integer"
+                    },
+                    "diameter_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "depth_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "nx_envelope_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "cone_face_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "uniqueItems": true
+                    },
+                    "bottom_face_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "uniqueItems": true
+                    },
+                    "crossing_face_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "uniqueItems": true
+                    },
+                    "exit_face_tag": {
+                      "type": "integer"
+                    },
+                    "second_diameter_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "second_start_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "shoulder_depth_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "point_angle_deg": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "exclusiveMaximum": 180
+                    },
+                    "cylinder_length_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "native_basis"
+                  ],
+                  "properties": {
+                    "native_basis": {
+                      "const": "uf_exterior_incline"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "seed_face_tags",
+                    "access_axis",
+                    "slope_deg",
+                    "length_mm",
+                    "width_mm"
+                  ],
+                  "properties": {
+                    "seed_face_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "uniqueItems": true,
+                      "minItems": 1,
+                      "maxItems": 1
+                    },
+                    "access_axis": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "slope_deg": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "exclusiveMaximum": 90
+                    },
+                    "length_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "width_mm": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              }
+            ]
           },
           "thread_data": {
             "type": "array",

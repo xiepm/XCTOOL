@@ -34,7 +34,7 @@ LOCAL_DEPENDENCIES = {
     "xc_strategy_native": ("xc_strategy_fields", "xc_auto_strategy"),
     "xc_open_step": ("xc_thread_persistence",),
     "xc_template_match": ("xc_feature_recognition", "xc_frame_source_metrics", "xc_frame_source_matching", "xc_hole_matching", "xc_shape_source_program", "xc_auto_strategy"),
-    "xc_auto_plan": ("xc_nx_features", "xc_nx_regions", "xc_feature_coverage", "xc_nx_classification", "xc_template_match", "xc_open_step", "xc_hole_intents", "xc_feature_recognition", "xc_feature_decomposition", "xc_decomposition_binding", "xc_auto_tools", "xc_auto_strategy", "xc_tool_process", "xc_hole_cycles", "xc_native_features", "xc_island_boundaries", "xc_assembly_binding", "xc_hole_process", "xc_protection_binding", "xc_hole_sequence_native", "xc_rectangular_islands", "xc_threadmill_route", "xc_frame_source_native", "xc_shape_source_native"),
+    "xc_auto_plan": ("xc_nx_bore_groups", "xc_nx_features", "xc_nx_regions", "xc_feature_coverage", "xc_nx_classification", "xc_template_match", "xc_open_step", "xc_hole_intents", "xc_feature_recognition", "xc_feature_decomposition", "xc_decomposition_binding", "xc_auto_tools", "xc_auto_strategy", "xc_tool_process", "xc_hole_cycles", "xc_native_features", "xc_island_boundaries", "xc_assembly_binding", "xc_hole_process", "xc_protection_binding", "xc_hole_sequence_native", "xc_rectangular_islands", "xc_threadmill_route", "xc_frame_source_native", "xc_shape_source_native"),
     "xc_feature_decomposition": ("xc_feature_recognition",),
     "xc_native_features": ("xc_feature_recognition",),
     "xc_hole_cycles": ("xc_hole_tools", "xc_tap_route", "xc_countersink_route", "cam_export"),

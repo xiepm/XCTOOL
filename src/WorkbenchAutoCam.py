@@ -491,6 +491,8 @@ def _dialog(c,state,live,nx,quick,review):
                     import WorkbenchRimBores
                     notes=WorkbenchRimBores.notes(self.c.plan or {})
                     if notes:self.blocks['label3'].Label='确认后生成到当前工程 · '+notes[0]
+                    import xc_nx_bore_groups as directional
+                    other=directional.pending((self.c.plan or {}).get('process_lookup',{}))
                     review=(self.c.plan or {}).get('face_review',{})
                     if getattr(self,'regions',None):
                         self.blocks['labelInfo'].Label='当前工程 · NX 参数化 · 零点 (%g, %g, %g)'%tuple(self.c.plan['config']['mcs_origin'])
@@ -500,6 +502,7 @@ def _dialog(c,state,live,nx,quick,review):
                         self.blocks['label3'].Label='确定后创建可编辑工序，按余量补加工并复核。模拟装夹，请另存。'
                     elif review.get('open_profiles'):
                         self.blocks['label3'].Label='仅生成已匹配工序 · 开口圆弧按轮廓复核，孔口倒角与侧孔另加工。'
+                    if other:self.blocks['label3'].Label='仅生成已匹配工序 · 另有 %d 项换向或相交特征待核，详见特征表。'%len(other)
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

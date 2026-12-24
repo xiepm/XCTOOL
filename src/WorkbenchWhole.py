@@ -11,6 +11,8 @@ def eligible(plan):
     from WorkbenchP4Batch import bound_frames
     # Include stock removal even on parts whose only machining entries are
     # bound V9 pockets. A regions-only pass would skip the outer stock.
+    import xc_nx_bore_groups as directional
+    if directional.pending(plan.get('process_lookup') or {}):return False
     if plan.get('face_review',{}).get('open_profiles'):return False
     if any(x.get('dimensions',{}).get('rim_face_tags') for x in (plan.get('process_lookup') or {}).get('items',[])):return False
     if bound_frames(plan):return True

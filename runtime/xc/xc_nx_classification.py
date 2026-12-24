@@ -4,6 +4,7 @@ A plane or an unmatched selector must never grant an operation or a setup.
 import math
 from collections import defaultdict
 import xc_nx_regions as nr
+import xc_nx_bore_groups as directional
 from xc_feature_coverage import dot,sub,norm
 from xc_nx_regions import near,same,EPS
 
@@ -148,9 +149,10 @@ def supplement(a,graph,report,items,refs):
     if report.get('status')!='ok' or 'face_inventory' not in report:return
     body=nr.Body(a);inventory=report['face_inventory']
     _uncovered_bores(body,report,items,refs)
+    directional.supplement(body,report,items,refs,_insert)
     _surfaces(body,graph,items,inventory,refs)
     added={t for it in items if it.get('descriptor',{}).get('native_basis') in
-           ('nx_axis_and_end_planes','uf_trimmed_derivatives') for t in it['face_tags']}
+           ('nx_axis_and_end_planes','uf_trimmed_derivatives',directional.BASIS,directional.SLOPE) for t in it['face_tags']}
     for key in ('reference_faces','unexplained','other_direction_only','planar_only'):
         inventory[key]=sorted(set(inventory[key])-added)
     inventory['instance_faces']=sorted(set(inventory['instance_faces'])|added)
@@ -225,6 +227,10 @@ def _specific(body,it,groups,index,tm):
     z=body.a['bounds'][5];seed=d.get('seed_face_tags',[])
     def evidence(entity,label,basis,dims,faces=None):
         return dict(entity=entity,label=label,basis=basis,dimensions=dims,face_tags=sorted(faces or tags))
+    if d.get('native_basis') in (directional.BASIS,directional.SLOPE):
+        plane=d['native_basis']==directional.SLOPE
+        return evidence('planar_face' if plane else 'round_hole',directional.title(k,d),
+                        '实体外侧支承面与四条直边' if plane else 'NX 定向孔组与实体入口、孔段及交线核对',d)
     if k in ('exterior','boss_or_top_plane'):
         if k=='boss_or_top_plane':
             g=_unique([j for j in groups if j['axis']=='+Z' and set(j['face_tags'])==tags])
@@ -302,6 +308,8 @@ def refine(a,items,report,layer,tm):
                 row['entity']=exact['entity']
                 details.append(dict(exact,feature_id=row['feature_id']))
                 if it['kind']=='freeform_region':row.update(reason='surface_geometry',note='已识别曲面，模板选面独立核对')
+                if it.get('descriptor',{}).get('native_basis') in (directional.BASIS,directional.SLOPE):
+                    row.update(reason='setup_review',note=directional.guidance(it['kind'],it['descriptor']))
                 if it.get('descriptor',{}).get('native_basis')=='nx_axis_and_end_planes':
                     row.update(reason='setup_review',note='须按入口方向另核装夹，不进入当前 +Z 钻孔')
         if not row['entity']:missing.append(it['feature_id'])
