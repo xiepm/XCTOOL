@@ -429,6 +429,30 @@ def execute(part,nx,r,folder,state,job,frames,sources):
                     row['dimensions']['depth_mm']+.2+ctx['cfg']['stock_top']<dims['TlFluteLnBuilder']
                     and state['fixture']['gap_mm']>.2,'通槽刀径、刃长或退出空间不足')
             ev.update(name='REST_SLOT_%02d'%i,blocked_slot=plugged,region='通腰槽出口补加工')
+        # On parts with an open side relief, a second profile on the same
+        # rounded walls can change the final IPW at a tangency on regeneration.
+        # Retain the source pass. Cut the remaining floor and walls as a native
+        # zero-stock cavity with the same tool and the exact same floor.
+        if (any(len(slot['tags'])==3 for slot in job['reliefs'])
+                and row['kind']=='rounded_rectangular_pocket' and actual['area']):
+            import complex_cam as cc
+            cutter,=[v for v in p4.mills(selected) if v['selected_id']==ev['tool']]
+            require(len(actual['area'])==1 and set(actual['area'])==set(row['dimensions']['seed_face_tags'])
+                    and actual['auto_wall'] and not actual['walls_only'] and actual['bottom_offset']==0.
+                    and len(set(row['face_tags']))==9 and set(actual['area'])<=set(row['face_tags']),'无法确认型腔底侧范围')
+            zone=dict(feature_id=row['feature_id'],face_tags=list(actual['area']),axis=Z,rule='REST_CAVITY')
+            op=p4.bind(dict(ctx,rough_tolerance=.001),nx,zone,cutter,ev['name'],'rough')
+            op.SetUserAttribute('XC_FINISH_PARENT',-1,source['name'],nx.Update.Option.Now)
+            with cc._core._builder(ctx['setup'].CAMOperationCollection.CreateBuilder(op))as b:
+                cp=b.CutParameters
+                ev['actual']=dict(part=cc._core._tags(b.PartGeometry),area=cc._core._tags(b.CutAreaGeometry),
+                       part_stock=cp.PartStock.Value,side_stock=cp.WallStock.Value,floor_stock=cp.FloorStock.Value,
+                       below=b.CutLevel.DistanceBelow.Value)
+                require(set(cc._core._tags(b.CheckGeometry))=={g.Tag for g in ctx['fixtures']}
+                        and cavity_matches(actual,ev['actual'],ev['face_tags']),'型腔补加工目标或余量回读不符')
+            ev.update(rest_mode='CAVITY_MILL',region='型腔底侧零余量补加工')
+            keep(op,ev)
+            continue
         op=csv.configure(ctx,nx,row,source['source'],ev)
         params=nx.UF.UFSession.GetUFSession().Param
         # UF_PARAM_CUTCOM_TYPE, UF_PARAM_cutcom_type_none. Use the nominal CAM centreline.
@@ -500,6 +524,14 @@ def scans(folder,state,stage,ctx):
     return both
 
 
+def cavity_matches(before,after,tags):
+    return bool(before['area'] and before['auto_wall'] and not before['walls_only']
+                and before['bottom_offset']==0. and before['part'] and before['part']==after['part']
+                and before['area']==after['area'] and len(after['area'])==1
+                and len(set(tags))==9 and set(after['area'])<=set(tags)
+                and all(abs(after[k])<1.e-7 for k in ('part_stock','side_stock','floor_stock','below')))
+
+
 def closes_allowance(state,source):
     """A source row retains its own values. Require a later validated, same-area finish."""
     import WorkbenchRecut as rest
@@ -520,6 +552,10 @@ def closes_allowance(state,source):
             or ev['feature']!=source['feature'] or ev['tool']!=source['tool']):return False
     before=source['actual']
     after=ev['actual']
+    if ev.get('rest_mode')=='CAVITY_MILL':
+        return bool(ev.get('native_builder')=='CavityMillingBuilder'
+                    and source.get('source',{}).get('process_type')=='503'
+                    and cavity_matches(before,after,ev['face_tags']))
     if (not before['part'] or after['walls_only'] or not all(before[k]==after[k] for k in
             ('area','part','walls','auto_wall','walls_only')) or
             any(not abs(after[k])<1.e-7 for k in ('side_stock','floor_stock'))):return False

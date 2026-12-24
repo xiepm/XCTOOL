@@ -130,6 +130,19 @@ class RegionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             outlets.check(side,dict(slot,end_center=[0,0,2]),.06)
 
+    def test_cavity_recut_requires_the_source_floor_and_zero_allowances(self):
+        before=dict(area=[5],part=[12],walls_only=False,auto_wall=True,bottom_offset=0.)
+        after=dict(area=[5],part=[12],part_stock=0.,side_stock=0.,floor_stock=0.,below=0.)
+        tags=list(range(9))
+        self.assertTrue(compiler.cavity_matches(before,after,tags))
+        for k in ('part_stock','side_stock','floor_stock','below'):
+            with self.subTest(k=k):
+                self.assertFalse(compiler.cavity_matches(before,dict(after,**{k:.01}),tags))
+        self.assertFalse(compiler.cavity_matches(before,dict(after,area=[7]),tags))
+        self.assertFalse(compiler.cavity_matches(before,dict(after,part=[13]),tags))
+        self.assertFalse(compiler.cavity_matches(before,after,tags[1:]))
+        self.assertFalse(compiler.cavity_matches(dict(before,auto_wall=False),after,tags))
+
     def test_group_drills_without_reordering_each_hole(self):
         def row(i):
             return dict(kind='through_bore',axis=[0,0,1],id=i,

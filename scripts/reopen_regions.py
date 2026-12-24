@@ -72,8 +72,27 @@ def verify(root,prt,batch,out):
                 if ev.get('derived_from'):
                     require(op.GetStringUserAttribute('XC_FINISH_PARENT',-1)==ev['derived_from'] and
                             abs(builder.CutParameters.WallStock.Value)<1.e-7 and
-                            abs(builder.CutParameters.FloorStock.Value)<1.e-7 and
-                            abs(builder.ZDepthOffset.Value-ev['actual']['bottom_offset'])<1.e-7,op.Name+' 精修留量')
+                            abs(builder.CutParameters.FloorStock.Value)<1.e-7,op.Name+' 精修留量')
+                    if ev.get('rest_mode')=='CAVITY_MILL':
+                        import complex_cam as cc
+                        parent=entries[ev['derived_from']]
+                        require(row['builder']=='CavityMillingBuilder' and parent['tool']==uid
+                                and order.index(parent['name'])<order.index(op.Name)
+                                and op.GetStringUserAttribute('XC_P4_RULE',-1)=='REST_CAVITY'
+                                and abs(builder.CutParameters.PartStock.Value)<1.e-7
+                                and abs(builder.CutLevel.DistanceBelow.Value)<1.e-7
+                                and regions.cavity_matches(parent['actual'],ev['actual'],ev['face_tags']),
+                                op.Name+' 型腔补加工绑定或留量变化')
+                        src_op=setup.CAMOperationCollection.CreateBuilder(indexed[parent['name']])
+                        try:
+                            require(all(set(cc._core._tags(getattr(builder,k)))==
+                                        set(cc._core._tags(getattr(src_op,k)))!=set()
+                                        for k in ('CutAreaGeometry','PartGeometry','CheckGeometry')),
+                                    op.Name+' 型腔补加工底面、零件或检查体变化')
+                        finally:src_op.Destroy()
+                    else:
+                        require(abs(builder.ZDepthOffset.Value-ev['actual']['bottom_offset'])<1.e-7,
+                                op.Name+' 精修深度变化')
             finally:builder.Destroy()
             if 'source' in ev:
                 row['template_verified']=verify_reopen(op,tool,nx,plan,ev)
