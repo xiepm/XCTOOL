@@ -4,16 +4,23 @@
 
 |工件与预览|范围|工序 / 其中补加工|刀具|面|初始粗档 / 细档残料点|通孔|原始和重算 IPW 三角面片数|工序树|
 |---|---|---:|---:|---:|---:|---:|---:|---|
-|[LOCK_F](docs/xc092/LOCK_plan.jpg)|+Z、+Y 开口倒扣|10 / 3|5|21|675 / 1811|2/2|8,552|[滑块](docs/xc092/LOCK_tree.jpg)|
-|[VAULT_G](docs/xc092/VAULT_plan.jpg)|+Z、+Y 四边封闭的可达侧腔|10 / 3|5|26|2021 / 3003|2/2|14,000|[侧腔](docs/xc092/VAULT_tree.jpg)|
-|[VECTOR_D](docs/xc092/VECTOR_plan.jpg)|+Z 和两组复合斜轴的 3+2 定轴铣孔|10 / 3|5|18|517 / 1582|3/3|56,218|[斜孔板](docs/xc092/VECTOR_tree.jpg)|
-|[TWIN_D](docs/xc092/TWIN_plan.jpg)|+Z，两片独立变曲率面分区球刀精修|7 / 4|4|12|429 / 1957|2/2|1,289,086|[曲面板](docs/xc092/TWIN_tree.jpg)|
+|[LOCK_I](docs/xc092/LOCK_plan.jpg)|+Z、+Y 开口倒扣|10 / 3|5|21|675 / 1811|2/2|8,552|[滑块](docs/xc092/LOCK_tree.jpg)|
+|[VAULT_I](docs/xc092/VAULT_plan.jpg)|+Z、+Y 四边封闭的可达侧腔|10 / 3|5|26|2021 / 3003|2/2|13,968|[侧腔](docs/xc092/VAULT_tree.jpg)|
+|[VECTOR_I](docs/xc092/VECTOR_plan.jpg)|+Z 和两组复合斜轴的 3+2 定轴铣孔|10 / 3|5|18|517 / 1582|3/3|56,218|[斜孔板](docs/xc092/VECTOR_tree.jpg)|
+|[TWIN_I](docs/xc092/TWIN_plan.jpg)|+Z，两片独立变曲率面分区球刀精修|7 / 4|4|12|429 / 1957|2/2|1,289,086|[曲面板](docs/xc092/TWIN_tree.jpg)|
 
 [四件原文件哈希](docs/xc092/rechecks.csv) · [两件重复重算](docs/xc092/repeat.csv) · [37 道工序与刀具](docs/xc092/operations.csv) · [通孔净径](docs/xc092/passages.csv) · [补加工前后与重算采样](docs/xc092/probes.csv)
 
 **如何复核**　按 [重算脚本](scripts/reopen_regions.py) 读取保存工程，核对工序顺序、原生构建器、刀具、刀位和切削长度。LOCK 与 VAULT 先保留刀路重建一次在制品。四件随后都删除全部刀路、按工序参数重算并重新生成在制品。用 [核验程序](tests/RegionRecheckLedger.py) 比对刀位文件 CLSF 和未经修补的原生 IPW 网格文件 SHA-256，检查原始工程未被改写。任一不一致均不通过。LOCK 和 VAULT 又各在新的 NX 进程复核一次。
 
-**检查结果**　37 道工序含 13 道补加工，全部使用刀库刀具。重算的原生过切与刀柄检查逐道执行，未报告过切、刀柄碰撞或诊断。补加工后，77 个面共 16,646 个采样位置，分别用粗档和 0.06 mm 细档法向偏移检查，残料、疑似缺料、开放或非流形网格边均为 0。9 个通孔通过净径检查，允许径向余量为 0.06 mm。检查结果框留存了 [LOCK](docs/xc092/LOCK_result.jpg)、[VECTOR](docs/xc092/VECTOR_result.jpg) 和 [TWIN](docs/xc092/TWIN_result.jpg)，VAULT 保留预览、工序树及重算记录。
+**检查结果**　37 道工序含 13 道补加工，全部使用刀库刀具。重算的原生过切与刀柄检查逐道执行，未报告过切、刀柄碰撞或诊断。补加工后，77 个面共 16,646 个采样位置，分别用粗档和 0.06 mm 细档法向偏移检查，残料、疑似缺料、开放或非流形网格边均为 0。9 个通孔通过净径检查，允许径向余量为 0.06 mm。检查结果框留存了 [LOCK](docs/xc092/LOCK_result.jpg)、[VECTOR](docs/xc092/VECTOR_result.jpg)、[VAULT](docs/xc092/VAULT_result.jpg) 和 [TWIN](docs/xc092/TWIN_result.jpg)。
+
+## 从 STEP 重新导入时的修复
+
+早期提交 `245f48b` 的四份界面工程在下载后重算均通过。[另一次从压缩包内 STEP 独立建模的记录](docs/xc092/import_review.csv) 暴露了两个问题。其中 `strict_pass` 表示同一工程保存、重开与重算一致，`ui_clsf_equal` 和 `ui_ipw_equal` 表示与先前界面工程的文件是否相同。
+
+* VECTOR 和 TWIN 的独立导入曾交换同类孔的顺序。现将 3+2 斜孔按入口位置排序，沿零件坐标系 Y 从大到小扫描，同一行按 X 递增，再核对轴向和尺寸。相同轴向在同一装夹中执行。无框槽工序时也在同一组平行通孔内按几何顺序编号。保留不同特征、装夹和原模板内部的工艺顺序。
+* VAULT 的附加零余量精修 `REST_FLOOR_01` 曾在重算后将一段圆角拆成三段，IPW 从 14,000 变为 14,356 个面片。现将开口和四壁侧腔工件上符合约束的顶面圆角型腔统一使用原生型腔铣补加工。保留三道原表工序和刀具，另回读补加工的底面、检查体、零余量与零向下偏移。VAULT 此道切削长度由约 176 mm 增至 6,445 mm，重复扫掠较多，仍有缩短路径的空间。
 
 ## 修复与对照
 

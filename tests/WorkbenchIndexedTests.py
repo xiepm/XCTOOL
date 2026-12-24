@@ -64,3 +64,36 @@ def test_roof_needs_adjacency_and_complete_span(monkeypatch):
     assert regions.side_relief(item,faces,[0,0,0,95,50,40],None) is None
     faces[3]['edge_tags']=[11,8,9,10]
     assert regions.side_relief(item,faces,bounds,None) is None
+
+
+def test_inclined_sweep_is_independent_of_face_ids_and_encounter_order():
+    def bore(x,y,axis):
+        return dict(kind='inclined_through_bore', dimensions=dict(entry_center_mm=[x,y,12.],
+                    access_axis=axis,diameter_mm=7.,depth_mm=19.))
+    one=(.6,0.,.8)
+    two=(0.,.8,.6)
+    a,b,c=bore(-11,32,one),bore(15,32+1.e-12,two),bore(44,-8,one)
+    flat=dict(kind='planar_region')
+    for mix in itertools.permutations([a,b,c]):
+        for tag,row in enumerate(mix,70):row['face_tags']=[tag]
+        before=[mix[0],flat,mix[1],mix[2]]
+        result=regions.ordered_bores(iter(before))
+        assert result==[a,flat,b,c]
+        assert before==[mix[0],flat,mix[1],mix[2]]
+        assert result[1] is flat and result[2]['dimensions']['entry_center_mm'][1]>32
+    with pytest.raises(ValueError,match='重复'):
+        regions.ordered_bores([a,dict(a,face_tags=[999])])
+    with pytest.raises(ValueError,match='无效'):
+        regions.ordered_bores([b,bore(math.nan,2,one)])
+
+
+def test_untemplated_through_holes_use_geometry_without_crossing_a_family():
+    def hole(n):
+        return dict(feature_id='H_%d'%n,kind='through_bore',face_tags=[n],axis=[0,0,1])
+    a,b,c=map(hole,[1,2,3])
+    unrelated=dict(kind='blind_bore')
+    faces=[dict(uf_type=16,tag=i,point=[x,0,0],direction=[0,0,1],
+                bounds=[x-1,-1,0,x+1,1,12])for i,x in [(1,15),(2,-4),(3,-30)]]
+    plan=dict(analysis=dict(faces=faces))
+    assert list(regions.primary_bores([a,b,unrelated,c],plan))==[b,a,unrelated,c]
+    assert list(regions.primary_bores([b,a,unrelated,c],plan))==[b,a,unrelated,c]

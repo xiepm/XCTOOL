@@ -162,6 +162,42 @@ def slot_lands(r):
     return set()
 
 
+def primary_bores(rows,plan):
+    """Order contiguous, parallel through holes before native operation numbering."""
+    from itertools import groupby
+    from WorkbenchCsvFrame import order_features
+    for kind,items in groupby(rows,key=lambda row:row['kind']):
+        group=list(items)
+        if kind=='through_bore' and len(group)>1:
+            group=order_features(group,plan)
+        yield from group
+
+
+def ordered_bores(rows):
+    """Stable 3+2 setup order for independent STEP imports, preserving other slots.
+
+    NX can enumerate identical cylindrical faces in different orders. Number
+    the inclined holes by a +Y to -Y sweep, then increasing X in the part
+    frame. Rounding affects sort keys only, never machining geometry.
+    """
+    result=list(rows)
+    slots=[i for i,v in enumerate(result) if v['kind']=='inclined_through_bore']
+    if len(slots)<2:return result
+
+    def key(row):
+        d=row['dimensions']
+        x,y,z=d['entry_center_mm']
+        a,b,c=d['access_axis']
+        values=(-y,x,-z,a,b,c,d['diameter_mm'],d['depth_mm'])
+        require(all(math.isfinite(v) for v in values),'定轴孔的入口、轴向或尺寸无效')
+        return tuple(round(v,9) for v in values)
+
+    ranked=sorted((result[i] for i in slots),key=key)
+    require(len(set(map(key,ranked)))==len(slots),'定轴孔的入口、轴向与尺寸重复')
+    for i,row in zip(slots,ranked):result[i]=row
+    return result
+
+
 def plan(r):
     """Restrict to known executable chains. Keep protected or ambiguous features on review."""
     lookup=r.get('process_lookup') or {}
@@ -183,7 +219,7 @@ def plan(r):
     reliefs=[]
     upper=slot_lands(r)
     axes=[Z]
-    for v in items:
+    for v in ordered_bores(items):
         k=v['kind']
         if v.get('thread_data') or v['dimensions'].get('rim_face_tags'):return
         if v['level']=='REF' and k=='exterior':continue
@@ -366,7 +402,8 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
     selected=r['process_lookup']['tool_library']
     # Surface recipes are executed once per connected group below.
     primary=tuple(v for v in state['rows'] if v['kind'] not in SIDES|{'freeform_region','boss_or_top_plane'})
-    side=[v for v in state['rows'] if v['kind'] in SIDES]
+    if not frames:primary=tuple(primary_bores(primary,r))
+    side=ordered_bores(v for v in state['rows'] if v['kind'] in SIDES)
     # Keep the first setup independent of later planned features in the shared ledger.
     state['rows']=list(primary)
     extra=original.prepare(r,primary)
@@ -491,11 +528,11 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
                     row['dimensions']['depth_mm']+.2+ctx['cfg']['stock_top']<dims['TlFluteLnBuilder']
                     and state['fixture']['gap_mm']>.2,'通槽刀径、刃长或退出空间不足')
             ev.update(name='REST_SLOT_%02d'%i,blocked_slot=plugged,region='通腰槽出口补加工')
-        # On parts with an open side relief, a second profile on the same
+        # On parts with an open or enclosed side relief, a second profile on the same
         # rounded walls can change the final IPW at a tangency on regeneration.
         # Retain the source pass. Cut the remaining floor and walls as a native
         # zero-stock cavity with the same tool and the exact same floor.
-        if (any(len(slot['tags'])==3 for slot in job['reliefs'])
+        if (any(len(slot['tags']) in (3,9) for slot in job['reliefs'])
                 and row['kind']=='rounded_rectangular_pocket' and actual['area']):
             import complex_cam as cc
             cutter,=[v for v in p4.mills(selected) if v['selected_id']==ev['tool']]
@@ -661,7 +698,7 @@ def stamp(ctx,nx,state,ops):
 
 def preview(r,job):
     from WorkbenchFixedReport import setup_label
-    items=r['process_lookup']['items']
+    items=ordered_bores(r['process_lookup']['items'])
     indexed={slot['feature']:slot for slot in job['reliefs']}
     rows=[v for v in items if v['state']=='csv' and v['feature_id'] not in indexed]
     yield '装夹顺序',' → '.join(setup_label(t)for t in job['axes'])+' · 各方向采用模拟支承'
