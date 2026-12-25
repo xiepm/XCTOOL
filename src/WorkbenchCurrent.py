@@ -237,6 +237,9 @@ def generate(ctx,nx,root,*,batch_directory=None):
                     and any(e.get('retained') and e['name']=='REST_TOP'
                             and set(e['face_tags'])==set(result['regions']['top']) for e in result['auxiliary'])):
                 covered.update(regions.slot_lands(routed))
+        if result.get('multiside'):
+            import WorkbenchMultiside as multi
+            covered.update(multi.resolved(result,detail,replay))
         held.extend(v['feature_id'] for v in plan['process_lookup']['items'] if v['feature_id'] not in covered)
         import WorkbenchRimBores
         held.extend(WorkbenchRimBores.notes(plan))
@@ -249,7 +252,7 @@ def generate(ctx,nx,root,*,batch_directory=None):
             anchors=[g for g in datum.frames(setup) if g.Tag==source_binding['mcs_tag']]
             require(len(anchors)==1,'来源加工基准已失效')
             datum.remember(part,nx,anchors[0])
-        if result.get('regions') or (result.get('profile') and result.get('passages')):
+        if result.get('regions') or result.get('multiside') or (result.get('profile') and result.get('passages')):
             import WorkbenchFixedReport as fixed
             info['fixed_axis']=fixed.summarize(folder,routed,result,info)
         info['part_name']=str(part.Leaf)

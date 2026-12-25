@@ -58,20 +58,38 @@ def verify_result(ctx,result,ops):
     # removal, rest passes and specialized whole-part branches.
     block=result.get(result.get('final_verification','original'),{})
     records=block.get('motion',{}).get('operations',{})
+    manual={}
+    if result.get('multiside'):
+        import WorkbenchMultiside as multi
+        from WorkbenchCurrent import source_entries
+        job=result['multiside']
+        fixtures=multi.setups(ctx,job['axes'][-1])
+        if not fixtures or len(job['fixtures'])!=len(fixtures):raise ValueError('装夹方案变化')
+        by_name={e['name']:e for e in source_entries(result)}
+        for f,v in zip(job['fixtures'],fixtures):
+            if any(f[k]!=v[k] for k in v) or not f.get('guard_tag'):raise ValueError('工位与支承方向不符')
+        for op in ops:
+            ev=by_name[op.Name]
+            f,=[s for s in job['fixtures']if s['axis']==ev['axis'] and s['guard_tag']==ev['guard_tag']]
+            if math.dist(records[op.Name]['axis'],f['axis'])>1.e-6:raise ValueError('刀位与定轴方向不一致')
+            if f['station']==3:manual[op.Name]=f['support']
     for op in ops:
         rec=records.get(op.Name,{})
         axis=rec.get('axis')
         if 'backing' in rec and not reachable(ctx,axis,rec['backing']):
             raise ValueError('回读刀轴和装夹方向不一致 · '+op.Name)
         if not axis:raise ValueError('缺少刀轴回读，不能确认机床可达性 · '+op.Name)
-        validate(ctx,[axis])
+        if op.Name in manual:
+            if math.dist(axis,manual[op.Name])>1.e-6:raise ValueError('侧向另装轴不一致')
+            validate(ctx,[Z])  # A separate physical remount has its own local +Z.
+        else:validate(ctx,[axis])
 
 
 class Selector:
     DIALOG='XCMachine.dlx'
     MACHINES=('请选择机床轴数','三轴 · 固定刀轴','四轴 · 单回转轴定轴','五轴 · 3+2 定轴')
     ROTARY=('请选择回转轴','A 轴 · 绕 X','B 轴 · 绕 Y','C 轴 · 绕 Z')
-    SETUPS=('仅当前装夹','首装及翻面试算 · 翻面需重新装夹')
+    SETUPS=('仅当前装夹','允许翻面与侧向另装试算')
 
     def __init__(self,nx):
         from WorkbenchPaths import XC
@@ -121,7 +139,7 @@ class Selector:
             four=self.mode.ValueAsString==self.MACHINES[2]
             self.rotary.Show=four
             opt=self.choice()
-            self.info.Label=({'3':'固定 +Z，侧向特征列入另装清单。','4A':'刀轴可在 YZ 平面内转位，X 向孔需另装。',
+            self.info.Label=({'3':'固定 +Z，侧向加工需独立装夹。','4A':'刀轴可在 YZ 平面内转位，X 向孔需另装。',
                 '4B':'刀轴可在 XZ 平面内转位，Y 向孔需另装。','4C':'绕 Z 只能转位，不能倾斜刀轴加工侧面。',
                 '5':'按定轴方向分组，不生成五轴联动。'}[opt['machine']] if opt else
                 '请选择回转轴，按当前加工坐标系判断。' if four else '请选择机床，再规划零点、装夹和刀路。')

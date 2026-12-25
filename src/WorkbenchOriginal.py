@@ -970,6 +970,10 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
             return (0,)
         rows.sort(key=rank)
     extra=prepare(r,rows)
+    if not (csv_frames or whole or planar_only):
+        import WorkbenchMultiside as multi
+        job=multi.plan(r,rows)
+        if job:return multi.execute(part,nx,r,folder,result,job)
     if whole and not csv_frames:
         import WorkbenchBracket as bracket
         profile=bracket.profile(r)

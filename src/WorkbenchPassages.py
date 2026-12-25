@@ -42,6 +42,16 @@ def check(vertices, bore, margin):
         nearest=float('inf')
     triangles=np.asarray(vertices).reshape(-1,3,3)
     if not len(triangles):raise ValueError('没有材料网格')
+    # A flange can discharge into a cavity. Retain every triangle touching
+    # the drilled interval (plus verified breakthrough), even a triangle
+    # crossing either end. A remote wall across the void is not a membrane.
+    if 'exit_mm' in bore:
+        extent=float(bore['exit_mm'])
+        if not math.isfinite(extent) or extent<=0 or segment:raise ValueError('通孔区间无效')
+        if not np.isfinite(triangles).all():raise ValueError('材料网格坐标无效')
+        axial=(np.asarray(bore['center'])-triangles)@vector
+        triangles=triangles[axial.min(axis=1)<=extent]
+        if not len(triangles):raise ValueError('孔段没有对应网格')
     for start in range(0,len(triangles),65536):
         batch=triangles[start:start+65536]
         if not np.isfinite(batch).all():raise ValueError('材料网格坐标无效')
@@ -84,9 +94,17 @@ def verify(folder,phase,state):
     import os,subprocess
     holes=list(state.get('regions',{}).get('slots',[]))
     for row in state['rows']:
-        if row['kind'] in ('through_bore','radial_through_bore','inclined_through_bore','stepped_through_bore'):
+        if row['kind'] in ('through_bore','radial_through_bore','inclined_through_bore','stepped_through_bore','countersunk_through_bore'):
             seg=min(row['segments'],key=lambda q:q['diameter'])
-            holes.append(dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')}))
+            port=dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')})
+            if state.get('multiside') and row['kind']=='radial_through_bore':
+                d=row['dimensions']
+                endpoint=[x-y*seg['depth'] for x,y in zip(seg['center'],seg['axis'])]
+                if (d.get('native_basis')!='nx_axis_and_end_planes' or math.dist(endpoint,d['end_center_mm'])>1.e-6
+                        or d['entry_face_tag']==d['exit_face_tag'] or abs(seg['depth']-d['nx_envelope_mm'])>1.e-6):
+                    raise ValueError('横孔出入口面或深度不一致')
+                port['exit_mm']=seg['depth']+.15
+            holes.append(port)
     if not holes:raise ValueError('未找到待查通孔')
     sub=Path(folder)/phase
     spec=sub/'passages.json'

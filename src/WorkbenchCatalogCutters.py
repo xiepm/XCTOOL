@@ -22,6 +22,18 @@ def spec(code):
                sourcekind='slot',builder='CreateTToolBuilder',subtype='T_CUTTER',
                dimensions_mm=dict(D=19.05,FL=2.3622,L=78.5622,R=0.),shank=6.35,teeth=10,
                max_radial_mm=6.096,stickout=35.)
+    elif code=='9055010083000':
+        # DIN 335 90-degree countersink. NX STD_DRILL is referenced to the
+        # theoretical point. The truncated 2 mm tip stays in the prior hole.
+        # FL describes the virtual apex to major diameter, not extra flute.
+        a=dict(name='GUHRING_5501_D8_3',source='https://guhring.com/media/tools/5501.pdf?version=040523040456',
+               sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=8.3,FL=4.15,L=51.,R=0.),point_angle=90.,shank=6.,teeth=3,
+               physical_length_mm=50.,minimum_bore_mm=2.,tip_projection_mm=1.,stickout=21.)
+    elif code=='9007230060000':
+        a=dict(name='GUHRING_723_D6',source='https://guhring.com/media/catalogs/42xmaso5tyr.pdf#page=6',
+               sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=6.,FL=16.,L=66.,R=0.),point_angle=90.,shank=6.,teeth=2,stickout=22.)
     elif code=='9007230040000':
         a=dict(name='GUHRING_723_D4',source='https://guhring.com/ProductsServices/SizeDetails?EDP=9007230040000',
                sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
@@ -40,7 +52,7 @@ def spec(code):
     return a
 
 
-CODES=('899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000')
+CODES=('899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
 
 
 def stacked(segs):

@@ -495,7 +495,7 @@ def virtual_base(part,nx,b):
     finally:block.Destroy()
 
 def fixture(ctx,nx,axis):
-    if axis[2]<0:return []
+    if axis[2]<0 and not ctx.get('oriented_guard'):return []
     return ctx['fixtures']
 
 def probe_offset(ctx):
@@ -559,6 +559,8 @@ def verify(ctx,ops,nx,folder,stage,state):
             profile['ipw'].update(needle_count=2400,chordal_tolerance_mm=.001,model_refinement=True)
         elif ctx.get('planar_probe') and stage in ('refine_2800','refine_3200','refine_3600','refine_4000'):
             profile['ipw'].update(needle_count=int(stage.split('_')[1]),chordal_tolerance_mm=.0008,model_refinement=True)
+        elif state.get('multiside'):
+            profile['ipw'].update(needle_count=4000 if stage=='cleanup' else 2400,chordal_tolerance_mm=.0008,model_refinement=False)
         elif state.get('regions',{}).get('reliefs'):
             profile=mat.relief_profile()
         elif len(state.get('regions',{}).get('surfaces',[]))>1:

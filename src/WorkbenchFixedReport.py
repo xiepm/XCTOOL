@@ -3,7 +3,7 @@ import json
 import math
 from html import escape
 
-LABELS={(1,0,0):'+X',(-1,0,0):'−X',(0,1,0):'+Y',(0,-1,0):'−Y',(0,0,1):'+Z'}
+LABELS={(0,0,-1):'−Z',(1,0,0):'+X',(-1,0,0):'−X',(0,1,0):'+Y',(0,-1,0):'−Y',(0,0,1):'+Z'}
 REGIONS={'BACK':'背面找平','LEFT':'左侧壁与台肩','RIGHT':'右侧壁与台肩','TOP':'顶面找平',
          'FLANGE':'翼板外形与倒角','WEB':'腹板开粗','REST_WEB':'腹板精修',
          'REST_LEFT':'左台肩清根','REST_RIGHT':'右台肩清根','REST_RADIUS':'底角圆弧'}
@@ -26,7 +26,7 @@ def describe(name):
 
 def summarize(folder,plan,state,info):
     from WorkbenchCurrent import source_entries,require
-    parametric='regions' in state
+    parametric='regions' in state or 'multiside' in state
     raw=state[state['final_verification']]
     fine=json.loads((folder/state['final_verification']/'fine.json').read_bytes())
     tools={v['source_id']:v for v in state['tools']}
@@ -61,7 +61,7 @@ def summarize(folder,plan,state,info):
         if parametric:
             sub=ev.get('stage',{}).get('subtype')
             title={'SPOT_DRILLING':'定心','DRILLING':'钻孔','HOLE_MILLING':'铣孔',
-                   'COUNTERBORING':'沉孔','BORING':'镗孔'}.get(sub,sub)
+                   'COUNTERSINKING':'锪孔','COUNTERBORING':'沉孔','BORING':'镗孔'}.get(sub,sub)
             region=ev.get('region') or ev.get('source',{}).get('title') or title or '整块开粗'
             region+=' · '+ev['native_builder'].removesuffix('Builder')
         steps.append(dict(name=name,region=region,axis=axis,number=number,
@@ -78,7 +78,7 @@ def summarize(folder,plan,state,info):
     ports=state['passages']
     require((ports or parametric) and len(ports)==len(state.get('regions',{}).get('slots',[]))+sum('through' in r['kind'] for r in state['rows']),'通孔复核不完整')
     if parametric:
-        require(setups==[setup_label(v)for v in state['regions']['axes']],'实际装夹顺序不符')
+        require(setups==[setup_label(v)for v in (state.get('regions') or state['multiside'])['axes']],'实际装夹顺序不符')
     clear=(not info['held'] and not info['warnings'] and not virtual and info['unresolved']==[]
            and all(h['passed'] for h in ports) and not info['replay']['pending']
            and not info['replay']['transient'] and set(info['replay']['passed'])==set(names)
@@ -124,5 +124,5 @@ def html(c):
     <p>毛坯 {c['blank_mm3']:.2f} mm³　目标 {c['nominal_mm3']:.2f} mm³　剩余实体 {c['ipw_mm3']:.2f} mm³　
     网格体积差 {c['ipw_mm3']-c['nominal_mm3']:+.3f} mm³</p>{checks}
     <p>两档均针对同一份 NX 原生 IPW。采样零异常仍受网格分辨率限制。刀具来自刀库和厂家目录，未核对实物。</p></section>
-    <section><b>贯通孔槽</b><p>将全部 IPW 三角面投影到孔轴法平面，检查孔内遮挡。通腰槽核对整条中心线的最小净宽。径向判据仅用于仿真，不代表图纸公差。</p>{bore}</section>
-    <section><b>装夹顺序与选刀</b><p>每个方向独立校核模拟底板。未模拟换装、机床运动以及工序间转位。实际定位、夹紧和刀柄伸出需现场复核。刀名与建模尺寸分列，名称中的数字不可代替刀库尺寸。</p>{tools}</section>"""
+    <section><b>贯通孔槽</b><p>按孔轴投影 IPW 三角面检查遮挡。多面工件的横孔核对入口、实体孔段及出口外 0.15 mm，保留与该范围相交的三角面。通腰槽核对整条中心线的最小净宽。径向判据仅用于仿真，不代表图纸公差。</p>{bore}</section>
+    <section><b>装夹顺序与选刀</b><p>按各刀轴的装夹方案复核模拟底板。未模拟换装、机床运动以及工序间转位。实际定位、夹紧和刀柄伸出需现场复核。刀名与建模尺寸分列，名称中的数字不可代替刀库尺寸。</p>{tools}</section>"""

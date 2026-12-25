@@ -294,6 +294,8 @@ def html(plan,state,info):
     for e in state.get('auxiliary',[]):
         if e.get('feature') and e.get('retained') and e.get('name') in info['operations']:
             operations[e['feature']].append(e['name'])
+    for fid,names in state.get('multiside',{}).get('links',{}).items():
+        operations[fid].extend(n for n in names if n in info['operations'])
     parts=['<section><b>全部方向的特征与实际工序</b>']
     for name,line in summary(m):
         if name in ('全部方向 · 几何识别','NX 建议覆盖','锥口方向','NX 建议待核','整件分区','主体方向','装夹范围','共享边界'):
@@ -301,6 +303,12 @@ def html(plan,state,info):
     if m['questions'] or m['unassigned'] or m['shared']:
         parts.append('<p>几何待核 · 未归属面 %s · 共享面 %s · 未定项 %s</p>'%tuple(
             escape(', '.join(map(str,m[k])) or '无') for k in ('unassigned','shared','questions')))
+    if state.get('multiside'):
+        from WorkbenchFixedReport import setup_label
+        for fixture in state['multiside']['fixtures']:
+            method='同一支承转位' if fixture['axis']!=fixture['support'] else ('首装' if fixture['station']==1 else '另装找正')
+            parts.append('<p>装夹 %d　刀轴 %s　支承方向 %s　%s</p>'%(
+                fixture['station'],setup_label(fixture['axis']),setup_label(fixture['support']),method))
     traced=sum(bool(operations.get(r['id'])) for r in m['records'])
     parts.append('<p>已直接关联工序 %d / %d 项。共用的毛坯、区域加工与补加工另计。未关联不等于漏识别。尺寸单位为 mm。</p>'%(
         traced,len(m['records'])))

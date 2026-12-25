@@ -280,6 +280,11 @@ def _dialog(c,state,live,nx,quick,review):
                 self.blocks['enumGenerateType'].Enable=False
                 self.blocks['labelInfo'].Label='已生成 %d 道工序，请点确定关闭并查看工序导航器。'%len(info['operations'])
                 self.blocks['label3'].Label='请复核全部工序及虚拟装夹。未自动保存，未放行。'
+                fixed=info.get('fixed_axis')
+                if fixed and fixed.get('checks'):
+                    fine=fixed['checks'][-1]
+                    self.blocks['label3'].Label='%s · 待核 %d · 精查残料 %d · 缺料疑点 %d · 虚拟刀 %d · 未放行'%(
+                        '仿真通过' if fixed['simulation_clear'] else '需复查',len(info['held']),fine['stock'],fine['missing'],fixed['virtual'])
                 return 0
             except Exception as exc:
                 self.report(exc)
@@ -327,6 +332,7 @@ def _dialog(c,state,live,nx,quick,review):
         def update(self,block):
             if getattr(self,'_planar_ready',False) and block==self.blocks['enumGenerateType']:
                 if not self.syncing:
+                    if getattr(self,'multiside',None):self._populate(self.c.plan)
                     self.refresh_queue_control()
                     if not self.current_mode() and not self.planar_mode() and not self.whole_mode():
                         self.blocks['label3'].Label='已切回原有方式。原表及 P4 试验使用单独副本。'
@@ -379,12 +385,40 @@ def _dialog(c,state,live,nx,quick,review):
         def _populate(self,receipt):
             import WorkbenchBracket as bracket
             import WorkbenchRegions as regions
-            self.bracket=self.regions=None
+            self.bracket=self.regions=self.multiside=None
             if (receipt.get('process_lookup') and receipt.get('analysis') and
                     receipt.get('config',{}).get('setup_binding') and not receipt.get('queue_edit_base')):
                 self.bracket=bracket.profile(receipt)
                 if not self.bracket and not getattr(self.c,'frame_strategy_profile',None):
                     self.regions=regions.plan(receipt)
+                if not self.bracket and not self.regions and not getattr(self.c,'frame_strategy_profile',None):
+                    import WorkbenchMultiside as multi
+                    self.multiside=multi.plan(receipt)
+            if self.multiside and (not getattr(self,'_planar_ready',False) or self.current_mode()):
+                from WorkbenchFixedReport import setup_label
+                for key,nodes in self.nodes.items():
+                    for node in nodes:self.blocks[key].DeleteNode(node)
+                    nodes.clear()
+                job=self.multiside
+                self.row('treeFeat',receipt['analysis']['part_name'],'多面加工 · 优化后 %d 面 · 毫米'%len(receipt['analysis']['faces']))
+                self.row('treeFeat','刀具',library+' · 配套孔加工库与厂家目录，实物待核')
+                self.row('treeFeat','加工范围','共用毛坯 · 原始待核项按分区生成，回放后逐面复核')
+                for frame in job['fixtures']:
+                    axis=setup_label(frame['axis'])
+                    indexed=frame['axis']!=frame['support']
+                    method='转位，沿用本装夹支承' if indexed else ('首装' if frame['station']==1 else '另装，重新对刀找正')
+                    self.row('treeOper','装夹 %d · %s'%(frame['station'],axis),method)
+                    for key,(label,kinds) in multi.REGIONS.items():
+                        if ((frame['axis']==multi.Z and key=='SRC_FRONT') or
+                            (frame['axis']==multi.BACK and key in ('SRC_BACK','REST_LANDS','REST_BEVEL')) or
+                            (frame['axis']==job['axes'][-1] and key in ('SRC_SIDE','REST_BOSS'))):
+                            self.row('treeOper',label,'按 IPW 余量补加工' if key in ('REST_LANDS','REST_BEVEL') else 'NX 原生参数化')
+                    self.row('treeOper',axis+' 制孔','侧孔定心、钻穿' if frame['axis']==job['axes'][-1] else
+                             '钻孔至锥底、锪口' if frame['axis']==multi.BACK else '钻通、锪口')
+                for item in receipt['process_lookup']['items']:
+                    if item['level']=='REF':continue
+                    self.row('treeFeat',item['label'],item['feature_id']+' · '+setup_label(item['dimensions'].get('access_axis',multi.Z)))
+                return
             if self.regions:
                 for key,nodes in self.nodes.items():
                     for node in nodes:self.blocks[key].DeleteNode(node)
@@ -522,6 +556,10 @@ def _dialog(c,state,live,nx,quick,review):
                         counts=self.c.plan['process_lookup']['counts']
                         self.blocks['label3'].Label='整件识别 %d 项 · 未归属 %d 面 · 待核 %d 项 · 仅生成已匹配工序'%(
                             len(coverage['records']),len(coverage['unassigned']),counts['P5'])
+                        if getattr(self,'multiside',None):
+                            self.blocks['label3'].Label='多面试算 · %d 次装夹，3 个方向 · %d 项回放后核实'%(self.multiside['fixtures'][-1]['station'],len(coverage['records']))
+                        elif not self.c.plan['process_lookup'].get('context',{}).get('allow_flip') and any(v['kind']=='mv_profile'for v in coverage['records']):
+                            self.blocks['label3'].Label='仅首装 · 其余 %d 项待核。可重新选择允许翻面与另装，采用宽面摆正。'%counts['P5']
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

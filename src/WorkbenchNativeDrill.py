@@ -6,7 +6,7 @@ def require(ok,reason):
     if not ok:raise ValueError(reason)
 
 
-def make(ctx,nx,row,t,event,seg):
+def make(ctx,nx,row,t,event,seg,*,prepared_axis=None):
     import WorkbenchOriginal as src,WorkbenchP4 as p4,complex_cam as cc,xc_hole_cycles as cycles
     setup=ctx['setup'];oc=setup.CAMOperationCollection;part=ctx['part'];c=ctx['cfg']
     sub=event['stage']['subtype']
@@ -14,7 +14,12 @@ def make(ctx,nx,row,t,event,seg):
           'SPOT_DRILLING':'SPOT_DRILLING','COUNTERSINKING':'SPOT_DRILLING'}[sub]
     axis=list(map(float,seg['axis']));u,v=p4.axes(axis)
     face=ctx['faces'][seg['face_tag']]
-    local=src.orient(ctx,nx,seg,event)
+    if prepared_axis is None:
+        local=src.orient(ctx,nx,seg,event)
+    else:
+        require(ctx.get('oriented_guard') and math.dist(prepared_axis,axis)<1.e-6,'孔轴与已建工位不符')
+        event['setup_axis']=axis
+        local=ctx
     op=oc.Create(ctx['program'],ctx['drill_method'],ctx['tools'][t['selected_id']],local['wp'],
                  'hole_making',kind,nx.CAM.OperationCollection.UseDefaultName.FalseValue,event['name'])
     setup.SetTemplateStatus([op],False,False)
