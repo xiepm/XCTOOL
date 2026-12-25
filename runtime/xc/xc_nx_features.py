@@ -117,17 +117,21 @@ def recognize(part,body,axis='+Z',*,only_types=None):
     return result
 
 
-def scan(part,body):
-    primary=recognize(part,body)
+def scan(part,body,*,prismatic=False):
+    options={}
+    if prismatic:
+        options['only_types']={'STEP1HOLE','STEP2HOLE','STEP1POCKET','STEP2POCKET','HOLE_ROUND_INTERRUPTED_STRAIGHT'}
+    primary=recognize(part,body,**options)
     if primary['status']=='unavailable':return primary
     # Side and underside findings cannot authorize a +Z operation.
     # Keep raw detections, including repeated matches across orientations.
     other=primary['other_directions']={}
     for axis in AXES:
         if axis=='+Z':continue
-        r=recognize(part,body,axis)
+        r=recognize(part,body,axis,**options)
         other[axis]={k:r[k] for k in ('direction','modes','status','features','restored')}
         if r['status']!='ok':primary['status']='review'
+    if prismatic:return dict(primary,additional_queries=[])
     return alternative_types(part,body,primary)
 
 

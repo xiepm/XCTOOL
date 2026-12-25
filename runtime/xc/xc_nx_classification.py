@@ -227,6 +227,12 @@ def _specific(body,it,groups,index,tm):
     z=body.a['bounds'][5];seed=d.get('seed_face_tags',[])
     def evidence(entity,label,basis,dims,faces=None):
         return dict(entity=entity,label=label,basis=basis,dimensions=dims,face_tags=sorted(faces or tags))
+    if d.get('native_basis')=='uf_clipped_rim':
+        import xc_trimmed_profile as trim
+        if k in trim.KINDS and body.connected(tags):
+            entity,label,_=trim.KINDS[k]
+            return evidence(entity,label,'NX 实体相邻面、端面与解析曲线复核',d)
+        return
     if d.get('native_basis') in (directional.BASIS,directional.SLOPE):
         plane=d['native_basis']==directional.SLOPE
         return evidence('planar_face' if plane else 'round_hole',directional.title(k,d),

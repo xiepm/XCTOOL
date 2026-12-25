@@ -405,6 +405,13 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                   'shape':'按边界与坡度拆分区域，单独处理保护面'}.get(role,'保留原面组及方向')
             return dict(rec,level='P5',state='suggestion',name=hint,suggestions=defaults(kind,role),limits=[reason]+flags)
         import xc_nx_bore_groups as directional
+        if d.get('native_basis')=='uf_clipped_rim':
+            import xc_trimmed_profile as trim
+            guidance=trim.KINDS[kind][2]
+            if 'machine' in context and 'access_axis' in d and not machine.permitted(context,d['access_axis']):
+                guidance=machine.reason(context,d['access_axis'])+' · '+guidance
+            return dict(rec,level='P5',state='suggestion',name=label+' · 已识别，工艺待核',
+                        suggestions=[guidance],limits=['仅几何识别，不直接生成刀路'])
         if d.get('native_basis') in (directional.BASIS,directional.SLOPE):
             if key in entries and not annotations and not prev.get('thread_faces') and not item.get('threads'):
                 return access.trial_row(rec,entries[key],rules,native,dict(path=str(TEMPLATES),sha256=sha(raw)))

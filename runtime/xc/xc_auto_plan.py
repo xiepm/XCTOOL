@@ -202,8 +202,16 @@ def identify(part,body,a,graph,bound,catalog,out):
                  'XCWB_supplements' in Path(bound[role]['path']).parts}
     items,matches,hole_matches=template_match.evaluate(a,graph,bound,catalog)
     out['template_matches']=items
+    pairs=[]
     if hasattr(part,'CAMFeatures'):
-        recognition=fbm.scan(part,body)
+        import xc_trimmed_profile as trim
+        topo=regions.Body(a)
+        pairs=trim.groups(topo)
+        # For prismatic profiles with overlapping countersink/slot arrays
+        # retain every direction but avoid repeated general-purpose searches.
+        if trim.can_scope(topo,pairs):
+            recognition=fbm.scan(part,body,prismatic=True)
+        else:recognition=fbm.scan(part,body)
         recognition['threads']=fbm.symbolic_threads(part,body)
         missing=fbm.missing_model_faces(part,body,recognition)
         if missing:recognition['model_supplement']=missing
@@ -235,6 +243,8 @@ def identify(part,body,a,graph,bound,catalog,out):
             if 'frame' in supplements:
                 nx_classification.preview_supplements(a,recognition,items,catalog,matches,template_match)
     recovered=regions.recover_planes(a,graph,items,bound,out.get('nx_feature_recognition',{}))
+    if pairs and recognition.get('status')=='ok' and 'face_inventory' in recognition:
+        trim.supplement(topo,pairs,items,recognition,bound,nx_classification._insert)
     for it in items:
         if (it.get('block') or '').startswith('XC补-'):
             supplements.add(it['role'])

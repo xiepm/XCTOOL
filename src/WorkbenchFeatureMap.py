@@ -42,6 +42,22 @@ def detail(it,faces):
         if len(normals)==1:axes=list(normals)
     label='/'.join(dict.fromkeys(k for k in axes if k)) or '待核'
     note=[]
+    if center:center=[0. if abs(v)<1.e-8 else v for v in center]
+    if it['kind']=='clipped_countersink':
+        return label,('入口 Ø%g × %g° · 锥深 %g · 直孔 Ø%g × %g · 总深 %g · 入口 (%g, %g, %g)'%(
+            d['second_diameter_mm'],d['point_angle_deg'],d['shoulder_depth_mm'],
+            d['diameter_mm'],d['cylinder_length_mm'],d['depth_mm'],*center)),center
+    if it['kind']=='curved_opening':
+        return label,('局部槽宽 %g · 过渡 R%g · 板厚 %g · 槽端投影 (%g, %g, %g)'%(
+            d['width_mm'],d['bottom_radius_mm'],d['depth_mm'],*center)),center
+    if it['kind'] in ('rim_land','support_end','contour_strip','profile_skin'):
+        borders=[faces[t]['bounds'] for t in it['face_tags']]
+        low=[min(v[i] for v in borders) for i in range(3)]
+        high=[max(v[i+3] for v in borders) for i in range(3)]
+        mid=[(x+y)/2 for x,y in zip(low,high)]
+        note.append('包围盒中心 (%g, %g, %g)'%tuple(0. if abs(x)<1.e-8 else x for x in mid))
+        if d.get('depth_mm'):note.append('凸高 %g'%d['depth_mm'])
+        return label,' · '.join(note),center
     if d.get('diameter_mm'):note.append('Ø%g'%d['diameter_mm'])
     if d.get('second_diameter_mm'):
         if d.get('shoulder_depth_mm'):note[-1]+=' 至 %g'%d['shoulder_depth_mm']
@@ -187,7 +203,15 @@ def summary(m):
         len(m['records']),m['feature_faces'],len(m['references']),len(m['unassigned']))),
         ('NX 建议覆盖','%d / %d 面 · 相邻种子补证 %d 面 · 共享面 %d'%(
             m['suggested_faces'],m['total_faces'],len(m['recovered_seeds']),len(m['shared'])))]
-    if m['native_review'] or m['questions'] or m['unassigned'] or m['shared']:
+    cones=Counter(r['direction'] for r in m['records'] if r['kind']=='clipped_countersink')
+    if len(cones)==1 and sum(cones.values())>=2:
+        direction,n=next(iter(cones.items()))
+        if direction in ('-Z','+Z','+Y','-Y','+X','-X'):
+            rows.append(('锥口方向','%d 个锥口已朝上'%n if direction=='+Z' else
+                '%d 个锥口朝 %s，首装建议将该方向朝上'%(n,direction)))
+    if m['native_review'] and not (m['questions'] or m['unassigned'] or m['shared']):
+        rows.append(('NX 建议待核','几何面已归类，仍有原生建议待核，请查看逐面记录'))
+    elif m['questions'] or m['unassigned'] or m['shared']:
         rows.append(('几何待核','未定项 %d · 未归属面 %d · 请核对逐面记录'%(len(m['questions']),len(m['unassigned']))))
     for (name,direction),n in Counter((r['label'],r['direction']) for r in m['records']).items():
         rows.append((name,'%s · %d 项'%(direction,n)))
@@ -231,8 +255,10 @@ def html(plan,state,info):
         if e.get('feature') and e.get('retained') and e.get('name') in info['operations']:
             operations[e['feature']].append(e['name'])
     parts=['<section><b>全部方向的特征与实际工序</b>']
-    for name,line in summary(m)[:2]:parts.append('<p>'+escape(name+'　'+line)+'</p>')
-    if m['questions'] or m['native_review'] or m['unassigned'] or m['shared']:
+    for name,line in summary(m):
+        if name in ('全部方向 · 几何识别','NX 建议覆盖','锥口方向','NX 建议待核'):
+            parts.append('<p>'+escape(name+'　'+line)+'</p>')
+    if m['questions'] or m['unassigned'] or m['shared']:
         parts.append('<p>几何待核 · 未归属面 %s · 共享面 %s · 未定项 %s</p>'%tuple(
             escape(', '.join(map(str,m[k])) or '无') for k in ('unassigned','shared','questions')))
     traced=sum(bool(operations.get(r['id'])) for r in m['records'])

@@ -1668,8 +1668,9 @@ class PlanDialog(Dialog):
                 '尚未最终通过；CheckStock 回读不等于最终扫掠通过；失败整批撤销')
         if 'nx_feature_recognition' in receipt:
             native=receipt['nx_feature_recognition']
-            self.row('treeFeat','NX 原生识别','注册 %d 种，按面集合并后 %d 组，%s' % (
-                len(native['types']),len(native['features']),native['status']))
+            requested={t for mode in native.get('modes',[]) for t in mode.get('requested',[])}
+            self.row('treeFeat','NX 原生识别','注册 %d 种，正面请求 %d 种，合并 %d 组，%s' % (
+                len(native['types']),len(requested),len(native['features']),native['status']))
             registry={tuple(g['face_tags']):g for g in native.get('regions',[]) if g['axis']=='+Z'}
             inventory=native.get('face_inventory')
             if inventory:

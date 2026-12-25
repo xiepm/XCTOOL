@@ -125,6 +125,8 @@ def classify(plan):
     es={t['tag']:t for t in a['edges']}
     recognized={tuple(sorted(it['face_tags'])):it['feature_id'] for it in plan.get('template_matches',[])
                 if it.get('kind')=='through_bore' and it.get('descriptor',{}).get('rim_face_tags')}
+    clipped={tuple(sorted(it['face_tags'])):it['feature_id'] for it in plan.get('template_matches',[])
+             if it.get('kind')=='clipped_countersink' and it.get('descriptor',{}).get('native_basis')=='uf_clipped_rim'}
     for item in nr.get('regions',[]):
         key=tuple(sorted(item['face_tags']))
         if key in recognized and 'STEP1HOLE' in item['types'] and item['axis'] in ('+Z','-Z'):
@@ -132,6 +134,9 @@ def classify(plan):
     for group in nr.get('features',[]):
         tags=group['face_tags']
         key=tuple(sorted(tags))
+        if (key in clipped and {v['type'] for v in group.get('observations',[])}=={'STEP1HOLE'}
+                and set(group.get('overlaps',[]))<={clipped[key]}):
+            group.update(link='exact',feature_id=clipped[key])
         if key in recognized:
             group.update(link='exact',feature_id=recognized[key])
             for it in plan['feature_coverage'].get('items',[]):

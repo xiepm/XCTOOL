@@ -1,0 +1,140 @@
+"""Offer an explicit rigid placement before stock and MCS selection on a fresh part."""
+import math
+from collections import Counter
+from WorkbenchFaces import require
+import WorkbenchMachine as machine
+
+Z=(0,0,1)
+
+
+def hint(a):
+    from xc_trimmed_profile import Body,groups,array_axis
+    body=Body(a)
+    pairs=groups(body)
+    axis=array_axis(pairs)
+    if axis:
+        return tuple(axis),'%d 个锥口在同一侧'%len(pairs),False
+    # Parallel full through holes can also suggest a new principal direction.
+    # Ignore all partial cylinders, blends and slant holes.
+    from xc_trimmed_profile import straight_port
+    counts=Counter()
+    for t,f in body.faces.items():
+        if not straight_port(body,t):continue
+        n=next((j for j,v in enumerate(f['direction']) if abs(abs(v)-1)<1.e-9),None)
+        if n is not None:counts[n]+=1
+    if len(counts)==1 and not counts.get(2) and sum(counts.values())>=2:
+        j=next(iter(counts))
+        return tuple(int(i==j) for i in range(3)),'%d 个平行通孔'%counts[j],True
+
+
+def initial_setup(setup,nx,prior):
+    import WorkbenchDatum as datum
+    frames=datum.frames(setup)
+    roots=[g for g in frames if g.Tag==prior['mcs_tag']]
+    if len(roots)!=1:return False
+    if len(frames)==1:return True
+    # NX mill_planar supplies one local frame underneath its main frame.
+    root=roots[0]
+    if len(frames)!=2 or root.Name!='MCS_MAIN':return False
+    local=next(g for g in frames if g.Tag!=root.Tag)
+    if local.Name!='MCS_LOCAL' or not datum.under(local,root):return False
+    desc=datum.describe(setup,local,nx)
+    return not desc['main'] and datum.standard(desc) and math.dist(desc['origin'],prior['mcs_origin'])<1.e-8
+
+
+def proposal(part,nx,body,prior):
+    import WorkbenchThreads as threads,WorkbenchDatum as datum
+    if not prior or prior.get('blank') or prior.get('clearance') or prior.get('workpiece_tag'):return
+    if (not initial_setup(part.CAMSetup,nx,prior) or math.dist(prior['mcs_origin'],[0,0,0])>1.e-8 or datum.attribute(part,nx) or
+        len(list(part.Bodies))!=1 or list(part.CAMSetup.CAMOperationCollection) or
+        len(list(part.CAMFeatures)) or threads.load(part)['bindings']):return
+    import complex_cam as core,xc_native_features as native
+    reading=core.analyze(part,setup_binding=prior)
+    if not reading['ok']:return
+    a=reading['analysis']
+    native.enrich(body,a)
+    return hint(a)
+
+
+def rotation(axis):
+    """Right-handed absolute basis, preserving the original X where possible."""
+    z=tuple(axis)
+    require(len(z)==3 and sum(t*t for t in z)==1 and all(t in (-1,0,1) for t in z),
+            '当前摆正支持正交主方向，斜轴请另核加工基准')
+    x=(1,0,0) if not z[0] else (0,1,0)
+    y=tuple(z[(i+1)%3]*x[(i+2)%3]-z[(i+2)%3]*x[(i+1)%3] for i in range(3))
+    return x,y,z
+
+
+def name(axis):
+    rotation(axis)
+    j=next(i for i,x in enumerate(axis) if x)
+    return ('+' if axis[j]>0 else '-')+'XYZ'[j]
+
+
+def place(part,nx,body,prior,axis):
+    import NXOpen.UF
+    import WorkbenchFaces as faces
+    uf=nx.UF.UFSession.GetUFSession()
+    basis=rotation(axis)
+    require(not prior['blank'] and not prior['workpiece_tag'] and not prior['clearance']
+            and not list(part.CAMSetup.CAMOperationCollection),'已有工件、毛坯、基准或工序，不允许摆正')
+    before=faces.measure(uf,body)
+    matrix=[float(x) for row in basis for x in (*row,0)]+[0.,0.,0.,1.]
+    uf.Modl.TransformEntities(1,[body.Tag],matrix)
+    current,binding=faces.target(part,nx)
+    require(current.Tag==body.Tag and binding['mcs_tag']==prior['mcs_tag'],'摆正后目标或基准已变化')
+    after=faces.measure(uf,current)
+    expected=[]
+    for side in (0,1):
+        for row in basis:
+            i=next(j for j,x in enumerate(row) if x)
+            expected.append(row[i]*before['bounds'][i+3*(side if row[i]>0 else 1-side)])
+    require(not after['faults'] and math.dist(after['bounds'],expected)<1.e-5 and
+            all(Counter(before[k].values())==Counter(after[k].values()) for k in ('faces','edges')) and
+            all(math.isclose(before[k],after[k],rel_tol=1.e-6,abs_tol=1.e-5) for k in ('area','volume')),
+            '摆正后外形、实体或几何量核对失败，已停止')
+    return current,binding
+
+
+class Pick(machine.Selector):
+    def __init__(self,nx,axis,reason,*,two_sided=True):
+        self.axes=(axis,Z) if axis==(0,0,-1) or not two_sided else (axis,tuple(-v for v in axis),Z)
+        self.reason=reason
+        super().__init__(nx)
+
+    def initialize(self):
+        try:
+            get=self.dialog.TopBlock.FindBlock
+            get('groupSelection').Label='毛坯和零点之前 · 首装摆正'
+            self.mode=get('enumSourceMode')
+            self.mode.Label='朝上方向'
+            self.values=['推荐 · 原 '+name(self.axes[0])+' 朝上']
+            if len(self.axes)==3:self.values.append('反向 · 原 '+name(self.axes[1])+' 朝上')
+            self.values.append('保持原 +Z')
+            self.mode.SetEnumMembers(self.values)
+            self.mode.ValueAsString=self.values[0]
+            get('enumSourceTool').Show=False
+            get('enumSourceHole').Show=False
+            get('labelSourceScope').Label=self.reason+'。选择后按主轴 +Z 建立毛坯和零点。'
+            self.info=get('labelSourceStatus')
+            self.busy=False
+            self.update(None)
+        except Exception as exc:self.error=exc
+
+    def update(self,block):
+        if self.busy or self.error:return 0
+        try:
+            self.info.Label=('保持当前方向，侧向特征另装。' if self.choice()==Z else
+                '确定将旋转当前实体。取消编程会撤销，不自动保存。')
+        except Exception as exc:self.error=exc
+        return 0
+
+    def choice(self):
+        return self.axes[self.values.index(self.mode.ValueAsString)]
+
+
+def choose(nx,option):
+    import NXOpen.BlockStyler
+    axis,reason,two_sided=option
+    return Pick(nx,axis,reason,two_sided=two_sided).run()

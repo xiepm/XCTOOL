@@ -88,11 +88,25 @@ def bind(part,nx,body,prior):
     return bound
 
 
-def prepare(part,nx,fresh,*,interactive,review=None):
+def prepare(part,nx,fresh,*,interactive,review=None,placement=None):
     import NXOpen.UF
     require(not list(part.CAMSetup.CAMOperationCollection),'请使用已有工程的重算功能')
     body,prior,proof=faces.prepare_geometry(part,nx)
     note=faces.summary(proof)
+    if interactive or placement:
+        import WorkbenchPlacement as pose
+        option=pose.proposal(part,nx,body,prior)
+        if option and option[0] in ((0,1,0),(0,-1,0),(1,0,0),(-1,0,0),(0,0,-1)):
+            if interactive:
+                axis=pose.choose(nx,option)
+                if axis is None:return None
+            else:
+                require(nx.Session.GetSession().IsBatch and placement in ('recommended','opposite'),'摆正选择不正确')
+                axis=option[0] if placement=='recommended' else tuple(-x for x in option[0])
+            if axis!=pose.Z:
+                body,prior=pose.place(part,nx,body,prior,axis)
+                proof.update(changed=True,face_tags=sorted(int(t.Tag) for t in body.GetFaces()))
+                note+=' · 原 '+pose.name(axis)+' 已朝上'
     if review is not None:review.update(proof)
     uf=nx.UF.UFSession.GetUFSession()
     existing={b.Tag for b in part.Bodies}
