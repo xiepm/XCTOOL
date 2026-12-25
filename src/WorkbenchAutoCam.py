@@ -516,6 +516,12 @@ def _dialog(c,state,live,nx,quick,review):
                             self.blocks['label3'].Label='模拟装夹 · '+review_rows[0][1]
                         else:
                             self.blocks['labelInfo'].Label=review_rows[0][1]+' · '+self.blocks['labelInfo'].Label
+                    import WorkbenchFeatureMap as fmap
+                    coverage=review.get('coverage')
+                    if fmap.breakdown(coverage):
+                        counts=self.c.plan['process_lookup']['counts']
+                        self.blocks['label3'].Label='整件识别 %d 项 · 未归属 %d 面 · 待核 %d 项 · 仅生成已匹配工序'%(
+                            len(coverage['records']),len(coverage['unassigned']),counts['P5'])
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']

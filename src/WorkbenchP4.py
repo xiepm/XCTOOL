@@ -640,8 +640,16 @@ def extra_regions(plan):
             cone=choices(dict(it,tool_class='球刀'),faces,tools)[-1:]
         result.append(dict(kind=kind,cone_tools=cone,feature_id=it['feature_id'],face_tags=it['face_tags'],source=it['source'],
                     axis=[0.,0.,1.],dimensions=it['dimensions'],rule='REST_'+it['level'],tools=[choice]))
+    # Review-only perimeter records carry face ownership, not cutting
+    # ownership. Preserve independently proven, untrimmed P4 edge passes.
+    review={i['feature_id']:set(i['face_tags']) for i in plan['process_lookup']['items']
+            if i['level']=='P5' and i['kind'] in ('mv_profile','mv_transition')
+            and i['dimensions'].get('native_basis')=='nx_multiview'
+            and not i.get('stages') and not i.get('execution_ready')}
     for e in plan['process_lookup'].get('transitions',[]):
-        if e.get('level')!='P4' or e.get('trimmed') or e.get('parent_ids'):continue
+        if e.get('level')!='P4' or e.get('trimmed'):continue
+        if e.get('parent_ids') and (e['rule']!='XC-convex_round' or
+                any(e['face_tag'] not in review.get(k,()) for k in e['parent_ids'])):continue
         tag=e['face_tag']
         if tag not in faces or e['rule'] not in ('XC-chamfer','XC-convex_round'):continue
         # Free transitions with a measured residual and no competing region only.

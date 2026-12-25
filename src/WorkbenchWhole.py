@@ -12,7 +12,7 @@ def eligible(plan):
     # Include stock removal even on parts whose only machining entries are
     # bound V9 pockets. A regions-only pass would skip the outer stock.
     import xc_nx_bore_groups as directional
-    if any(it.get('dimensions',{}).get('native_basis') in (directional.BASIS,directional.SLOPE)
+    if any(it.get('dimensions',{}).get('native_basis') in (directional.BASIS,directional.SLOPE,'nx_multiview')
            for it in (plan.get('process_lookup') or {}).get('items',[])):return False
     if plan.get('face_review',{}).get('open_profiles'):return False
     if any(x.get('dimensions',{}).get('rim_face_tags') for x in (plan.get('process_lookup') or {}).get('items',[])):return False

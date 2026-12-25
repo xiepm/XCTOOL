@@ -266,7 +266,7 @@ def rows_for(lookup):
         if it.get('indexing'):
             ev=it['indexing']
             groups[tuple(ev['plate']),tuple(ev['axis'])].append(it)
-        elif (it['level']=='P4' and it['kind'] in ('cone_bottom_bore','filleted_slot','through_bore','blind_bore')
+        elif (it['level']=='P4' and it['kind'] in ('cone_bottom_bore','filleted_slot','through_bore','blind_bore','countersunk_through_bore')
               and tuple(it['dimensions'].get('access_axis',Z))==Z):
             groups[Z,Z].append(it)
     ordered=sorted(groups,key=lambda p:(p[0]!=Z,p[1]!=p[0],p[1]))

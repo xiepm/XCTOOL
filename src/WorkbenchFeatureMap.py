@@ -43,10 +43,24 @@ def detail(it,faces):
     label='/'.join(dict.fromkeys(k for k in axes if k)) or '待核'
     note=[]
     if center:center=[0. if abs(v)<1.e-8 else v for v in center]
-    if it['kind']=='clipped_countersink':
-        return label,('入口 Ø%g × %g° · 锥深 %g · 直孔 Ø%g × %g · 总深 %g · 入口 (%g, %g, %g)'%(
+    if it['kind'] in ('mv_sink_blind','mv_sink_through','clipped_countersink'):
+        depth_label='至锥尖' if it['kind']=='mv_sink_blind' else '总深'
+        return label,(('入口 Ø%g × %g° · 锥深 %g · 直孔 Ø%g × %g · '+depth_label+' %g · 入口 (%g, %g, %g)')%(
             d['second_diameter_mm'],d['point_angle_deg'],d['shoulder_depth_mm'],
             d['diameter_mm'],d['cylinder_length_mm'],d['depth_mm'],*center)),center
+    if it['kind']=='mv_boss':
+        return label,'根部 Ø%g · 顶部 Ø%g · 高 %g · 倒角高 %g'%(
+            d['diameter_mm'],d['second_diameter_mm'],d['depth_mm'],d['shoulder_depth_mm']),center
+    if it['kind']=='mv_bevel':
+        return label,'45° · 单边 %g'%d['width_mm'],center
+    if it['kind']=='mv_transition':
+        radii=sorted({round(faces[t]['radius'],5) for t in it['face_tags'] if faces[t]['uf_type']==16})
+        return label,' / '.join('R%g'%v for v in radii)+' · 仅作边界复核',center
+    if it['kind'] in ('mv_land','mv_boss_land'):
+        dia='Ø%g · '%d['diameter_mm'] if d.get('diameter_mm') else ''
+        return label,dia+'距外侧参考平面 %g'%d['depth_mm'],center
+    if it['kind']=='mv_profile':
+        return label,'外侧端面闭合轮廓 %g × %g · 分层待核'%(d['length_mm'],d['width_mm']),center
     if it['kind']=='curved_opening':
         return label,('局部槽宽 %g · 过渡 R%g · 板厚 %g · 槽端投影 (%g, %g, %g)'%(
             d['width_mm'],d['bottom_radius_mm'],d['depth_mm'],*center)),center
@@ -119,6 +133,12 @@ def build(plan):
            'closed_pocket':'封闭型腔','through_capsule_slot':'通腰槽','capsule_slot':'腰型槽',
            'cone_bottom_bore':'锥底盲孔','blind_bore':'盲孔','through_bore':'通孔','filleted_slot':'槽底带圆角的直槽'}
     links=defaultdict(set);records=[];centers=[];cross={};questions=set()
+    holes={}
+    if a.get('edges') and any(it['kind']=='countersunk_through_bore' for it in plan.get('template_matches',[])):
+        from xc_nx_regions import Body
+        from xc_multiview import sink_groups
+        holes={frozenset(ts):d for kind,ts,d in sink_groups(Body(a)) if kind=='mv_sink_through'}
+    codes['countersunk_through_bore']='锥口通孔'
     for it in plan.get('template_matches',[]):
         key=it['feature_id'];kind=it['kind'];d=it.get('descriptor',{})
         ids=set(it.get('face_tags',[]))
@@ -128,7 +148,13 @@ def build(plan):
         if kind=='exterior' and d.get('region','').startswith('top reference only'):
             refs.update(ids)
             continue
-        direction,note,point=detail(it,faces)
+        # A retained pilot-hole strategy measures the cylindrical span.
+        # Use the full verified entrance geometry for display only.
+        measured=it
+        if kind=='countersunk_through_bore' and frozenset(ids) in holes:
+            d=holes[frozenset(ids)]
+            measured=dict(it,kind='mv_sink_through',descriptor=d)
+        direction,note,point=detail(measured,faces)
         row=dict(id=key,kind=kind,label=extra.get(key,{}).get('label') or codes.get(kind,kind),
                  direction=direction,description=note,face_tags=sorted(ids),intersects=[])
         records.append(row)
@@ -193,8 +219,18 @@ def build(plan):
                 unassigned=sorted(tags-covered),shared=sorted(k for k,v in links.items() if len(v)>1),
                 questions=sorted(questions),native_review=bool(nr.get('status')!='ok' or not nr.get('restored')
                     or not geo or geo.get('gaps_detected') or geo.get('inclined_failures')
+                    or any(v.get('status')!='ok' or not v.get('restored') for v in nr.get('other_directions',{}).values())
                     or remaining or failed-recovered or len(fr['errors'])!=len(failed)
                     or fr.get('scanned',0)+len(failed)!=len(tags)))
+
+
+def breakdown(m):
+    if not m or not any(r['kind'].startswith('mv_') for r in m['records']):return []
+    main=Counter(r['direction'] for r in m['records'] if r['kind']!='mv_transition')
+    n=sum(main.values())
+    return [('整件分区','%d 项主体几何 · %d 组过渡壁 · 共享面只计一次'%(n,len(m['records'])-n)),
+            ('主体方向','　'.join('%s × %d'%v for v in sorted(main.items()))),
+            ('装夹范围','同一特征的可选方向用 / 分隔。识别方向不保证刀具可达。')]
 
 
 def summary(m):
@@ -203,16 +239,19 @@ def summary(m):
         len(m['records']),m['feature_faces'],len(m['references']),len(m['unassigned']))),
         ('NX 建议覆盖','%d / %d 面 · 相邻种子补证 %d 面 · 共享面 %d'%(
             m['suggested_faces'],m['total_faces'],len(m['recovered_seeds']),len(m['shared'])))]
+    rows[1:1]=breakdown(m)
     cones=Counter(r['direction'] for r in m['records'] if r['kind']=='clipped_countersink')
     if len(cones)==1 and sum(cones.values())>=2:
         direction,n=next(iter(cones.items()))
         if direction in ('-Z','+Z','+Y','-Y','+X','-X'):
             rows.append(('锥口方向','%d 个锥口已朝上'%n if direction=='+Z' else
                 '%d 个锥口朝 %s，首装建议将该方向朝上'%(n,direction)))
-    if m['native_review'] and not (m['questions'] or m['unassigned'] or m['shared']):
-        rows.append(('NX 建议待核','几何面已归类，仍有原生建议待核，请查看逐面记录'))
-    elif m['questions'] or m['unassigned'] or m['shared']:
+    if m['questions'] or m['unassigned']:
         rows.append(('几何待核','未定项 %d · 未归属面 %d · 请核对逐面记录'%(len(m['questions']),len(m['unassigned']))))
+    if m['shared']:
+        rows.append(('共享边界','%d 个面跨组共用，请核对各组的加工范围'%len(m['shared'])))
+    if m['native_review']:
+        rows.append(('NX 建议待核','原生查询仍有待核项，详见逐面记录。几何归组与加工建议分开统计。'))
     for (name,direction),n in Counter((r['label'],r['direction']) for r in m['records']).items():
         rows.append((name,'%s · %d 项'%(direction,n)))
     for p in m['patterns']:
@@ -237,6 +276,7 @@ def completion(plan,held):
         pending[(r['label'],why)]+=1
     title='全方向识别 %d 项 · 外形参考 %d 面 · 未归属 %d 面'%(
         len(m['records']),len(m['references']),len(m['unassigned']))
+    if breakdown(m):title+=' · 含 %d 组过渡壁'%sum(r['kind']=='mv_transition' for r in m['records'])
     return [title]+['暂缓 %s × %d · %s'%(kind,n,why) for (kind,why),n in pending.items()]
 
 
@@ -256,7 +296,7 @@ def html(plan,state,info):
             operations[e['feature']].append(e['name'])
     parts=['<section><b>全部方向的特征与实际工序</b>']
     for name,line in summary(m):
-        if name in ('全部方向 · 几何识别','NX 建议覆盖','锥口方向','NX 建议待核'):
+        if name in ('全部方向 · 几何识别','NX 建议覆盖','锥口方向','NX 建议待核','整件分区','主体方向','装夹范围','共享边界'):
             parts.append('<p>'+escape(name+'　'+line)+'</p>')
     if m['questions'] or m['unassigned'] or m['shared']:
         parts.append('<p>几何待核 · 未归属面 %s · 共享面 %s · 未定项 %s</p>'%tuple(

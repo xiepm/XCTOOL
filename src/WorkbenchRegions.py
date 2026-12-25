@@ -65,56 +65,8 @@ def enclosed_side_pocket(item,faces,bounds,library):
 
 
 def enclosed_side_shape(item,faces,bounds):
-    """Prove a blind side recess with four walls and four axial corner radii.
-
-    The seed reported from above is the lower wall of the side pocket.
-    Require two distinct, closed edge rings joined by the same eight faces.
-    An enclosed void or an interrupted opening must not be approached.
-    """
-    seeds=item['dimensions'].get('seed_face_tags',[])
-    if len(seeds)!=1 or item['face_tags']!=seeds:return
-    floor=faces[seeds[0]]
-    if floor['uf_type']!=22 or floor['normal'][2]<.999999:return
-    def same(x,y):return abs(x-y)<1.e-5
-    def edges(f):return set(f['edge_tags'])
-    def links(f):return [v for v in faces.values() if v!=f and edges(f)&edges(v)]
-    matches=[]
-    for back in links(floor):
-        if back['uf_type']!=22 or len(edges(back))!=8:continue
-        i=max((0,1),key=lambda j:abs(back['normal'][j]))
-        sign=1 if back['normal'][i]>0 else -1
-        if abs(back['normal'][i])<.999999:continue
-        j=1-i
-        b=back['bounds']
-        entry=bounds[i+3 if sign>0 else i]
-        depth=sign*(entry-b[i])
-        if depth<=0 or not same(b[i],b[i+3]):continue
-        if not all(bounds[h]+1.e-5<b[h]<b[h+3]<bounds[h+3]-1.e-5 for h in (j,2)):continue
-        ring=links(back)
-        if len(ring)!=8 or any(len(edges(v))!=4 for v in ring):continue
-        straight=[v for v in ring if v['uf_type']==22]
-        arcs=[v for v in ring if v['uf_type']==16]
-        if len(straight)!=4 or len(arcs)!=4:continue
-        radius=arcs[0]['radius']
-        if radius<=0 or 2*radius>=min(b[j+3]-b[j],b[5]-b[2]):continue
-        if any(abs(v['direction'][i])<.999999 or not same(v['radius'],radius) for v in arcs):continue
-        if any(not any(v['normal'][h]*s>.999999 and same(v['bounds'][h],b[h if s>0 else h+3])
-                       for v in straight) for h in (j,2) for s in (1,-1)):continue
-        if any(not (same(v['bounds'][i],min(b[i],entry)) and same(v['bounds'][i+3],max(b[i],entry)))
-               for v in ring):continue
-        mouths=[v for v in faces.values() if v['uf_type']==22 and v['normal'][i]*sign>.999999
-                and same(v['bounds'][i],entry) and all(len(edges(v)&edges(w))==1 for w in ring)]
-        if len(mouths)!=1:continue
-        mouth,=mouths
-        def closed(v):
-            neighbours=arcs if v in straight else straight
-            segments=[edges(v)&edges(w) for w in [back,mouth]+neighbours]
-            return sum(map(len,segments))==4 and len(set().union(*segments))==4
-        if not all(closed(v) for v in ring):continue
-        axis=tuple(sign if k==i else 0 for k in range(3))
-        matches.append(dict(feature=item['feature_id'],axis=axis,radius=radius,depth=depth,
-                            height=b[5]-b[2],back=back['tag'],tags=sorted(v['tag'] for v in ring+[back])))
-    if len(matches)==1:return matches[0]
+    from xc_multiview import enclosed_side_shape as prove
+    return prove(item,faces,bounds)
 
 
 def surface_groups(tags,faces):

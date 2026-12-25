@@ -174,6 +174,10 @@ def test_placement_options_and_cancel():
         assert pose.Pick(nx,(0,-1,0),'sample').run()==axis and dlg.disposed
     dlg.index=1
     assert pose.Pick(nx,BACK,'sample').run()==Z
+    assert pose.Pick(nx,(0,-1,0),'sample',ports=((1,0,0),)).run()==(0,1,0)
+    dlg.index=2
+    assert pose.Pick(nx,(0,-1,0),'sample',ports=((1,0,0),)).run()==(1,0,0)
+    dlg.index=1
     assert pose.Pick(nx,(0,-1,0),'sample',two_sided=False).run()==Z
     dlg.response=0
     assert pose.Pick(nx,BACK,'sample').run() is None

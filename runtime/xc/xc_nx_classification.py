@@ -227,6 +227,12 @@ def _specific(body,it,groups,index,tm):
     z=body.a['bounds'][5];seed=d.get('seed_face_tags',[])
     def evidence(entity,label,basis,dims,faces=None):
         return dict(entity=entity,label=label,basis=basis,dimensions=dims,face_tags=sorted(faces or tags))
+    if d.get('native_basis')=='nx_multiview':
+        import xc_multiview as mv
+        if k in mv.KINDS and body.connected(tags):
+            entity,label,_=mv.KINDS[k]
+            return evidence(entity,label,'NX 定向检索与同一实体的邻面、边界和截面复核',d)
+        return
     if d.get('native_basis')=='uf_clipped_rim':
         import xc_trimmed_profile as trim
         if k in trim.KINDS and body.connected(tags):
@@ -316,6 +322,9 @@ def refine(a,items,report,layer,tm):
                 if it['kind']=='freeform_region':row.update(reason='surface_geometry',note='已识别曲面，模板选面独立核对')
                 if it.get('descriptor',{}).get('native_basis') in (directional.BASIS,directional.SLOPE):
                     row.update(reason='setup_review',note=directional.guidance(it['kind'],it['descriptor']))
+                if it.get('descriptor',{}).get('native_basis')=='nx_multiview':
+                    import xc_multiview as mv
+                    row.update(reason='setup_review',note=mv.KINDS[it['kind']][2])
                 if it.get('descriptor',{}).get('native_basis')=='nx_axis_and_end_planes':
                     row.update(reason='setup_review',note='须按入口方向另核装夹，不进入当前 +Z 钻孔')
         if not row['entity']:missing.append(it['feature_id'])

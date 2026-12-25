@@ -517,6 +517,18 @@ def groove_targets(row,fs,box,t):
     return [dict(ring=True,external=not ring,cx=cx,cy=cy,radius=rad,
                 z=cyl[2]+(height-fl)*i/max(count-1,1),tool=t)for i in reversed(range(count))]
 
+def verified_sink(row,segs,proofs):
+    """A full round entrance and a single through segment, in the active setup."""
+    if (row['kind']!='countersunk_through_bore' or row.get('thread') or len(segs)!=1 or
+        [s['subtype'] for s in row['stages']]!=['DRILLING','COUNTERSINKING']):return
+    d=proofs.get(frozenset(row['face_tags']))
+    z=segs[0]
+    if (d and d['access_axis']==[0,0,1] and list(z['axis'])==d['access_axis'] and
+        [z['face_tag']]==d['seed_face_tags'] and math.dist(z['center'],d['entry_center_mm'])<1.e-6 and
+        abs(d['diameter_mm']-z['diameter'])<1.e-6 and abs(d['depth_mm']-z['depth'])<1.e-6 and
+        abs(d['point_angle_deg']-90.)<1.e-6):return d
+
+
 def prepare(r,rows):
     import xc_hole_tools as ht
     import WorkbenchCatalogCutters as cat
@@ -528,10 +540,17 @@ def prepare(r,rows):
     extra=[]
     import WorkbenchAccess as access
     indexed,_=access.resolve(r,refs,r['process_lookup'].get('context'))
+    sinks={}
+    if (refs.get('sha256')==cat.V9 and r['analysis'].get('edges') and r['analysis'].get('units')=='mm'
+            and any(it['kind']=='countersunk_through_bore' for it in rows)):
+        from xc_multiview import sink_groups
+        from xc_nx_regions import Body
+        sinks={frozenset(ts):d for k,ts,d in sink_groups(Body(r['analysis'])) if k=='mv_sink_through'}
     for i,row in enumerate(rows,1):
         segs=p4.cylinders(preview,row)
         row.update(segments=segs,native=[])
         modern=cat.route(refs,row,segs)
+        sink=verified_sink(row,segs,sinks)
         axial=None if modern else cat.axial_pair(refs,row,segs,catalog,mills)
         if row['kind'] in access.TYPES:
             pick=indexed[row['feature_id']]
@@ -638,7 +657,13 @@ def prepare(r,rows):
                                 and v['dimensions_mm']['FL']>=h+.01),None) or envelope(d,h,role)
                     if axial:t,z['depth']=axial[sub]
                     elif modern:t=cat.select(row,sub,z,t)
-                    a.setdefault('targets',[]).append(dict(segment=z,tool=t,feature_drill=bool(modern or axial)))
+                    if sink and sub=='COUNTERSINKING':
+                        if (abs(z['angle']-sink['point_angle_deg'])>1.e-5 or
+                            abs(z['countersink_diameter']-sink['second_diameter_mm'])>1.e-5 or
+                            abs(z['depth']-sink['second_diameter_mm']/2)>1.e-5):
+                            raise ValueError('锥口直径、夹角或刀尖位置与六向复核不符')
+                    use_sink=bool(sink and t.get('sourcekind')=='drill' and t.get('point_angle'))
+                    a.setdefault('targets',[]).append(dict(segment=z,tool=t,feature_drill=bool(modern or axial or use_sink)))
                     extra.append(dict(kind='tool',tools=[t]))
             elif sub=='THREAD_MILLING':pass
             else:

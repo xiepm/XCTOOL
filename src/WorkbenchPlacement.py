@@ -22,6 +22,20 @@ def hint(a):
         if not straight_port(body,t):continue
         n=next((j for j,v in enumerate(f['direction']) if abs(abs(v)-1)<1.e-9),None)
         if n is not None:counts[n]+=1
+    # A narrow flange may have many plain ports. Prefer a verified bank
+    # of directional countersinks on the broad face, including a current
+    # +Z recommendation. Keep the opposite side available for the pockets.
+    from xc_multiview import sink_groups
+    ports=Counter(tuple(d['access_axis']) for kind,_,d in sink_groups(body) if kind=='mv_sink_through')
+    if ports and a.get('bounds'):
+        dims=[a['bounds'][i+3]-a['bounds'][i] for i in range(3)]
+        best=[axis for axis,n in ports.items() if n>=2 and n==max(ports.values()) and
+              dims[max(range(3),key=lambda i:abs(axis[i]))]==min(dims)]
+        if len(best)==1:
+            axis=best[0]
+            side=tuple(tuple(int(i==j) for i in range(3)) for j in sorted(counts)
+                       if not axis[j] and counts[j]>=2 and j!=2)
+            return axis,'%d 个完整锥口在宽面，其他方向另核装夹'%ports[axis],True,side
     if len(counts)==1 and not counts.get(2) and sum(counts.values())>=2:
         j=next(iter(counts))
         return tuple(int(i==j) for i in range(3)),'%d 个平行通孔'%counts[j],True
@@ -100,8 +114,9 @@ def place(part,nx,body,prior,axis):
 class Pick(machine.Selector):
     DIALOG='XCPlacement.dlx'
 
-    def __init__(self,nx,axis,reason,*,two_sided=True):
-        self.axes=(axis,Z) if axis==(0,0,-1) or not two_sided else (axis,tuple(-v for v in axis),Z)
+    def __init__(self,nx,axis,reason,*,two_sided=True,ports=()):
+        self.ports=ports
+        self.axes=tuple(dict.fromkeys([axis]+([tuple(-v for v in axis)] if two_sided else [])+list(ports)+[Z]))
         self.reason=reason
         super().__init__(nx)
 
@@ -112,8 +127,9 @@ class Pick(machine.Selector):
             self.mode=get('enumPlacement')
             self.mode.Label='朝上方向'
             self.values=['推荐 · 原 '+name(self.axes[0])+' 朝上']
-            if len(self.axes)==3:self.values.append('反向 · 原 '+name(self.axes[1])+' 朝上')
-            self.values.append('保持原 +Z')
+            for axis in self.axes[1:]:
+                prefix='通孔方向 · 原 ' if axis in self.ports else '反向 · 原 '
+                self.values.append('保持原 +Z' if axis==Z else prefix+name(axis)+' 朝上')
             self.mode.SetEnumMembers(self.values)
             self.mode.ValueAsString=self.values[0]
             get('labelSourceScope').Label=self.reason+'。选择后按主轴 +Z 建立毛坯和零点。'
@@ -146,5 +162,5 @@ class Pick(machine.Selector):
 
 def choose(nx,option):
     import NXOpen.BlockStyler
-    axis,reason,two_sided=option
-    return Pick(nx,axis,reason,two_sided=two_sided).run()
+    axis,reason,two_sided=option[:3]
+    return Pick(nx,axis,reason,two_sided=two_sided,ports=option[3] if len(option)>3 else ()).run()

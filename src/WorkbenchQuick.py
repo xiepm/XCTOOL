@@ -96,13 +96,18 @@ def prepare(part,nx,fresh,*,interactive,review=None,placement=None):
     if interactive or placement:
         import WorkbenchPlacement as pose
         option=pose.proposal(part,nx,body,prior)
-        if option and option[0] in ((0,1,0),(0,-1,0),(1,0,0),(-1,0,0),(0,0,-1)):
+        if option and (option[0] in ((0,1,0),(0,-1,0),(1,0,0),(-1,0,0),(0,0,-1)) or
+                       (option[0]==pose.Z and option[2])):
             if interactive:
                 axis=pose.choose(nx,option)
                 if axis is None:return None
             else:
-                require(nx.Session.GetSession().IsBatch and placement in ('recommended','opposite'),'摆正选择不正确')
-                axis=option[0] if placement=='recommended' else tuple(-x for x in option[0])
+                choices={'recommended':option[0]}
+                if option[2] or option[0]==(0,0,-1):choices['opposite']=tuple(-x for x in option[0])
+                if len(option)>3:
+                    choices.update({pose.name(u):u for u in option[3]})
+                require(nx.Session.GetSession().IsBatch and placement in choices,'摆正选择不正确')
+                axis=choices[placement]
             if axis!=pose.Z:
                 body,prior=pose.place(part,nx,body,prior,axis)
                 proof.update(changed=True,face_tags=sorted(int(t.Tag) for t in body.GetFaces()))

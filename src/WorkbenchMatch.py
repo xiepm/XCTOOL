@@ -405,10 +405,11 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                   'shape':'按边界与坡度拆分区域，单独处理保护面'}.get(role,'保留原面组及方向')
             return dict(rec,level='P5',state='suggestion',name=hint,suggestions=defaults(kind,role),limits=[reason]+flags)
         import xc_nx_bore_groups as directional
-        if d.get('native_basis')=='uf_clipped_rim':
-            import xc_trimmed_profile as trim
-            guidance=trim.KINDS[kind][2]
-            if 'machine' in context and 'access_axis' in d and not machine.permitted(context,d['access_axis']):
+        if d.get('native_basis') in ('uf_clipped_rim','nx_multiview'):
+            import xc_trimmed_profile as trim,xc_multiview as mv
+            guidance=(mv if d['native_basis']==mv.BASIS else trim).KINDS[kind][2]
+            axes=d.get('observed_axes') or [d.get('access_axis')]
+            if 'machine' in context and axes[0] and not any(machine.permitted(context,n) for n in axes):
                 guidance=machine.reason(context,d['access_axis'])+' · '+guidance
             return dict(rec,level='P5',state='suggestion',name=label+' · 已识别，工艺待核',
                         suggestions=[guidance],limits=['仅几何识别，不直接生成刀路'])

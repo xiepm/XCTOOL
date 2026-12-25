@@ -11,7 +11,7 @@ def make(ctx,nx,row,t,event,seg):
     setup=ctx['setup'];oc=setup.CAMOperationCollection;part=ctx['part'];c=ctx['cfg']
     sub=event['stage']['subtype']
     kind={'DRILLING':'DRILLING','COUNTERBORING':'DRILLING','BORING':'BORING_REAMING',
-          'SPOT_DRILLING':'SPOT_DRILLING'}[sub]
+          'SPOT_DRILLING':'SPOT_DRILLING','COUNTERSINKING':'SPOT_DRILLING'}[sub]
     axis=list(map(float,seg['axis']));u,v=p4.axes(axis)
     face=ctx['faces'][seg['face_tag']]
     local=src.orient(ctx,nx,seg,event)

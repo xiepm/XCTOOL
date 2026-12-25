@@ -245,6 +245,11 @@ def identify(part,body,a,graph,bound,catalog,out):
     recovered=regions.recover_planes(a,graph,items,bound,out.get('nx_feature_recognition',{}))
     if pairs and recognition.get('status')=='ok' and 'face_inventory' in recognition:
         trim.supplement(topo,pairs,items,recognition,bound,nx_classification._insert)
+    if hasattr(part,'CAMFeatures') and recognition.get('status')=='ok' and 'face_inventory' in recognition:
+        import xc_multiview
+        xc_multiview.supplement(topo,recognition,items,bound,nx_classification._insert)
+        recovered=[key for key in recovered if any(i['feature_id']==key and
+                   i['kind'] in ('top_region','planar_region') for i in items)]
     for it in items:
         if (it.get('block') or '').startswith('XC补-'):
             supplements.add(it['role'])
