@@ -27,7 +27,7 @@ def suggest(part,body,nx,analysis,preparation=None):
     if before[2]!=allowed or before[3]!=sorted(e['tag'] for e in analysis['edges']):
         raise ValueError('优化后的拓扑已变化，请重新分析')
     result=dict(schema='xc.face_review/1',preparation=preparation,body_tag=int(body.Tag),
-                scanned=0,groups=[],errors=[],open_profiles=[],side_holes=[])
+                scanned=0,groups=[],errors=[],failed_seeds=[],open_profiles=[],side_holes=[])
     lookup=getattr(part.CAMSetup,'FindFeaturesForMachiningSuggestion',None)
     if not lookup:
         result['errors'].append('NX 未提供逐面识别接口')
@@ -56,6 +56,7 @@ def suggest(part,body,nx,analysis,preparation=None):
                             group['inconsistent']=True
                 result['scanned']+=1
             except (nx.NXException,AttributeError,RuntimeError,ValueError,TypeError) as exc:
+                result['failed_seeds'].append(seed)
                 result['errors'].append('面 %d · %s'%(seed,str(exc)))
     finally:
         session.UndoToMark(mark,None)
@@ -215,12 +216,17 @@ def summary(review):
     if review['preparation']:
         import WorkbenchFaces
         lines.append(('识别前优化',WorkbenchFaces.summary(review['preparation'])))
-    lines.append(('NX 逐面识别','扫描 %d 面 · 去重 %d 组建议 · 异常 %d 项'%(
+    import WorkbenchFeatureMap as fmap
+    lines.extend(fmap.summary(review.get('coverage')))
+    lines.append(('NX 逐面识别','单面查询成功 %d 面 · 去重 %d 组建议 · 原始提示 %d 项'%(
         review['scanned'],len(review['groups']),len(review['errors']))))
     for item in review['open_profiles']:lines.append(('开口圆弧通槽',profile_text(item)))
     for label,n in Counter(g['label'] for g in review['side_holes']).items():
         lines.append(('换向加工',label+' × %d'%n))
     for group in review.get('surfaces',[]):
         lines.append(('未归属面 · 方向采样',group['axis']+' · '+group['label']+' %d 面 · 仅供复核'%len(group['face_tags'])))
-    for error in review['errors'][:3]:lines.append(('逐面提示',error))
+    recovered=(review.get('coverage') or {}).get('recovered_seeds',[])
+    for error in review['errors'][:3]:
+        label='单面查询失败 · 同组已补证' if any(error.startswith('面 %d · '%t) for t in recovered) else '逐面提示'
+        lines.append((label,error))
     return lines

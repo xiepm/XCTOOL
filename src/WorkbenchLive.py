@@ -171,18 +171,10 @@ def prepare(session, part, c, choice):
 
 
 def recognition(part):
-    """Preview optimized topology without leaving CAM features or stale selection tokens."""
     import NXOpen as nx
-    import WorkbenchFaces as faces, WorkbenchQuick as quick
+    import WorkbenchGeometryPreview as isolate
     if part is None:raise ValueError('请先打开零件')
-    s=nx.Session.GetSession()
-    if not s.IsCamSessionInitialized():s.CreateCamSession()
-    mark=s.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XCTOOL 优化及特征预览')
-    try:
-        quick.start(part,nx,sys.modules[__name__])
-        _,_,proof=faces.prepare_geometry(part,nx,preview=True)
-        return _recognition(part,proof)
-    finally:faces.rollback(s,mark)
+    return isolate.preview(part,nx)
 
 
 def _recognition(part,proof):
@@ -202,20 +194,42 @@ def _recognition(part,proof):
     body = next(b for b in part.Bodies if int(b.Tag)==a['body_tag'])
     native.enrich(body,a)
     graph=xr.recognize_extended(a)
-    import WorkbenchFaceReview as review,xc_nx_features as fbm
-    scan=fbm.scan(part,body)
-    detail=review.suggest(part,body,nx,a,proof)
-    preview=dict(face_review=detail,analysis=a,nx_feature_recognition=scan)
+    import WorkbenchFaceReview as review, WorkbenchFeatureMap as fmap
+    import xc_auto_plan as planner,xc_part_process_config as cfg,WorkbenchQuick as quick
+    from xc_hole_strategy import load_hole_table
+    # The geometry button has no job selection. Use the portable reference
+    # catalogs transiently, never confirm a user's tools or create operations.
+    bound=auto.resources(cfg,quick.proposal(cfg,dict(events=[])))
+    catalog=planner.strategies.load_frame_catalog(interpretation_units='mm',
+        path=bound['frame']['path'],expected_sha256=bound['frame']['sha256'])
+    preview=dict(analysis=a)
+    found,*_=planner.identify(part,body,a,graph,bound,catalog,preview)
+    scan=preview.get('nx_feature_recognition',{})
+    if scan.get('status')=='ok' and 'face_inventory' in scan:
+        ht=load_hole_table(bound['hole']['path'],expected_sha256=bound['hole']['sha256'],interpretation_units='mm')
+        layer=preview['feature_coverage']=planner.feature_coverage.build(a,found,scan,catalog,ht,planner.template_match)
+        planner.nx_classification.refine(a,found,scan,layer,planner.template_match)
+    detail=preview['face_review']=review.suggest(part,body,nx,a,proof)
     review.classify(preview)
+    review.evaluate_surfaces(preview,body,nx)
+    detail['coverage']=fmap.build(preview)
     features=graph['features']
     regions={i['feature_id']:i for i in graph['extensions']['horizontal_regions']}
     labels = {'closed_pocket':'封闭型腔','open_pocket':'开放型腔','blind_bore_floor':'盲孔底面',
               'horizontal_region':'水平区域','cylindrical_hole':'圆柱孔','curved_surface_region':'曲面区域',
               'boss_or_top_plane':'凸台或顶面','platform_with_islands':'带岛平台','circular_boss_top':'圆形凸台顶面'}
     lines=[row(title+' · '+value) for title,value in review.summary(detail)]
-    lines.append(row('正面识别 · %d 个候选特征 · %d 个孔候选'%(len(features),len(a['holes']))))
     if proof['changed']:
-        lines.append(row('已撤销预览中的几何变化。请用自动编程在优化后匹配，临时面不能回选。'))
+        lines.append(row('已在独立副本中优化。原件未改动。请用自动编程在优化后匹配，临时面不能回选。'))
+    if detail['coverage']['records']:
+        for item in detail['coverage']['records']:
+            token='' if proof['changed'] else 'faces:'+','.join(map(str,item['face_tags']))
+            lines.append(row('%s · %s · %s · %s'%(item['id'],item['label'],item['direction'],item['description']),token))
+        for ref in detail['coverage']['references']:
+            token='' if proof['changed'] else 'faces:'+str(ref['tag'])
+            lines.append(row('外形参考 · %s · 包围尺寸 %g × %g mm'%(ref['direction'],*ref['span_mm']),token))
+        if not detail['coverage']['native_review'] and not detail['coverage']['unassigned']:return lines
+    lines.append(row('以下为正面原始候选，仅供复核，不叠加计数 · %d 项'%len(features)))
     labels.update(rounded_rectangular_pocket='圆角矩形型腔',capsule_slot='腰型槽',closed_planar_region='闭合平面',
                   single_island_floor='单岛型腔',multi_island_floor='多岛型腔',concave_planar_region='凹形平面')
     for f in features:

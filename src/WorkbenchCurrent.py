@@ -307,16 +307,18 @@ def finish(ctx,nx):
     lines.append('最终采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
         '未查' if v is None else v for v in scan.values()))
     if info['held']:
-        if len(info['held'])>4:
-            lines[0]+=' · 另有 %d 项未完整执行'%len(info['held'])
-            lines.append('未执行项目及装夹方向见本批检查报告。')
-        else:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
+        lines[0]+=' · 另有 %d 项未完整执行'%len(info['held'])
+        if len(info['held'])<=4:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
+        lines.append('未执行项目及装夹方向见本批检查报告。')
     if info.get('fixed_axis'):
         import WorkbenchFixedReport as fixed
         c=info['fixed_axis']
         lines[0]+=' · '+('仿真检查通过' if c['simulation_clear'] else '待复核')
         lines[1]='工作台 → 特征与工艺 → 显示本批刀路。请检查后自行保存。'
         lines.extend(fixed.lines(c))
+    if (ctx.plan.get('face_review') or {}).get('coverage'):
+        from WorkbenchFeatureMap import completion
+        lines[2:2]=completion(ctx.plan,info['held'])
     catalog=active_catalog(folder)
     if catalog:lines.append('厂家目录刀具 · '+'、'.join(t['name'] for t in catalog)+' · 实物待核')
     return lines+['点“查看本批检查报告”核对逐道结果。含模拟装夹，未放行。','回执 · '+str(folder/'current.json')]
@@ -341,7 +343,8 @@ def write_report(folder,info):
     import WorkbenchStrategy as strategy
     plan_file=folder/'plan.json'
     import xc_nx_bore_groups as directional
-    lookup=json.loads(plan_file.read_bytes()).get('process_lookup') if plan_file.is_file() else None
+    saved_plan=json.loads(plan_file.read_bytes()) if plan_file.is_file() else {}
+    lookup=saved_plan.get('process_lookup')
     review=directional.html(lookup or {})
     import WorkbenchAccess as access
     if any(it.get('indexing') for it in (lookup or {}).get('items',[])):
@@ -354,6 +357,9 @@ def write_report(folder,info):
     if needs:
         review='<section><b>当前机床和装夹未覆盖的方向</b>'+''.join(
             '<p>'+escape(label+'　'+text)+'</p>' for label,text in needs)+'</section>'+review
+    if (saved_plan.get('face_review') or {}).get('coverage'):
+        import WorkbenchFeatureMap as fmap
+        review=fmap.html(saved_plan,json.loads((folder/'stages.json').read_bytes()),info)+review
     held=escape('、'.join(info['held']) or '本次未记录')
     if len(info['held'])>4:
         held='<details><summary>%d 项未完整执行，展开查看编号</summary>%s</details>'%(len(info['held']),held)

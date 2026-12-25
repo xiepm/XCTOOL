@@ -97,6 +97,8 @@ class BoundApi:
             if 'face_review' in response:
                 face_review.classify(response)
                 face_review.evaluate_surfaces(response,body,self.nx)
+                import WorkbenchFeatureMap as fmap
+                response['face_review']['coverage']=fmap.build(response)
             import WorkbenchIslands
             WorkbenchIslands.capture(response)
             lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
@@ -391,6 +393,10 @@ def _dialog(c,state,live,nx,quick,review):
                 self.row('treeFeat',a['part_name'],'NX 参数化工序 · %d 个面 · 毫米'%len(a['faces']))
                 self.row('treeFeat','实体尺寸',' × '.join('%g'%v for v in a['size']))
                 self.row('treeFeat','刀具库',library)
+                if receipt.get('face_review'):
+                    import WorkbenchFaceReview
+                    for title,line in WorkbenchFaceReview.summary(receipt['face_review']):
+                        self.row('treeFeat',title,line)
                 for key,desc in regions.preview(receipt,self.regions):
                     self.row('treeOper',key,desc)
                 for item in receipt['process_lookup']['items']:

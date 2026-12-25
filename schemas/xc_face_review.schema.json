@@ -238,6 +238,209 @@
           }
         }
       }
+    },
+    "failed_seeds": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "uniqueItems": true
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "direction": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              },
+              "face_tags": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "intersects": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "direction",
+              "description",
+              "face_tags",
+              "intersects"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "direction": {
+                "type": "string",
+                "minLength": 1
+              },
+              "span_mm": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": [
+              "tag",
+              "direction",
+              "span_mm"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "direction": {
+                "type": "string",
+                "minLength": 1
+              },
+              "along": {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              },
+              "diameter_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "pitch_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 3,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "direction",
+              "along",
+              "diameter_mm",
+              "pitch_mm",
+              "members"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "total_faces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "feature_faces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "suggested_faces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recovered_seeds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "unassigned": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "shared": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "native_review": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "records",
+        "references",
+        "patterns",
+        "total_faces",
+        "feature_faces",
+        "suggested_faces",
+        "recovered_seeds",
+        "unassigned",
+        "shared",
+        "questions",
+        "native_review"
+      ],
+      "additionalProperties": false
     }
   }
 }

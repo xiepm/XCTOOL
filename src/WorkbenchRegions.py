@@ -13,8 +13,15 @@ SIDES={'radial_through_bore','inclined_through_bore','step_region'}
 
 
 def side_relief(item,faces,bounds,library):
-    """A ledge occluded by a matching roof. Require a full-width rectangular opening."""
     from WorkbenchBracket import select_mill
+    shape=side_relief_shape(item,faces,bounds)
+    if shape:
+        t=select_mill(library,shape['depth']+1.,shape['height']*.85,True)
+        return dict(shape,tool=t)
+
+
+def side_relief_shape(item,faces,bounds):
+    """A ledge occluded by a matching roof. Require a full-width rectangular opening."""
     if item['kind']!='open_pocket':return
     floor_tags=item['dimensions'].get('seed_face_tags',[])
     if len(floor_tags)!=1:return
@@ -45,19 +52,25 @@ def side_relief(item,faces,bounds,library):
             if any(len(f['edge_tags'])!=4 for f in (floor,back,cap)):continue
             axis=tuple(sign if k==i else 0 for k in range(3))
             depth=abs(inside-a[edge])
-            t=select_mill(library,depth+1.,height*.85,True)
-            return dict(feature=item['feature_id'],axis=axis,tool=t,depth=depth,height=height,
+            return dict(feature=item['feature_id'],axis=axis,depth=depth,height=height,
                         back=back['tag'],tags=[floor['tag'],cap['tag'],back['tag']])
 
 
 def enclosed_side_pocket(item,faces,bounds,library):
+    from WorkbenchBracket import select_mill
+    shape=enclosed_side_shape(item,faces,bounds)
+    if shape:
+        t=select_mill(library,shape['depth']+1.,1.9*shape.pop('radius'),True)
+        return dict(shape,tool=t)
+
+
+def enclosed_side_shape(item,faces,bounds):
     """Prove a blind side recess with four walls and four axial corner radii.
 
     The seed reported from above is the lower wall of the side pocket.
     Require two distinct, closed edge rings joined by the same eight faces.
     An enclosed void or an interrupted opening must not be approached.
     """
-    from WorkbenchBracket import select_mill
     seeds=item['dimensions'].get('seed_face_tags',[])
     if len(seeds)!=1 or item['face_tags']!=seeds:return
     floor=faces[seeds[0]]
@@ -99,8 +112,7 @@ def enclosed_side_pocket(item,faces,bounds,library):
             return sum(map(len,segments))==4 and len(set().union(*segments))==4
         if not all(closed(v) for v in ring):continue
         axis=tuple(sign if k==i else 0 for k in range(3))
-        t=select_mill(library,depth+1.,1.9*radius,True)
-        matches.append(dict(feature=item['feature_id'],axis=axis,tool=t,depth=depth,
+        matches.append(dict(feature=item['feature_id'],axis=axis,radius=radius,depth=depth,
                             height=b[5]-b[2],back=back['tag'],tags=sorted(v['tag'] for v in ring+[back])))
     if len(matches)==1:return matches[0]
 

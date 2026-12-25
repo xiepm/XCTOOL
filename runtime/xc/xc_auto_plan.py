@@ -195,6 +195,69 @@ def _feed(candidate,selected):
                 tool_source_id=selected['id'],child_offset=children[0]['offset'])
 
 
+def identify(part,body,a,graph,bound,catalog,out):
+    """Shared native query and topology reconciliation, before any operation selection."""
+    supplements={role for role in ('frame','hole')
+                 if Path(bound[role]['path']).stem.startswith('XC增补-') or
+                 'XCWB_supplements' in Path(bound[role]['path']).parts}
+    items,matches,hole_matches=template_match.evaluate(a,graph,bound,catalog)
+    out['template_matches']=items
+    if hasattr(part,'CAMFeatures'):
+        recognition=fbm.scan(part,body)
+        recognition['threads']=fbm.symbolic_threads(part,body)
+        missing=fbm.missing_model_faces(part,body,recognition)
+        if missing:recognition['model_supplement']=missing
+        for group in recognition['features']:
+            native_types={o['type'] for o in group['observations'] if o['mode']=='Parametric'}
+            if native_types.intersection({'BOSS_ROUND_STRAIGHT','BOSS_ROUND_STRAIGHT_THREAD'}):
+                fbm.attach_round_boss(group,items,a)
+            if 'GROOVE_AX_CIRCULAR_RECT' not in native_types:continue
+            tags=group['face_tags']
+            floors=[f['tag'] for f in a['faces'] if f['tag'] in tags and f['uf_type']==22]
+            # A native groove is not a hole and cannot authorize drilling.
+            items[:]=[it for it in items if not (it['role']=='frame' and it['kind']=='single_island_floor'
+                      and set(it['face_tags'])==set(tags))]
+            items.append(dict(role='frame',feature_id='R_'+str(min(tags)),kind='annular_groove',
+                face_tags=tags,descriptor=dict(seed_face_tags=floors),source=bound['frame'],
+                status='unsupported',block=None,rows=[],execution_ready=False))
+        for it in items:
+            if it['role']=='hole':
+                it['threads']=[r for r in recognition['threads'] if r.get('face_tag') in it['face_tags']]
+        template_match.native_arc_slots(recognition,a,bound,items)
+        template_match.native_profile_slots(recognition,a,bound,items,matches)
+        out['nx_feature_recognition']=fbm.link(recognition,items)
+        template_match.resolve_native_holes(items,bound['hole'])
+        fbm.native_evidence(recognition,items,a)
+        regions.reconcile(recognition,a,items,bound,catalog,matches,template_match)
+        if recognition.get('status')=='ok' and 'face_inventory' in recognition:
+            fbm.inclined_queries(part,body,recognition,a)
+            nx_classification.supplement(a,graph,recognition,items,bound)
+            if 'frame' in supplements:
+                nx_classification.preview_supplements(a,recognition,items,catalog,matches,template_match)
+    recovered=regions.recover_planes(a,graph,items,bound,out.get('nx_feature_recognition',{}))
+    for it in items:
+        if (it.get('block') or '').startswith('XC补-'):
+            supplements.add(it['role'])
+            it['execution_ready']=False
+            if it['role']=='frame':
+                if it['kind']=='through_slot':
+                    it['descriptor'].setdefault('native_basis','paired_full_height_rims')
+                elif it['kind']=='open_pocket':
+                    it['descriptor'].setdefault('native_basis','three_straight_wall_edges')
+            # A literal length/width/depth row can be an exact CSV match
+            # on a confirmed three-wall floor. Keep the matcher's own
+            # result, never promote a partial or uncertain candidate.
+            straight=False
+            if it['block']=='XC补-直壁三边槽' and it['kind']=='open_pocket':
+                observed=next((f for f in graph['features'] if f['id']==it['feature_id']),None)
+                if observed and not observed.get('unresolved'):
+                    sides=[s['role'] for s in observed.get('edge_evidence',[])]
+                    straight=(sorted(sides)==['rim_below','wall_above','wall_above','wall_above']
+                              and observed.get('family')==13 and observed.get('subtype')==3)
+            if it['status']=='matched' and not straight:it['status']='dimension_candidate'
+    return items,matches,hole_matches,supplements,recovered
+
+
 def plan(part,config,core):
     out=core._reply('plan',operations=[],unsupported=[],hole_plan=[],floor_coverage=[],scope_complete=False)
     try:
@@ -224,64 +287,7 @@ def plan(part,config,core):
         out['floor_passage_limits']=copy.deepcopy(list(floor_passages.values()))
         catalog=strategies.load_frame_catalog(interpretation_units='mm',**({'path':bound['frame']['path'],'expected_sha256':bound['frame']['sha256']} if bound else {}))
         if bound:
-            supplements={role for role in ('frame','hole')
-                         if Path(bound[role]['path']).stem.startswith('XC增补-') or
-                         'XCWB_supplements' in Path(bound[role]['path']).parts}
-            items,matches,hole_matches=template_match.evaluate(a,graph,bound,catalog)
-            out['template_matches']=items
-            if hasattr(part,'CAMFeatures'):
-                recognition=fbm.scan(part,body)
-                recognition['threads']=fbm.symbolic_threads(part,body)
-                missing=fbm.missing_model_faces(part,body,recognition)
-                if missing:recognition['model_supplement']=missing
-                for group in recognition['features']:
-                    native_types={o['type'] for o in group['observations'] if o['mode']=='Parametric'}
-                    if native_types.intersection({'BOSS_ROUND_STRAIGHT','BOSS_ROUND_STRAIGHT_THREAD'}):
-                        fbm.attach_round_boss(group,items,a)
-                    if 'GROOVE_AX_CIRCULAR_RECT' not in native_types:continue
-                    tags=group['face_tags']
-                    floors=[f['tag'] for f in a['faces'] if f['tag'] in tags and f['uf_type']==22]
-                    # A native groove is not a hole and cannot authorize drilling.
-                    items[:]=[it for it in items if not (it['role']=='frame' and it['kind']=='single_island_floor'
-                              and set(it['face_tags'])==set(tags))]
-                    items.append(dict(role='frame',feature_id='R_'+str(min(tags)),kind='annular_groove',
-                        face_tags=tags,descriptor=dict(seed_face_tags=floors),source=bound['frame'],
-                        status='unsupported',block=None,rows=[],execution_ready=False))
-                for it in items:
-                    if it['role']=='hole':
-                        it['threads']=[r for r in recognition['threads'] if r.get('face_tag') in it['face_tags']]
-                template_match.native_arc_slots(recognition,a,bound,items)
-                template_match.native_profile_slots(recognition,a,bound,items,matches)
-                out['nx_feature_recognition']=fbm.link(recognition,items)
-                template_match.resolve_native_holes(items,bound['hole'])
-                fbm.native_evidence(recognition,items,a)
-                regions.reconcile(recognition,a,items,bound,catalog,matches,template_match)
-                if recognition.get('status')=='ok' and 'face_inventory' in recognition:
-                    fbm.inclined_queries(part,body,recognition,a)
-                    nx_classification.supplement(a,graph,recognition,items,bound)
-                    if 'frame' in supplements:
-                        nx_classification.preview_supplements(a,recognition,items,catalog,matches,template_match)
-            recovered=regions.recover_planes(a,graph,items,bound,out.get('nx_feature_recognition',{}))
-            for it in items:
-                if (it.get('block') or '').startswith('XC补-'):
-                    supplements.add(it['role'])
-                    it['execution_ready']=False
-                    if it['role']=='frame':
-                        if it['kind']=='through_slot':
-                            it['descriptor'].setdefault('native_basis','paired_full_height_rims')
-                        elif it['kind']=='open_pocket':
-                            it['descriptor'].setdefault('native_basis','three_straight_wall_edges')
-                    # A literal length/width/depth row can be an exact CSV match
-                    # on a confirmed three-wall floor. Keep the matcher's own
-                    # result, never promote a partial or uncertain candidate.
-                    straight=False
-                    if it['block']=='XC补-直壁三边槽' and it['kind']=='open_pocket':
-                        observed=next((f for f in graph['features'] if f['id']==it['feature_id']),None)
-                        if observed and not observed.get('unresolved'):
-                            sides=[s['role'] for s in observed.get('edge_evidence',[])]
-                            straight=(sorted(sides)==['rim_below','wall_above','wall_above','wall_above']
-                                      and observed.get('family')==13 and observed.get('subtype')==3)
-                    if it['status']=='matched' and not straight:it['status']='dimension_candidate'
+            items,matches,hole_matches,supplements,recovered=identify(part,body,a,graph,bound,catalog,out)
             out['template_inventory']=template_match.qualify(items,bound)
             out['template_inventory']['frame_regions']=template_match.frame_regions(items,graph)
             out['original_hole_matches']=hole_matches
