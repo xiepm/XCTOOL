@@ -68,6 +68,7 @@ def verify_result(ctx,result,ops):
 
 
 class Selector:
+    DIALOG='XCMachine.dlx'
     MACHINES=('请选择机床轴数','三轴 · 固定刀轴','四轴 · 单回转轴定轴','五轴 · 3+2 定轴')
     ROTARY=('请选择回转轴','A 轴 · 绕 X','B 轴 · 绕 Y','C 轴 · 绕 Z')
     SETUPS=('仅当前装夹','首装及翻面试算 · 翻面需重新装夹')
@@ -77,8 +78,8 @@ class Selector:
         self.ok=nx.BlockStyler.BlockDialog.DialogResponse.Ok
         self.result=self.error=None
         self.busy=True
-        self.dialog=nx.UI.GetUI().CreateDialog(str(XC/'Application/dlxs/XCMachine.dlx'))
-        for name,callback in [('Initialize',self.initialize),('Update',self.update),
+        self.dialog=nx.UI.GetUI().CreateDialog(str(XC/'Application/dlxs'/self.DIALOG))
+        for name,callback in [('Initialize',self.initialize),('DialogShown',self.shown),('Update',self.update),
                               ('EnableOKButton',self.enable),('Apply',self.accept),('Ok',self.accept)]:
             getattr(self.dialog,'Add'+name+'Handler')(callback)
 
@@ -97,6 +98,11 @@ class Selector:
             self.busy=False
             self.update(None)
         except Exception as e:self.error=e
+
+    def shown(self):
+        # NX restores dialog memory after Initialize. Synchronize the labels
+        # and the rotary controls with what the operator actually sees.
+        self.update(None)
 
     def choice(self):
         m=self.MACHINES.index(self.mode.ValueAsString)

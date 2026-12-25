@@ -147,16 +147,22 @@ def test_placement_options_and_cancel():
     class Block:
         def SetEnumMembers(self,options):self.values=options
     class Dialog:
-        controls={k:Block() for k in ('groupSelection','enumSourceMode','enumSourceTool','enumSourceHole',
-                                    'labelSourceScope','labelSourceStatus')}
+        import xml.etree.ElementTree as ET
+        from WorkbenchPaths import XC
+        controls={node.get('id'):Block() for node in ET.parse(
+            XC/'Application/dlxs'/pose.Pick.DIALOG).iter('item')}
         TopBlock=NS(FindBlock=controls.__getitem__)
         def __getattr__(self,k):return lambda cb:setattr(self,k[3:-7],cb)
         def Launch(self):
             self.Initialize()
-            b=self.controls['enumSourceMode']
+            b=self.controls['enumPlacement']
+            b.ValueAsString=b.values[-1]  # Simulate NX restoring the previous part after Initialize.
+            self.DialogShown()
+            assert b.ValueAsString==b.values[0] and '旋至' in self.controls['labelSourceStatus'].Label
             b.ValueAsString=b.values[self.index]
             self.Update(b)
-            assert self.EnableOKButton() and not self.controls['enumSourceTool'].Show
+            assert self.EnableOKButton()
+            assert ('保持原' in self.controls['labelSourceStatus'].Label)==(b.ValueAsString==b.values[-1])
             assert self.Ok()==0
             return self.response
         def Dispose(self):self.disposed=True

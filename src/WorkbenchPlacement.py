@@ -98,6 +98,8 @@ def place(part,nx,body,prior,axis):
 
 
 class Pick(machine.Selector):
+    DIALOG='XCPlacement.dlx'
+
     def __init__(self,nx,axis,reason,*,two_sided=True):
         self.axes=(axis,Z) if axis==(0,0,-1) or not two_sided else (axis,tuple(-v for v in axis),Z)
         self.reason=reason
@@ -107,26 +109,34 @@ class Pick(machine.Selector):
         try:
             get=self.dialog.TopBlock.FindBlock
             get('groupSelection').Label='毛坯和零点之前 · 首装摆正'
-            self.mode=get('enumSourceMode')
+            self.mode=get('enumPlacement')
             self.mode.Label='朝上方向'
             self.values=['推荐 · 原 '+name(self.axes[0])+' 朝上']
             if len(self.axes)==3:self.values.append('反向 · 原 '+name(self.axes[1])+' 朝上')
             self.values.append('保持原 +Z')
             self.mode.SetEnumMembers(self.values)
             self.mode.ValueAsString=self.values[0]
-            get('enumSourceTool').Show=False
-            get('enumSourceHole').Show=False
             get('labelSourceScope').Label=self.reason+'。选择后按主轴 +Z 建立毛坯和零点。'
             self.info=get('labelSourceStatus')
             self.busy=False
             self.update(None)
         except Exception as exc:self.error=exc
 
+    def shown(self):
+        # A remembered enum index belongs to the previous body. Always start
+        # with this body's recommendation. The operator may then override it.
+        if self.error:return
+        self.busy=True
+        try:self.mode.ValueAsString=self.values[0]
+        except Exception as exc:self.error=exc
+        finally:self.busy=False
+        self.update(None)
+
     def update(self,block):
         if self.busy or self.error:return 0
         try:
-            self.info.Label=('保持当前方向，侧向特征另装。' if self.choice()==Z else
-                '确定将旋转当前实体。取消编程会撤销，不自动保存。')
+            self.info.Label=('保持原 +Z，未朝上的特征需另核装夹。' if self.choice()==Z else
+                '确定后将原 '+name(self.choice())+' 旋至 +Z。取消编程会撤销，不自动保存。')
         except Exception as exc:self.error=exc
         return 0
 

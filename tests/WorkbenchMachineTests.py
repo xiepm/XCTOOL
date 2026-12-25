@@ -58,6 +58,7 @@ def test_dialog_requires_axis_and_disposes_on_cancel():
             return lambda cb:setattr(self,key[3:-7],cb)
         def Launch(self):
             self.Initialize()
+            self.DialogShown()
             assert not self.EnableOKButton()
             b=self.TopBlock.FindBlock('enumSourceMode')
             b.ValueAsString=b.values[2]
