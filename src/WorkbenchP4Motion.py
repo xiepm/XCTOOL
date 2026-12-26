@@ -212,6 +212,29 @@ def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
     if active:raise ValueError('compensation not canceled')
     return dict(nominal_centerline=True,controller_compensation_verified=False,virtual_wear_mm=0.,sequences=count) if count else {}
 
+def tilted_clearance(tip_min,radius,axis,tool,bounds,gap):
+    # A point on any axial helix is within two radii of the lower
+    # endpoint in projection. Use the entire plane even beyond the plate.
+    p=tool['parameters']
+    flute=p['TlFluteLnBuilder']
+    diameter=max(p['TlDiameterBuilder'],p['TlShankDiaBuilder'])
+    sections=tool['assembly']['holder']['sections']
+    if not (sections and 0<axis[2]<1 and 0<flute and 0<diameter and radius>=0
+            and math.isfinite(tip_min+radius+diameter+flute)):raise ValueError('invalid tilted cutter')
+    top=bounds[2]-gap
+    sin=math.hypot(*axis[:2])
+    height=tip_min-top-2*radius*sin-.001
+    cutting=height-.5*diameter*sin
+    holder=math.inf
+    for s in sections:
+        dims=[s[k]for k in ('lower_diameter_mm','upper_diameter_mm','length_mm')]
+        if not all(math.isfinite(a) and a>0 for a in dims):raise ValueError('invalid holder section')
+        holder=min(holder,height+flute*axis[2]-.5*max(dims[:2])*sin)
+        flute+=dims[2]
+    return dict(plate_clearance_mm=min(cutting,holder),holder_clearance_lower_bound_mm=holder,
+                backing=[0.,0.,1.],support_projection_mm=top,refixture=False,clear=min(cutting,holder)>.001)
+
+
 def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=False):
     if frame and 'cycle_origin' in frame:seg=frame.get('segment')
     comp=frame_centerline(lines,tool,frame,bounds,modal_load,archived) if frame else nominal_bore(lines,seg,tool,modal_load) if any(k.startswith('CUTCOM/')for k in lines) else {}
@@ -221,7 +244,8 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
     feeds=[]
     legacy=False
     tap_matches=False
-    low=float('inf')
+    low=tip_min=float('inf')
+    arc_radius=0.
     count=0
     origin=None
     for line in lines:
@@ -241,6 +265,8 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
             c=numbers(value)
             if not axis or len(c)<7 or abs(abs(dot(world(c[3:6]),axis))-1.)>2.e-5:
                 raise ValueError('non-axial arc requires full sweep')
+            if not math.isfinite(c[6]) or c[6]<=0:raise ValueError('invalid arc radius')
+            arc_radius=max(arc_radius,c[6])
         elif key=='SPINDL' and frame:
             continue
         elif key=='CUTCOM' and comp:
@@ -289,6 +315,7 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
             position=[v+o for v,o in zip(world(p[:3]),origin)]
             if cycle is not None:feeds.append((position,cycle))
             low=min(low,dot(position,axis)+(cycle or 0.))
+            tip_min=min(tip_min,position[2])
             count+=1
         elif key not in ('PAINT','LOAD','FEDRAT','TLDATA','$$ centerline data','END-OF-PATH','RAPID',''):
             raise ValueError('unsupported command '+key)
@@ -304,7 +331,11 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
     flute=tool['parameters']['TlFluteLnBuilder']
     ev=dict(axis=axis,points=count,plate_clearance_mm=gap_min,holder_clearance_lower_bound_mm=gap_min+flute,
             support_projection_mm=datum,refixture=axis[2]<.999999,clear=gap_min>.001)
-    if seg and seg.get('backing'):
+    if seg and seg.get('backing') and seg.get('helical_bore'):
+        if (not seg.get('projected_rim') or tuple(seg['backing'])!=(0,0,1) or
+                abs(gap-6.)>1.e-6 or feeds):raise ValueError('invalid oblique mill support')
+        ev.update(tilted_clearance(tip_min,arc_radius,axis,tool,bounds,gap))
+    elif seg and seg.get('backing'):
         import WorkbenchAccess as access
         support=tuple(seg['backing'])
         if not seg.get('explicit_nx_drill') or abs(gap-6.)>1.e-6:

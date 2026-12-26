@@ -106,3 +106,24 @@ def test_report_uses_actual_support_and_disallows_mixed_frame(monkeypatch):
     proof['B']['guard_tags']=[11]
     state['index_measurement']['geometry_tags'][0]=6
     with pytest.raises(ValueError):ix.station_report(state,proof)
+
+
+def test_positive_tilt_uses_the_same_plate_for_arc_and_holder():
+    import WorkbenchFixedReport as report
+    from WorkbenchP4Motion import tilted_clearance
+    axis=(0.,-.6,.8)
+    assert report.setup_label(axis,'4A').startswith('4A ')
+    assert report.setup_label((.6,0,.8),'4B').startswith('4B ')
+    assert report.setup_label(axis,'5').startswith('3+2 ')
+    section=dict(lower_diameter_mm=28.,upper_diameter_mm=28.,length_mm=5.)
+    t=dict(parameters=dict(TlFluteLnBuilder=25.,TlDiameterBuilder=3.,TlShankDiaBuilder=4.),
+           assembly=dict(holder=dict(sections=[section])))
+    def gap(height=-2.):
+        return tilted_clearance(height,.6,axis,t,[-1.,-1.,0.,1.,1.,6.],6.)
+    assert gap()['plate_clearance_mm']==pytest.approx(4.-.72-.001-1.2)
+    assert gap()['clear'] and gap()['backing']==list(U) and not gap()['refixture']
+    assert not gap(-4.2)['clear']
+    t['parameters']['TlFluteLnBuilder']=5.
+    assert not gap()['clear'] and gap()['holder_clearance_lower_bound_mm']<0
+    section['length_mm']=float('nan')
+    with pytest.raises(ValueError):gap()

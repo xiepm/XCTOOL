@@ -535,7 +535,9 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
     state['retained_repair_count']=len(ops)-count
     for axis in job['axes'][1:]:
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='REGION_'+str(len(ops))))
-        guard=qc.direction_guard(part,nx,ctx['body'],axis)
+        # Positive tilt, not a remount. The workpiece retains the first plate.
+        common=0.<axis[2]<.999999 and 'machine' in r['process_lookup'].get('context',{})
+        guard=ctx['fixtures'][0] if common else qc.direction_guard(part,nx,ctx['body'],axis)
         local=dict(local,fixtures=[guard],indexed_features=bound)
         for idx,slot in enumerate(job['reliefs'],1):
             if slot['axis']!=axis:continue
@@ -550,6 +552,9 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
             t=row['tools'][0]
             name='SRC_RADIAL_%02d'%i
             op=p4.bind_hole(local,nx,row,t,name,seg)
+            if common:
+                require(seg.get('projected_rim') and row['kind']=='inclined_through_bore','倾斜孔与首装底板不匹配')
+                seg=dict(seg,backing=list(Z))
             ev=dict(name=name,segment=seg,tool=t['selected_id'],axis=axis,guard_tag=int(guard.Tag),region='定轴铣通孔')
             ev.update(p4.checked_path(ctx,nx,op),retained=True)
             ops.append(op)
@@ -666,11 +671,14 @@ def stamp(ctx,nx,state,ops):
 
 
 def preview(r,job):
-    from WorkbenchFixedReport import setup_label
+    from WorkbenchFixedReport import setup_label as axis_name
+    model=r['process_lookup'].get('context',{}).get('machine')
+    def setup_label(t):return axis_name(t,model)
     items=ordered_bores(r['process_lookup']['items'])
     indexed={slot['feature']:slot for slot in job['reliefs']}
     rows=[v for v in items if v['state']=='csv' and v['feature_id'] not in indexed]
-    yield '装夹顺序',' → '.join(setup_label(t)for t in job['axes'])+' · 各方向采用模拟支承'
+    shared=bool(model and any(0.<a[2]<.999999 for a in job['axes']))
+    yield '装夹顺序',' → '.join(setup_label(t)for t in job['axes'])+(' · 正向斜孔沿用首装模拟底板' if shared else ' · 各方向采用模拟支承')
     yield '区域加工',job['rough']['name']+' 开粗，'+job['finish']['name']+' 按材料复查精修外壁和顶面'
     yield '工艺来源','原表 %d 组 %d 道 · 其余按 P4 补充规则规划'%(len(rows),sum(len(i['stages'])for i in rows))
     if job['surfaces']:
