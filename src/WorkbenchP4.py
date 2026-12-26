@@ -310,6 +310,9 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
         else:cc._core._configure_hole(b,spec,face,part,nx,c,plane,op,{op.Tag})
         if source_op is not None and seg.get('taper_pilot'):
             b.GetFeatureGeometry().UseModelDepth=False
+        if not drill and name.startswith('REST_FLAT_'):
+            b.DepthPerRevolution=cam.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle
+            cc._core._value(b,'RampAngle',1.)
         if not drill and seg.get('projected_rim'):
             b.CutPattern=cam.CylinderMillingBuilder.CutPatternTypes.Circular
         elif not drill and seg['diameter']>tool['dimensions_mm']['D']*1.89:
@@ -347,6 +350,9 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
             cc._core._commit(b)
     with cc._core._builder(factory(op)) as b:
         hs=b.Geometry.HoleBossGeom.HoleList.GetContents()[0]
+        if not drill and name.startswith('REST_FLAT_') and (not abs(b.RampAngle.Value-1.)<1.e-6 or
+                b.DepthPerRevolution!=cam.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle):
+            raise ValueError('平底孔螺旋切入角未生效')
         f=hs.GetMachiningFeature()
         native_faces=[a.Tag for a in f.GetFaces()]
         if face.Tag not in native_faces:raise ValueError('孔组面回读失败')
@@ -430,9 +436,12 @@ def bind(ctx,nx,row,tool,name,mode):
     if row.get('precision_wall') and all(ctx['info'][tag]['uf_type']==17 for tag in tags):
         c.update(tolerance=.001,depth_per_cut=.15 if tool['sourcekind']=='ball' else .10,finish_stepdown=.10)
     if mode=='rough' and 'rough_tolerance' in c:c['tolerance']=min(c['tolerance'],c['rough_tolerance'])
-    c['stepover']=min(c['stepover'],dia*.4)
+    opposed=row.get('local_links') and mode=='rough'
+    bulk=opposed and name in ('SRC_FRONT','SRC_BACK','REST_LANDS','FINISH_FRONT','FINISH_BACK')
+    axial_limit=(.75 if name=='REST_LANDS' else .68) if bulk else .4
+    c['stepover']=min(c['stepover'],dia*(.5 if bulk else .4))
     c['surface_stepover']=min(c['surface_stepover'],dia*.2)
-    spec=dict(kind=mode,stock=0.,stepdown=min(c['depth_per_cut'],dia*.4),auxiliary_geometry={},
+    spec=dict(kind=mode,stock=row.get('allowance',0.),stepdown=min(c['depth_per_cut'],dia*axial_limit),auxiliary_geometry={},
               finish_region=dict(area_containment='all',overlap_angle_degrees=2.))
     if mode=='rough' and row.get('feature_id')=='STOCK' and 'wall_allowance' in ctx:
         spec.update(stock=ctx['wall_allowance'])
@@ -455,6 +464,9 @@ def bind(ctx,nx,row,tool,name,mode):
             cc._configure_shallow(b,spec,selected,ctx['body'],nx,c,direction,plane,[0.,0.,top+c['clearance']])
         else:
             cc._configure_contour(b,spec,selected,ctx['body'],nx,c,direction,plane(top+c['clearance']),plane(top))
+        if row.get('local_links') and mode=='rough':
+            b.CutParameters.MinimizeNumberOfEngages=True
+            b.CutParameters.CutOrder=cam.CutParametersCutOrderTypes.DepthFirst
         if row.get('ipw_rest'):
             b.CutParameters.IpwType=cam.CutParametersIpwTypes.ThreeDimension
             b.CutParameters.CheckIpwCollisions=True
@@ -487,24 +499,48 @@ def bind(ctx,nx,row,tool,name,mode):
             tr=nc.TransferBetweenRegionsBuilder
             tr.Type=cam.NcmTransfer.TransferTypes.LowestSafeZ
             nc.CollisionCheck=True
-            if name=='REST_LANDS' and row.get('ipw_rest'):
+            if name=='REST_BEVEL' and mode=='steep_finish':
+                # The cutter disk, not just the centre, must clear the prior pass.
+                lead=nc.EngageOpenAreaBuilder
+                if lead.MinimumClearance!=cam.NcmPlanarEngRetBuilder.MinClearanceTypes.ExtendAndTrim:
+                    raise ValueError('倒角进刀延伸策略待核')
+                cc._core._length_value(lead,'MinClearanceBuilder',dia,cam,True)
+            if opposed:
                 engage=nc.EngageClosedAreaBuilder
+                cc._core._value(engage,'HelicalRampAngleBuilder',1.)
                 engage.HeightFrom=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel
-                cc._core._length_value(engage,'HeightBuilder',1.,cam,True)
+                cc._core._length_value(engage,'HeightBuilder',min(.45,dia*.13),cam,True)
             for x,k in [(nc,'TransferWithinLevelsSafeDistanceBuilder'),(tr,'SafeDistanceBuilder')]:
                 cc._core._length_value(x,k,1.,cam,True)
             cc._core._commit(b)
     if row.get('local_links') and mode=='steep_finish':
-        uf.Param.SetIntValue(op.Tag,350,2)
-        if uf.Param.AskIntValue(op.Tag,350)!=2:raise ValueError('斜面层间连接回读不一致')
+        # Z-level links are separate from the closed-area helix. Stagger the
+        # ramp on the part to retain a complete finish at each contour level.
+        transition=3 if name=='REST_BEVEL' else 2
+        uf.Param.SetIntValue(op.Tag,350,transition)
+        if name=='REST_BEVEL':
+            uf.Param.SetDoubleValue(op.Tag,384,.75)
+            if not abs(uf.Param.AskDoubleValue(op.Tag,384)-.75)<1.e-6:
+                raise ValueError('倒角层间斜坡角回读不符')
+        if uf.Param.AskIntValue(op.Tag,350)!=transition:raise ValueError('斜面层间连接回读不一致')
     with cc._core._builder(factory(op)) as b:
         if row.get('local_links'):
             nc=b.NonCuttingBuilder
-            if name=='REST_LANDS' and row.get('ipw_rest'):
+            if name=='REST_BEVEL' and mode=='steep_finish':
+                cc._core._length_readback(nc.EngageOpenAreaBuilder,'MinClearanceBuilder',dia,cam,True)
+            if opposed:
+                for v in (b.CutParameters.WallStock.Value,b.CutParameters.FloorStock.Value):
+                    if not abs(v-spec['stock'])<1.e-6:raise ValueError('粗精加工余量回读不符')
+                for k,v in (('SpindleRpmBuilder',c['spindle_rpm']),('FeedCutBuilder',c['cut_feed']),
+                            ('FeedEngageBuilder',c['approach_feed'])):
+                    if not abs(getattr(b.FeedsBuilder,k).Value-v)<1.e-6:raise ValueError('转速或进给回读不符 '+k)
                 engage=nc.EngageClosedAreaBuilder
+                if (b.CutParameters.CutOrder!=cam.CutParametersCutOrderTypes.DepthFirst
+                        or not abs(engage.HelicalRampAngleBuilder.Value-1.)<1.e-6):
+                    raise ValueError('封闭区域切削顺序或螺旋进刀角异常')
                 if engage.HeightFrom!=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel:
                     raise ValueError('封闭区域进刀参考层异常')
-                cc._core._length_readback(engage,'HeightBuilder',1.,cam,True)
+                cc._core._length_readback(engage,'HeightBuilder',min(.45,dia*.13),cam,True)
             if (not nc.CollisionCheck or nc.InitialType!=cam.NcmPlanarBuilder.InitialTypes.Clearance
                     or nc.FinalType!=cam.NcmPlanarBuilder.FinalTypes.Clearance
                     or nc.TransferBetweenRegionsBuilder.Type!=cam.NcmTransfer.TransferTypes.LowestSafeZ):

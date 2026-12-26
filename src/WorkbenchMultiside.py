@@ -259,6 +259,41 @@ def verify_origins(text,names,origin):
                 '刀路加工原点变化 '+b.split(',',1)[0])
 
 
+def bind_shoulder(local,nx,row,tool,ev,seg):
+    """Cut only the annular seat from its cone rim to the measured flat."""
+    import complex_cam as cc
+    require(row['kind']=='indexed_port' and ev['index']==2 and
+            row['native'][0].get('status')=='CHECKED','台肩缺少前置钻孔')
+    upper=row['dimensions']['axial_segments'][0]
+    require(upper['face_tag']==seg['face_tag'] and
+            abs(seg['center'][2]-seg['depth']-upper['bottom_z'])<1.e-5,'台肩底面或孔壁变化')
+    op=p4.bind_hole(local,nx,row,tool,ev['name'],seg)
+    factory=local['setup'].CAMOperationCollection.CreateBuilder
+    mode=nx.CAM.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle
+    with cc._core._builder(factory(op)) as b:
+        b.DepthPerRevolution=mode
+        cc._core._value(b,'RampAngle',1.)
+        cc._core._commit(b)
+    with cc._core._builder(factory(op)) as b:
+        hs,=b.Geometry.HoleBossGeom.HoleList.GetContents()
+        face=local['faces'][seg['face_tag']]
+        feature,=b.GetFeatureGeometry().GeometryList.GetContents()
+        # NX 2412 normalizes UseModelDepth to False on a selected STEP2HOLE
+        # segment. Check the committed area and explicit depth, then the CLSF.
+        require(b.DepthPerRevolution==mode and abs(b.RampAngle.Value-1.)<1.e-6 and
+                face.Tag in [f.Tag for f in hs.GetMachiningFeature().GetFaces()] and
+                abs(hs.Depth-seg['depth'])<.001 and abs(hs.Diameter-seg['diameter'])<.001
+                and str(feature.GetFeature().GetMachiningArea(face))==seg['area']=='FACES_CYLINDER_1',
+                '螺旋铣台肩切入角、孔径或深度回读异常')
+        ev.update(ramp_degrees=b.RampAngle.Value,use_model_depth=bool(b.GetFeatureGeometry().UseModelDepth),
+                  native_area=seg['area'],segment=seg,
+                  nx_type=type(op).__name__,adapter='hole_making/HOLE_MILLING')
+    for k,v in [('SOURCE',ev['stage']['template']),('SUBTYPE','HOLE_MILLING'),
+                ('HASH',ev['stage']['native_sha256']),('STEP',str(ev['index'])),('ADAPTER',ev['adapter'])]:
+        op.SetUserAttribute('XC_P4_'+k,-1,v,nx.Update.Option.Now)
+    return op
+
+
 def execute(part,nx,r,folder,state,job):
     import WorkbenchOriginal as original,WorkbenchNativeDrill as native,WorkbenchP4Recheck as qc
     rows=state['rows']
@@ -287,6 +322,27 @@ def execute(part,nx,r,folder,state,job):
         ops.append(op)
         state['operations'].append(op.Name)
         flush()
+    def cut_holes(ports):
+        for row,a,t,seg in chain:
+            if tuple(seg['axis'])!=axis or (row['kind']=='indexed_port')!=ports:continue
+            state['attempting']=a['name']
+            flush()
+            ev=dict(name=a['name'],stage=a['stage'],index=a['index'])
+            if axis!=support:seg.update(backing=list(support))
+            shoulder=a['stage']['subtype']=='HOLE_MILLING'
+            if shoulder:
+                op=bind_shoulder(local,nx,row,t,ev,seg)
+            else:
+                op=native.make(local,nx,row,t,ev,seg,prepared_axis=axis)
+            a['attempts'].append(ev)
+            keep(op,ev,t)
+            cls=folder/(op.Name+'_0.cls')
+            ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
+            ev['clsf_sha256']=qc.sha(cls)
+            if not shoulder:ev['motion_readback']=native.linear_check(cls.read_text('gb18030'),ev['segment'])
+            a['status']='CHECKED'
+            if a['index']==len(row['native']):row['status']='PATH'
+            flush()
     def mill(name,cutter,mode='rough',tags=(),feature=None):
         state['attempting']=name
         flush()
@@ -299,26 +355,41 @@ def execute(part,nx,r,folder,state,job):
             state['auxiliary'].append(ev)
             keep(p4.bind_hole(local,nx,row,tool,name,seg),ev,tool)
             return
-        ev=dict(name=name,face_tags=list(tags),region='浅凹区' if name=='REST_MARK' else REGIONS[name][0])
+        ev=dict(name=name,face_tags=list(tags),region='浅凹区' if name=='REST_MARK' else '光刀' if name.startswith('FINISH_') else REGIONS[name][0])
         if job.get('strategy')=='channel':
             ev['region']={'SRC_FRONT':'顶面找平','SRC_SIDE':'横向轮廓、圆底槽及斜面','SRC_BACK':'横孔出口面找平'}[name]
         state['auxiliary'].append(ev)
         if job.get('strategy')=='opposed':
-            ev['region']={'SRC_FRONT':'正面开粗、型腔和轮廓','REST_LANDS':'正面通孔与台肩清根',
+            ev['region']={'FINISH_FRONT':'正面底壁精修','FINISH_BACK':'反面底壁精修','SRC_FRONT':'正面开粗、型腔和轮廓','REST_LANDS':'正面局部余量清根',
                           'SRC_BACK':'反面台阶和出口','REST_BEVEL':'入口和异形内轮廓倒角精修','REST_MARK':'浅凹区及字槽试铣','REST_SHARP':'锐角浅槽分区微铣','REST_CORNER':'内斜面与直壁交角局部清根'}[name]
+            if name=='REST_LANDS' and job.get('port_routes'):
+                ev['region']='正面型腔和外形清根' if not job['port_fallback'] else '正面清根与剩余孔铣削'
         origin=local
         if job.get('strategy')=='opposed':
             row['local_links']=True
-            if name in ('REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK'):row['ipw_rest']=True
-            if name in ('REST_LANDS','SRC_BACK'):row['rest_min']=.015
+            if name.startswith('FINISH_'):
+                row.update(ipw_rest=True,rest_min=.015)
+                origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=4.0))
             if name in ('SRC_FRONT','SRC_BACK'):
-                origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=2.25))
+                row.update(allowance=job['bulk']['allowance'])
+                ev.update(rough_allowance_mm=row['allowance'])
+            if name in ('REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK'):row['ipw_rest']=True
+            if name in ('REST_LANDS','SRC_BACK'):row['rest_min']=.025
+            if name=='REST_LANDS':origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=1.5))
+            if name in ('SRC_FRONT','SRC_BACK'):
+                origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=job['bulk']['stepdown']))
         if name in ('REST_MARK','REST_SHARP'):
-            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.075,stepover=.055))
+            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.08,stepover=.08))
         if mode=='steep_finish':
-            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.022 if name=='REST_BEVEL' and job.get('strategy')=='opposed' else .016 if name=='REST_BEVEL' else .025,steep_angle=30.))
+            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.04 if name=='REST_BEVEL' and job.get('strategy')=='opposed' else .016 if name=='REST_BEVEL' else .025,steep_angle=30.))
         if name=='REST_CORNER':
             origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.025,steep_angle=30.))
+        if job.get('strategy')=='opposed':
+            rates=job['trial_rates'].get(cutter)
+            if rates:
+                require(indexed.simulation_rates(cutter,origin['cfg'])==rates,'预览进给与生成参数不符')
+                origin=dict(origin,cfg=dict(origin['cfg'],**rates))
+                ev.update(simulation_only=rates)
         keep(p4.bind(origin,nx,row,tool,name,mode),ev,tool)
     guards={Z:ctx['fixtures'][0]}
     for fixture in job['fixtures']:
@@ -347,7 +418,7 @@ def execute(part,nx,r,folder,state,job):
                         and state['original'].get('motion',{}).get('unresolved')==[]
                         and all(rest.valid(e) for e in source_entries(state)),'首轮材料或刀路检查异常')
                 return {int(t)for v in before for t,x in v['faces'].items()if x['stock']}
-            indexed.regions(job,axis,mill,intermediate)
+            indexed.regions(job,axis,mill,intermediate,lambda:cut_holes(True))
         elif axis==Z:
             mill('SRC_FRONT','D6-精')
         elif axis==BACK:
@@ -371,23 +442,7 @@ def execute(part,nx,r,folder,state,job):
             mill('SRC_SIDE','D4-精',tags=job['base'])
             bosses=[t for v in job['items']if v['kind']=='mv_boss' for t in v['face_tags'] if ctx['info'][t]['uf_type'] in (16,17)]
             mill('REST_BOSS','D2-精','steep_finish',bosses)
-        for row,a,t,seg in chain:
-            if tuple(seg['axis'])!=axis:continue
-            state['attempting']=a['name']
-            flush()
-            ev=dict(name=a['name'],stage=a['stage'],index=a['index'])
-            if axis!=support:seg.update(backing=list(support))
-            op=native.make(local,nx,row,t,ev,seg,prepared_axis=axis)
-            a['attempts'].append(ev)
-            keep(op,ev,t)
-            cls=folder/(op.Name+'_0.cls')
-            ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
-            ev['clsf_sha256']=qc.sha(cls)
-            text=cls.read_text('gb18030')
-            ev['motion_readback']=native.linear_check(text,ev['segment'])
-            a['status']='CHECKED'
-            if a['index']==len(row['native']):row['status']='PATH'
-            flush()
+        cut_holes(False)
     state['attempting']='ipw'
     flush()
     p4.verify(ctx,ops,nx,folder,'cleanup',state)

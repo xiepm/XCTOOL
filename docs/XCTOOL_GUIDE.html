@@ -12,18 +12,18 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 .screens{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 .screens figure{margin:0}.screens img{display:block;width:100%;border:1px solid #c4d3de}
 .screens figcaption{font-size:14px;color:#244f6d;margin:6px 0}
-</style><main><header><small>XCTOOL 0.9.3　/　NX 2412 CAM　/　独立版</small>
+</style><main><header><small>XCTOOL 0.9.4　/　NX 2412 CAM　/　独立版</small>
 <h1>从拖入零件到查看刀路</h1>毫米制单实体 · 当前工程生成 · NX 试算</header>
 <section><h2>只有 NX 的电脑怎么安装</h2>
 <p>需要 Windows x64、NX 2412 加工模块和许可、NX Open Python 与 NX 标准公制加工资源。实测简体中文 NX 2412.1700。无需安装其他插件、系统 Python 或编译器。</p>
 <ol><li>下载 XCTOOL 完整 ZIP，解压到本地短路径，关闭 NX。保留整个目录结构。</li>
 <li>在解压目录双击 <strong>Install.cmd</strong>。程序会校验文件、展开离线环境、检查刀库和工艺表并注册菜单。找不到 NX 时选 NX 2412 目录内的 <code>NXBIN\ugraf.exe</code>。</li>
-<li>显示安装完成后从桌面 <strong>NX 2412 - XCTOOL 0.9.3</strong> 启动。默认安装在 <code>%LOCALAPPDATA%\XC_NX_093</code>，实际路径见安装窗口。隔离安装时请运行安装目录里的 <code>StartNX.cmd</code>。</li></ol>
+<li>显示安装完成后从桌面 <strong>NX 2412 - XCTOOL 0.9.4</strong> 启动。默认安装在 <code>%LOCALAPPDATA%\XC_NX_094</code>，实际路径见安装窗口。隔离安装时请运行安装目录里的 <code>StartNX.cmd</code>。</li></ol>
 <p><a href="RESOURCES.html"><strong>打开离线资源目录</strong></a>　17 份刀库、64 种刀柄组合、40 份工艺表、12 个 PRT 模板和 23 个练习件都可在本机查找。首次无需导入。解压目录中的 <code>Check.cmd</code> 检查安装包，安装目录中的同名脚本检查实际资源。</p>
 <p>从“特征与工艺”选择刀具库和工序模板。首次未指定工况时使用 <strong>XCWB_V9_Complex</strong> 与吸盘外形、V9 复杂吸盘框槽、孔工艺。未改动的配套库可从新包恢复，个人修改与任务请自行备份。</p></section>
 <section><h2>第一次使用自己的零件</h2>
 <nav><b>打开 STEP / PRT</b> → <b class="on">XCTOOL 自动编程</b> → <b>选择机床</b> → <b>核对零点</b> → <b>确认工序</b> → <b>检查刀路</b></nav>
-<ol><li>把 <a href="../examples/quick/NEST.step">NEST.step</a> 复制到可写目录，使用桌面上的 <strong>NX 2412 - XCTOOL 0.9.3</strong> 启动。在空白 NX 中把文件拖到“发现中心”右侧的空白标签栏，或用“文件 → 打开”。已有工程时不要拖入模型图形区，NX 可能进入装配对齐。</li>
+<ol><li>把 <a href="../examples/quick/NEST.step">NEST.step</a> 复制到可写目录，使用桌面上的 <strong>NX 2412 - XCTOOL 0.9.4</strong> 启动。在空白 NX 中把文件拖到“发现中心”右侧的空白标签栏，或用“文件 → 打开”。已有工程时不要拖入模型图形区，NX 可能进入装配对齐。</li>
 <li>等待实体出现，点 <strong>XC工作台 → XCTOOL 自动编程</strong>。选择机床，四轴还要选回转轴。三轴和四轴 C 以 +Z 为刀轴，四轴 A 在 YZ 平面转位，四轴 B 在 XZ 平面转位，五轴按 3+2 定轴试算。</li>
 <li>默认<strong>仅当前装夹</strong>。允许人工翻面时才选<strong>首装及翻面试算</strong>。确认后进入加工，按零件公差检查并优化面，创建缺失的工件、毛坯和安全平面。新件四周与顶部各留 1 mm，底面留 0，安全平面高于毛坯 10 mm。已有合适的几何绑定将沿用。</li>
 <li>核对毛坯顶面推荐的中心点。可点击青色球改选。点“确定”后查看已匹配的工序。若已有明确基准可直接进入预览。</li>
@@ -39,7 +39,7 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 <figure><a href="xc066/nest_cam.png"><img src="xc066/nest_cam.png" alt="5　同一工作部件生成 14 道工序"></a><figcaption>5　同一工作部件生成 14 道工序</figcaption></figure>
 <figure><a href="xc066/nest_result.png"><img src="xc066/nest_result.png" alt="6　核对初检和独立三维复查结果"></a><figcaption>6　核对初检和独立三维复查结果</figcaption></figure>
 </div></section>
-<section><h2>0.9.3 正反面联动试算</h2>
+<section><h2>0.9.4 正反面联动试算</h2>
 <p>用未编程的毫米制单实体副本，点 <strong>XC工作台 → XCTOOL 自动编程</strong>。按实际轴数选择机床。需要人工翻面时，选“允许翻面与侧向另装试算”。确认第一装夹和推荐零点，在预览核对 V9 刀库、台肩、孔深和背面出口。只有目标面、通孔和反面台阶均满足条件的零件才应用这组策略。</p>
 <p>点“生成到当前工程”。工序导航器的程序顺序中，OP10_FRONT 为正面，OP20_BACK 为翻面。两组在同一工件上计算，翻面后仍需重新找正。选中工序后用“显示刀轨”检查。按刀具直径、斜面深度、转角和前序在制品分配清根与刻字。NX 预计工时不含实际换装。</p>
 <p>在“查看本批检查报告”中核对两档原始偏移命中、近边界复核和未决项。偏移点越过相邻字壁时会触发额外检查，原始值保留。对测线逐段做实体包容及双向距离核查，并检查直边和曲线端点。未决项、网格开边或工序警告需单独处理。两档检查针对同一网格，不能相加。0.06 mm 与 0.18 mm 是仿真探测偏移，不代表图纸公差。</p>
@@ -54,7 +54,7 @@ li{margin-bottom:9px}.field{border:1px solid #83b7d1;padding:5px 10px;border-rad
 <section><h2>可选练习　使用 CONTROL 教学副本</h2>下面的例子带有预先配置的加工环境，也可按需手动调整。</section>
 <section><h2>01　启动并准备教学件</h2>
 <nav><b class="on">XC工作台</b> → <b>XC工作台</b> → <b>输入准备</b> → <b>打开教学示例</b></nav>
-<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.9.3</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
+<ol><li>使用安装后桌面上的 <strong>NX 2412 - XCTOOL 0.9.4</strong> 启动。打开顶部同名选项卡，再点最左侧的工作台图标。</li>
 <li>工作台会自动进入加工。如果 NX 提示初始化，请先完成加工环境设置。若左侧切到了工序导航器，再点顶部的工作台图标。</li>
 <li>点工作台底部的 <strong>保存</strong>，保存当前教学副本。使用自己的模型时，先另存副本，核对 WORKPIECE、毛坯、MCS 与安全平面。</li></ol></section>
 <section><h2>02　核对已确认的资源</h2><table><tr><th>教学件绑定</th><th>名称</th></tr>

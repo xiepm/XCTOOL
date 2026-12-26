@@ -79,14 +79,31 @@ def verify(root,prt,batch,out):
                 row['builder']=type(builder).__name__
                 require(row['builder']==op.GetStringUserAttribute('XC_PARAMETRIC_BUILDER',-1)
                         ==ev['native_builder'],op.Name+' 构建器绑定变化')
-                if op.Name in ('REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK'):
-                    if op.Name=='REST_LANDS':
-                        import complex_cam as cc
-                        e=builder.NonCuttingBuilder.EngageClosedAreaBuilder
-                        require(e.HeightFrom==nx.CAM.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel,'进刀参考层变化')
-                        cc._core._length_readback(e,'HeightBuilder',1.,nx.CAM,True)
+                import complex_cam as cc
+                if op.Name.startswith('REST_FLAT_') or ev.get('ramp_degrees'):
+                    require(builder.DepthPerRevolution==nx.CAM.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle
+                            and abs(builder.RampAngle.Value-1.)<1.e-6,op.Name+' 螺旋切入角变化')
+                if op.Name=='REST_BEVEL':
+                    params=nx.UF.UFSession.GetUFSession().Param
+                    require(params.AskIntValue(op.Tag,350)==3 and abs(params.AskDoubleValue(op.Tag,384)-.75)<1.e-6,
+                            '倒角层间连接模式或斜坡角已变更')
+                    cc._core._length_readback(builder.NonCuttingBuilder.EngageOpenAreaBuilder,'MinClearanceBuilder',1.,nx.CAM,True)
+                if op.Name in ('SRC_FRONT','FINISH_FRONT','REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK','FINISH_BACK'):
+                    e=builder.NonCuttingBuilder.EngageClosedAreaBuilder
+                    require(e.HeightFrom==nx.CAM.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel,'进刀参考层变化')
+                    require(abs(e.HelicalRampAngleBuilder.Value-1.)<1.e-6,'封闭区螺旋进刀角变化')
+                    require(builder.CutParameters.CutOrder==nx.CAM.CutParametersCutOrderTypes.DepthFirst,'切削次序变化')
+                    dia=next(t for t in state['tools'] if t['source_id']==uid)['parameters']['TlDiameterBuilder']
+                    cc._core._length_readback(e,'HeightBuilder',min(.45,dia*.13),nx.CAM,True)
+                    for value in (builder.CutParameters.WallStock.Value,builder.CutParameters.FloorStock.Value):
+                        require(abs(value-ev.get('rough_allowance_mm',0.))<1.e-6,op.Name+' 余量变化')
+                    if ev.get('simulation_only'):
+                        rates=ev['simulation_only']
+                        for k,field in [('cut_feed','FeedCutBuilder'),('spindle_rpm','SpindleRpmBuilder'),('approach_feed','FeedEngageBuilder')]:
+                            require(abs(getattr(builder.FeedsBuilder,field).Value-rates[k])<1.e-6,op.Name+' 转速进给变化')
+                if op.Name in ('REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK','FINISH_FRONT','FINISH_BACK'):
                     require(str(builder.CutParameters.IpwType)=='2' and builder.CutParameters.CheckIpwCollisions,op.Name+' IPW绑定变化')
-                if op.Name in ('SRC_FRONT','REST_LANDS','REST_BEVEL','REST_CORNER','REST_MARK','REST_SHARP','SRC_BACK'):
+                if op.Name in ('SRC_FRONT','REST_LANDS','REST_BEVEL','REST_CORNER','REST_MARK','REST_SHARP','SRC_BACK','FINISH_FRONT','FINISH_BACK'):
                     n=builder.NonCuttingBuilder
                     require(n.CollisionCheck and n.InitialType==nx.CAM.NcmPlanarBuilder.InitialTypes.Clearance and n.FinalType==nx.CAM.NcmPlanarBuilder.FinalTypes.Clearance and n.TransferBetweenRegionsBuilder.Type==nx.CAM.NcmTransfer.TransferTypes.LowestSafeZ,op.Name+' 连接设置变化')
                 if ev.get('derived_from'):

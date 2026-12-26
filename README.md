@@ -1,8 +1,14 @@
-# XCTOOL 0.9.3 · NX 2412 独立版
+# XCTOOL 0.9.4 · NX 2412 独立版
 
-## 0.9.3 双面加工
+## 0.9.4 双面加工
+
+[工程师评审与 NX 工艺复核清单](docs/PROCESS_REVIEW.md)涵盖进刀、留量、精加工、选刀和空刀复核。
 
 打开未编程的毫米制单实体，点 **XC工作台 → XCTOOL 自动编程**。对有正面型腔、台肩通孔、反向台阶和盲孔的板类件，按实际轴数选择机床，允许翻面时选择“允许翻面与侧向另装试算”。核对推荐零点、V9 刀库与工序，再生成到当前工程。符合条件的几何建立 OP10_FRONT 和 OP20_BACK，在同一份毛坯上连续模拟。换面需要重新找正。
+
+对满足条件的双面板件，按粗铣可用宽度、刃长与预计行程比较 V9 粗刀。粗、精刀分开，按工程配置留量。完整环形通孔按出口深度、钻头直径和刃长选择钻削，台肩单独螺旋铣削。补充规格来自 [Dormer Pramet R100 刀具目录](https://api.dormerpramet.com/medias/SOLID-CARBIDE-DRILLS-2023-EN.pdf?context=bWFzdGVyfHJvb3R8NDIxOTgzMXxhcHBsaWNhdGlvbi9wZGZ8YURjNEwyZzNNQzg0T1RrMU1qY3pNekV3TWpNNEwxTlBURWxFSUVOQlVrSkpSRVVnUkZKSlRFeFRJREl3TWpNZ1JVNHVjR1JtfGNmZDU2NWMyMzI2MGI0ZWEzOWMxOTVjNTQyN2FlOGM4MDgwMDcwZWE3YzlkYTQ3OTg3MmE4MzA5NGYxOGVjY2Q#page=42)，仅表示目录尺寸可用。非等径、缺刀或不适用的孔要单独核对。浅槽与疑似刻字保留原几何。
+
+**仅限 NX 工时试算。** 双面策略遇到原始默认值 S3000、切削 F600、接近 F150、退刀 F600 时，按预览显示的 V9 对照参数估时。与默认值完全相同的手填参数也会触发这项处理。自定义数值不同则沿用配置。估算不包含换装和实测节拍，材料、刀具负载、进刀限值和实物夹具仍须核实。切勿把试算工程直接用于机床。
 
 自动补加工按前序在制品和目标面筛选区域。对有横向直壁的凹入斜面、浅槽和锐角刻字，按深度和角度选择清根范围。目录刀具采用 [NS TOOL MHR230](https://www.ns-tool.com.cn/Data/ns-tool/upload/file/20241122/MHR230.pdf#page=1) 和 [MSE230](https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2409_1_CN.pdf#page=109) 的名义尺寸。实际库存、装夹和材料切削参数需核实。
 
@@ -59,7 +65,7 @@
 
 直接点 **XCTOOL 自动编程** 也会在识别前优化面，无需先打开预览。生成后看 **查看本批检查报告 → 全部方向的特征与实际工序**。逐项核对方向、入口、相交关系、工序号和暂缓原因。单面查询失败会保留原始记录。面全部归属不保证能在当前机床上全部加工。
 
-已有 0.9.2 安装时，请从新解压的目录运行 `Install.cmd -Isolated -Destination D:\XC092Pose`，使用未占用的短英文目录，然后双击新目录里的 `StartNX.cmd`。旧目录和已打开的 NX 会话不会自动更新。
+已有 0.9.3 等旧版时，请从新解压的目录运行 `Install.cmd -Isolated -Destination D:\XC094`，使用未占用的短英文目录，然后双击新目录里的 `StartNX.cmd`。旧目录和已打开的 NX 会话不会自动更新。
 
 **0.9.2 机床与装夹更新**　新件先选机床和装夹范围，确认后再准备毛坯、推荐零点和匹配工艺。切换机床请使用无工序副本，已有刀路的原位重算保留原设置。未绑定实机型号，结果仅用于 NX 试算。
 
@@ -80,7 +86,7 @@
 1. 确认 NX 的加工许可可用，NX Open Python、批处理程序和公制 CAM 标准资源已安装。实测环境为简体中文 NX 2412.1700。只有建模模块时，需要先补装 NX 加工组件。使用 STEP 时还要能在 NX 里打开 STEP。
 2. 从上方链接或 **Code → Download ZIP** 取得整包，解压到本地短路径，例如 `D:\XCSetup`。进入能看到 `Install.cmd` 的目录。请保留全部子目录，单独复制 DLL 无法运行。
 3. 关闭 NX，双击 **Install.cmd**。程序先校验文件，再自动寻找 NX、展开离线环境、检查刀库和工艺表，最后注册菜单。找不到 NX 时，选本机 NX 2412 的 `NXBIN\ugraf.exe`。若 Windows 阻止网络来源脚本，请按单位部署规则核验来源与运行权限。
-4. 出现“安装完成”后，从桌面 **NX 2412 - XCTOOL 0.9.3** 启动。功能区应有 **XC工作台 → XCTOOL 自动编程**。打开安装目录的 **docs\XCTOOL_GUIDE.html** 看操作图，**docs\RESOURCES.html** 可以离线搜索每份刀库、工艺表、规则、刀柄及试件。
+4. 出现“安装完成”后，从桌面 **NX 2412 - XCTOOL 0.9.4** 启动。功能区应有 **XC工作台 → XCTOOL 自动编程**。打开安装目录的 **docs\XCTOOL_GUIDE.html** 看操作图，**docs\RESOURCES.html** 可以离线搜索每份刀库、工艺表、规则、刀柄及试件。
 
 **自检**　解压目录中的 `Check.cmd` 可在安装前独立校验整包。安装目录中同名文件检查实际安装内容、私有 Python 和默认资源绑定。缺件时按错误里的路径检查解压结果。自检不会生成刀路，也不会验证 NX 许可。
 
@@ -144,9 +150,9 @@
 
 ## 安装位置、维护与移除
 
-默认目录为 `%LOCALAPPDATA%\XC_NX_093`，含空格、非 ASCII 文字等不适合 NX 菜单路径的情况会改用系统盘下的短目录。可用 `Install.cmd -Destination D:\XC092 -NxRoot "D:\Program Files\Siemens\NX2412"` 指定新路径。桌面快捷方式指向安装目录中的 `StartNX.cmd`。安装程序优先沿用已有的 UGII_USER_DIR，未设置时创建本用户专用目录。它只写入带独立名称的菜单和功能区文件。建议在解压目录外安装。
+默认目录为 `%LOCALAPPDATA%\XC_NX_094`，含空格、非 ASCII 文字等不适合 NX 菜单路径的情况会改用系统盘下的短目录。可用 `Install.cmd -Destination D:\XC092 -NxRoot "D:\Program Files\Siemens\NX2412"` 指定新路径。桌面快捷方式指向安装目录中的 `StartNX.cmd`。安装程序优先沿用已有的 UGII_USER_DIR，未设置时创建本用户专用目录。它只写入带独立名称的菜单和功能区文件。建议在解压目录外安装。
 
-如果已经安装较早的 0.9.2 试验包，原安装目录可能提示已有不同版本。保留旧工程，使用新目录独立安装。在解压根目录的 PowerShell 运行 `.\Install.cmd -Isolated -Destination D:\XC_NX_093_clean`，该目录需尚未使用。安装后从 `D:\XC_NX_093_clean\StartNX.cmd` 启动，原快捷方式仍指向旧版本。
+如果已经安装较早的 0.9.2 试验包，原安装目录可能提示已有不同版本。保留旧工程，使用新目录独立安装。在解压根目录的 PowerShell 运行 `.\Install.cmd -Isolated -Destination D:\XC_NX_094_clean`，该目录需尚未使用。安装后从 `D:\XC_NX_094_clean\StartNX.cmd` 启动，原快捷方式仍指向旧版本。
 
 - 无菜单时，检查是否运行了正确的 NX 版本和桌面快捷方式。企业部署的 NX 可能有单独的菜单目录策略。
 - 教学副本和任务记录在 `%LOCALAPPDATA%\XCtoolPortable` 下，整件报告在安装目录的 `runtime\xc\reports\P4` 下。跨电脑请重新选择和预览，旧任务记录绑定了原路径。

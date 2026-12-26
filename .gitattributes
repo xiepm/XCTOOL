@@ -16,6 +16,7 @@ examples/regions/*.step binary
 *.ms binary
 *.dlx -text
 *.html text eol=lf
+docs/PROCESS_REVIEW.md text eol=lf
 payload.sha256 text eol=lf
 scripts/register.ps1 -text
 scripts/uninstall.ps1 -text

@@ -443,7 +443,7 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.9.3　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.9.4　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
 {detail}<section><b>原始偏移探测</b>　{escape(summary)}

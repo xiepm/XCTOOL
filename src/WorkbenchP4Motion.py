@@ -12,6 +12,31 @@ def numbers(text):
     if not all(map(math.isfinite,a)):raise ValueError('CLSF non-finite coordinate')
     return a
 
+def bevel_links(lines):
+    """Check NX Z-level interpolation in local XYZ (linear CLSF colour 36).
+
+    This checks the programmed chord, not actual contact or a cutter rating.
+    An arc's chord is no longer than its projection and bounds slope above.
+    """
+    level=False
+    last=None
+    count=0
+    maximum=0.
+    for line in lines:
+        if line.startswith('PAINT/COLOR,'):
+            level=line.strip()=='PAINT/COLOR,36'
+        if not line.startswith('GOTO/'):continue
+        point=numbers(line[5:])[:3]
+        if len(point)!=3:raise ValueError('缺少倒角刀位坐标')
+        if level and last and point[2]<last[2]:
+            slope=math.degrees(math.atan2(last[2]-point[2],math.dist(last[:2],point[:2])))
+            if slope>1.:raise ValueError('倒角层间下降过陡 %.3f°'%slope)
+            maximum=max(slope,maximum)
+            count+=1
+        last=point
+    return dict(descending_chords=count,max_degrees=maximum if count else None)
+
+
 def spiral_finish(lines,start,end,center,rad,depth):
     """NX helical entry plus spiral. Require an uninterrupted closed finish orbit
     of four quarter turns at the programmed radius and floor. No inferred arc direction.
@@ -446,10 +471,12 @@ def inspect(path,state,bounds):
                            and 'CUTCOM/LEFT,0,XYPLAN'in lines)
             load=saved_load if archived_hole else modal_load
             if (state.get('multiside',{}).get('strategy')=='opposed'
-                    and name in ('SRC_FRONT','REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK')
+                    and name in ('SRC_FRONT','FINISH_FRONT','REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK','FINISH_BACK')
                     and repeated_rest_path(lines)):
                 raise ValueError('整段刀路重复输出，需重新计算 '+name)
             checks[name]=inspect_block(lines,library[tool.upper()],bounds,segments.get(name),state['fixture']['gap_mm'],csv.get(name),load,archived)
+            if name=='REST_BEVEL' and state.get('multiside',{}).get('bulk'):
+                checks[name]['level_links']=bevel_links(lines)
             if pair and name not in csv and (not checks[name]['clear']
                     or not checks[name].get('nominal_centerline') or not checks[name].get('within_flute',True)
                     or not checks[name].get('axis_match',True) or not checks[name].get('reached',True)):

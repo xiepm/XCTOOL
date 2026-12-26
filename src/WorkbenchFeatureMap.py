@@ -304,6 +304,10 @@ def opposed_completion(job):
     lines=['正反面合并 %d 项 · %d 项关联刀路 · %d 项两档采样未见偏差'%(
         len(ids),sum(bool(links.get(i))for i in ids),sum(job['confirmed'].get(i,False)for i in ids)),
         '入口至出口复核 %d 孔 · 正面型腔与反面台阶共用一份毛坯'%len(job['large'])]
+    if job.get('bulk'):
+        b=job['bulk']
+        lines.append('%s 留 %.3g mm → %s 精修 · 底孔优先钻削 %d 处'%(b['rough'],b['allowance'],b['finish'],len(job['port_routes'])))
+        if job['trial_rates']:lines.append('V9 参考工时试算 · 未核实材料、进刀能力和库存，禁止直接上机')
     refs=job.get('reference_checks',[])
     if refs:lines.append('基准面 %d / %d 双档采样未见偏差 · 不另计工序'%(sum(x['clear']for x in refs),len(refs)))
     if job['marks']:lines.append('浅凹区 %d 处 · 其中锐角 %d 处 · 目录刀具与刻字精度待核实'%(len(job['marks']),len(job.get('sharp_marks',[]))))

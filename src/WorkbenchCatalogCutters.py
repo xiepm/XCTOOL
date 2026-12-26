@@ -15,6 +15,23 @@ def require(flag,message):
     if not flag:raise ValueError(message)
 
 
+# Dormer Pramet, Solid Carbide Drills 2023, R100 (two-flute, 120 deg).
+R100='https://api.dormerpramet.com/medias/SOLID-CARBIDE-DRILLS-2023-EN.pdf?context=bWFzdGVyfHJvb3R8NDIxOTgzMXxhcHBsaWNhdGlvbi9wZGZ8YURjNEwyZzNNQzg0T1RrMU1qY3pNekV3TWpNNEwxTlBURWxFSUVOQlVrSkpSRVVnUkZKSlRFeFRJREl3TWpNZ1JVNHVjR1JtfGNmZDU2NWMyMzI2MGI0ZWEzOWMxOTVjNTQyN2FlOGM4MDgwMDcwZWE3YzlkYTQ3OTg3MmE4MzA5NGYxOGVjY2Q#page=42'
+PORT_DRILLS={'R1003.6':(3.6,39.,70.),'R1005.1':(5.1,52.,86.)}
+
+
+def port_drill(diameter,depth):
+    """Supplement a proven through port only. Never round a missing size up."""
+    require(math.isfinite(depth) and depth>0.,'无效底孔深度')
+    for code,(d,fl,_) in PORT_DRILLS.items():
+        if abs(diameter-d)<1.e-6:
+            t=spec(code)
+            tip=d*.5/math.tan(math.radians(t['point_angle']*.5))
+            require(depth+tip+.2<fl,'通孔钻头刃长不足')
+            return t,tip
+    raise ValueError('没有匹配的补充通孔钻头')
+
+
 def spec(code):
     if code=='08-00100-00020':
         # NS TOOL MSE230. Bound the tapered transition by the full shank.
@@ -33,6 +50,11 @@ def spec(code):
                sourcekind='micro',builder='CreateMillToolBuilder',subtype='MILL',
                dimensions_mm=dict(D=.3,FL=.4,L=45.,R=0.),shank=4.,teeth=2,stickout=20.,
                reach_mm=6.,neck_diameter_mm=.28,neck_deg=12.,transition_model='relieved_neck_full_shank')
+    elif code in PORT_DRILLS:
+        d,fl,length=PORT_DRILLS[code]
+        a=dict(name='DORMER_'+code,source=R100,sourcekind='drill',family='drill',
+               builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=d,FL=fl,L=length,R=0.),point_angle=120.,shank=d,teeth=2,stickout=fl+5.)
     elif code=='899840':
         # Manufacturer decimal dimensions, not the rounded fractional labels.
         a=dict(name='HARVEY_899840',source='https://www.harveytool.com/products/tool-details-899840',
@@ -88,7 +110,7 @@ def spec(code):
     return a
 
 
-CODES=('08-00100-00020','08-00200-03060','08-00200-01003','8712500','A0028_8','8706600','899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
+CODES=tuple(PORT_DRILLS)+('08-00100-00020','08-00200-03060','08-00200-01003','8712500','A0028_8','8706600','899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
 
 
 def stacked(segs):

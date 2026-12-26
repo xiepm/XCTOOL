@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 if (-not $NxUserDir -or -not (Test-Path -LiteralPath $NxUserDir -PathType Container)) { throw 'Pass -NxUserDir.' }
 $root=Split-Path -Parent $PSScriptRoot
-$owner='! XCTOOL Portable v0.9.3'
+$owner='! XCTOOL Portable v0.9.4'
 $command='XCWB_PORTABLE_OPEN'
 $files=[ordered]@{}
 $preserved=@{}
@@ -55,7 +55,7 @@ foreach($key in $files.Keys){
     $path=Join-Path $NxUserDir $key
     if(Test-Path -LiteralPath $path){
         $header=Get-Content -LiteralPath $path -TotalCount 1
-        if(!$Uninstall -and $header -match '^! XCTOOL Portable v0\.(?:6\.(?:8|9|10)|[78]\.0|9\.[0123])$'){
+        if(!$Uninstall -and $header -match '^! XCTOOL Portable v0\.(?:6\.(?:8|9|10)|[78]\.0|9\.[01234])$'){
             # Retain the workstation's additional buttons, labels and providers.
             # Never bring them into a clean install. Only retarget our own actions.
             $previous=[IO.File]::ReadAllText($path,[Text.Encoding]::GetEncoding(936))
@@ -76,7 +76,7 @@ foreach($key in $files.Keys){
                 }
             }
         }
-        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5','! XCTOOL Portable v0.6.6','! XCTOOL Portable v0.6.7','! XCTOOL Portable v0.6.8','! XCTOOL Portable v0.6.9','! XCTOOL Portable v0.6.10','! XCTOOL Portable v0.7.0','! XCTOOL Portable v0.8.0','! XCTOOL Portable v0.9.0','! XCTOOL Portable v0.9.1','! XCTOOL Portable v0.9.2'))){throw "Not an XCTOOL Portable file: $path"}
+        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5','! XCTOOL Portable v0.6.6','! XCTOOL Portable v0.6.7','! XCTOOL Portable v0.6.8','! XCTOOL Portable v0.6.9','! XCTOOL Portable v0.6.10','! XCTOOL Portable v0.7.0','! XCTOOL Portable v0.8.0','! XCTOOL Portable v0.9.0','! XCTOOL Portable v0.9.1','! XCTOOL Portable v0.9.2','! XCTOOL Portable v0.9.3'))){throw "Not an XCTOOL Portable file: $path"}
     }
 }
 foreach($key in $files.Keys){
