@@ -63,7 +63,10 @@ def verify_result(ctx,result,ops):
         import WorkbenchMultiside as multi
         from WorkbenchCurrent import source_entries
         job=result['multiside']
-        fixtures=multi.setups(ctx,job['axes'][-1])
+        if job.get('strategy'):
+            import WorkbenchIndexed as indexed
+            fixtures=indexed.placements(ctx,job['axes'],job.get('separate',()))
+        else:fixtures=multi.setups(ctx,job['axes'][-1])
         if not fixtures or len(job['fixtures'])!=len(fixtures):raise ValueError('装夹方案变化')
         by_name={e['name']:e for e in source_entries(result)}
         for f,v in zip(job['fixtures'],fixtures):
@@ -72,7 +75,7 @@ def verify_result(ctx,result,ops):
             ev=by_name[op.Name]
             f,=[s for s in job['fixtures']if s['axis']==ev['axis'] and s['guard_tag']==ev['guard_tag']]
             if math.dist(records[op.Name]['axis'],f['axis'])>1.e-6:raise ValueError('刀位与定轴方向不一致')
-            if f['station']==3:manual[op.Name]=f['support']
+            if tuple(f['support']) not in (Z,BACK):manual[op.Name]=f['support']
     for op in ops:
         rec=records.get(op.Name,{})
         axis=rec.get('axis')

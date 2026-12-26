@@ -92,9 +92,9 @@ def verify(folder,phase,state):
     import WorkbenchRecut as rest
     import WorkbenchPaths as paths
     import os,subprocess
-    holes=list(state.get('regions',{}).get('slots',[]))
+    holes=list(state.get('regions',{}).get('slots',[]))+list(state.get('multiside',{}).get('ports',[]))
     for row in state['rows']:
-        if row['kind'] in ('through_bore','radial_through_bore','inclined_through_bore','stepped_through_bore','countersunk_through_bore'):
+        if row['kind'] in ('through_bore','interrupted_through_bore','radial_through_bore','inclined_through_bore','stepped_through_bore','countersunk_through_bore'):
             seg=min(row['segments'],key=lambda q:q['diameter'])
             port=dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')})
             if state.get('multiside') and row['kind']=='radial_through_bore':
@@ -105,19 +105,35 @@ def verify(folder,phase,state):
                     raise ValueError('横孔出入口面或深度不一致')
                 port['exit_mm']=seg['depth']+.15
             holes.append(port)
+    galleries=[]
+    if state.get('multiside',{}).get('strategy')=='channel':
+        for r in state['rows']:
+            if r['kind']!='indexed_stepped_bore':continue
+            d=r['dimensions']
+            # Axial core up to the last sampled plane. The floor itself is
+            # checked by the paired stock and missing-material probes.
+            galleries.append(dict(feature_id=r['feature_id'],axis=d['access_axis'],
+                center=d['entry_center_mm'],diameter=d['second_diameter_mm'],exit_mm=d['depth_mm']-rest.FINE))
+        if not galleries:raise ValueError('缺少纵向深孔复查依据')
     if not holes:raise ValueError('未找到待查通孔')
     sub=Path(folder)/phase
     spec=sub/'passages.json'
-    spec.write_text(json.dumps(dict(holes=holes,margin_mm=rest.FINE)),'utf8')
+    spec.write_text(json.dumps(dict(holes=holes+galleries,margin_mm=rest.FINE)),'utf8')
     output=subprocess.run([str(paths.PYTHON),str(Path(__file__).resolve()),str(spec)],
         cwd=sub,env={**os.environ,'PYTHONHOME':'','PYTHONPATH':''},creationflags=0x08000000,
         capture_output=True,timeout=180)
     if output.returncode:raise ValueError(output.stderr.decode('utf8','replace')[-480:])
     result=json.loads((sub/'passage_results.json').read_bytes())
     if (result['mesh_sha256']!=state[phase]['mesh']['file_sha256'] or
-        [v['feature_id'] for v in result['holes']]!=[v['feature_id'] for v in holes]):
+        [v['feature_id'] for v in result['holes']]!=[v['feature_id'] for v in holes+galleries]):
         raise ValueError('贯通检查与本批网格或孔位不一致')
-    return result['holes']
+    if galleries:
+        verified=result['holes'][len(holes):]
+        for p,g in zip(verified,galleries,strict=True):
+            p['checked_mm']=g['exit_mm']
+        state.setdefault('gallery_check',{})[phase]=verified
+        if not all(p['passed']for p in verified):raise ValueError('纵向深孔存在残芯或孔径不足')
+    return result['holes'][:len(holes)]
 
 
 if __name__=='__main__':

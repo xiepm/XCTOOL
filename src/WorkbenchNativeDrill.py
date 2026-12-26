@@ -23,6 +23,9 @@ def make(ctx,nx,row,t,event,seg,*,prepared_axis=None):
     op=oc.Create(ctx['program'],ctx['drill_method'],ctx['tools'][t['selected_id']],local['wp'],
                  'hole_making',kind,nx.CAM.OperationCollection.UseDefaultName.FalseValue,event['name'])
     setup.SetTemplateStatus([op],False,False)
+    pilot=seg.get('pilot_cylinder_mm',0.)
+    programmed_depth=seg['depth']-pilot
+    require(0<=pilot<seg['depth'],'导向段深度不符')
     origin=seg['center']
     safe=sum(ctx['bounds'][j+(3 if x>0 else 0)]*x for j,x in enumerate(axis))
     top=max(c['stock_top'],c['stock_side'])
@@ -40,18 +43,18 @@ def make(ctx,nx,row,t,event,seg,*,prepared_axis=None):
         fg.UseModelDepth=False
         b.ControlPointOffset=nx.CAM.HoleDrillingBuilder.ControlPointOffsetType.NotSet
         b.HoleDepthType=nx.CAM.HoleDrillingBuilder.HoleDepthTypes.Rule
-        cc._core._value(b,'HoleDepth',seg['depth'])
+        cc._core._value(b,'HoleDepth',programmed_depth)
         b.PredefinedDepth.Status=True
         b.PredefinedDepth.Type=nx.CAM.DimensionRule.Types.Value
-        b.PredefinedDepth.Value=seg['depth']
-        b.CuttingParameters.TopOffset.Distance=max(3.,top+2.)
+        b.PredefinedDepth.Value=programmed_depth
+        b.CuttingParameters.TopOffset.Distance=max(3.,top+2.)+pilot
         b.CycleTable.MotionOutput=nx.CAM.Cycle.MotionOutputTypes.SingleMoves
         cc._core._commit(b)
     with cc._core._builder(oc.CreateHoleDrillingBuilder(op)) as b:
         item,=b.GetFeatureGeometry().GeometryList.GetContents()
         require(item.GetFeature().GetMachiningArea(face)==area and b.GetToolDrivePoint()=='SYS_CL_TIP'
                 and b.CycleTable.MotionOutput==nx.CAM.Cycle.MotionOutputTypes.SingleMoves
-                and abs(b.HoleDepth.Value-seg['depth'])<1.e-6,'NX 孔段、控制点或深度回读失败')
+                and abs(b.HoleDepth.Value-programmed_depth)<1.e-6,'NX 孔段、控制点或深度回读失败')
     for k,v in [('FEATURE',row['feature_id']),('RULE',row['rule']),('SOURCE',event['stage']['template']),
                 ('SUBTYPE',sub),('HASH',event['stage']['native_sha256']),('STEP',str(event['index'])),
                 ('ADAPTER','hole_making/'+kind)]:

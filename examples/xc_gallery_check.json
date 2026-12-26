@@ -1,0 +1,18 @@
+[
+  {
+    "feature_id": "GEO_38728_38730_38740_38747_38754_38785_38804_38805_38806",
+    "diameter_mm": 8.0,
+    "clear_diameter_mm": 7.9968339243581426,
+    "radial_margin_mm": 0.06,
+    "passed": true,
+    "checked_mm": 324.94
+  },
+  {
+    "feature_id": "GEO_38762_38790_38792_38795_38796_38798_38800_38801_38802_38803",
+    "diameter_mm": 8.000000000000002,
+    "clear_diameter_mm": 7.9962364822043535,
+    "radial_margin_mm": 0.06,
+    "passed": true,
+    "checked_mm": 324.94
+  }
+]

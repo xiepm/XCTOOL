@@ -34,7 +34,7 @@ def verify(root,prt,batch,out):
     names=info['operations']
     entries={v['name']:v for v in wc.source_entries(state)}
     report.update(source_sha256=sha(batch/'stages.json'),operations=names,checks={})
-    require('multiside' in state and names and set(names)==set(entries) and names==state['operations'],
+    require(('multiside' in state or 'regions' in state) and names and set(names)==set(entries) and names==state['operations'],
             '批次绑定不符')
     part,ls=s.Parts.OpenBaseDisplay(str(prt))
     ls.Dispose()

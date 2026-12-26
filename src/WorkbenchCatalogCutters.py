@@ -22,6 +22,24 @@ def spec(code):
                sourcekind='slot',builder='CreateTToolBuilder',subtype='T_CUTTER',
                dimensions_mm=dict(D=19.05,FL=2.3622,L=78.5622,R=0.),shank=6.35,teeth=10,
                max_radial_mm=6.096,stickout=35.)
+    elif code=='A0028_8':
+        a=dict(name='DORMER_A002_D8_8',source='https://www.mscdirect.co.uk/dormer-pramet-8-8mm-hss-tin-tipped-jobber-drill-a002-hss-00100a',
+               sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=8.8,FL=81.,L=125.,R=0.),point_angle=118.,shank=8.8,teeth=2,stickout=86.)
+    elif code=='CUSTOM_FLAT_D8':
+        # A requested envelope, not a stock SKU. The source documents the
+        # nose geometry only. FL models head + tube, not a 400 mm cutting edge.
+        a=dict(name='CUSTOM_D8_FLAT_GUN',source='https://dmetool.com/technical-support-2/all-about-gundrilling/nose-geometries-chip-breakers/',
+               sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=8.,FL=400.,L=450.,R=0.),point_angle=180.,shank=8.,teeth=1,stickout=405.)
+    elif code=='8712500':
+        a=dict(name='OSG_ADO15D_D5',source='https://www.osg.co.jp/en/media_dl/flier/file/n_116.pdf#page=28',
+               sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=5.,FL=90.,L=140.,R=0.),point_angle=140.,shank=6.,teeth=2,stickout=95.)
+    elif code=='8706600':
+        a=dict(name='OSG_ADO20D_D6',source='https://osgcanada.com/8706600/',
+               sourcekind='drill',family='drill',builder='CreateDrillStdToolBuilder',subtype='STD_DRILL',
+               dimensions_mm=dict(D=6.,FL=140.,L=190.,R=0.),point_angle=140.,shank=6.,teeth=2,stickout=145.)
     elif code=='9055010083000':
         # DIN 335 90-degree countersink. NX STD_DRILL is referenced to the
         # theoretical point. The truncated 2 mm tip stays in the prior hole.
@@ -48,11 +66,12 @@ def spec(code):
                shank=20.,teeth=2,stickout=86.)
     else:raise ValueError('未知补充刀具 '+str(code))
     a.update(catalog_code=code,inventory='CATALOG_NOT_MEASURED',library_sha256=V9)
+    if code.startswith('CUSTOM_'):a.update(inventory='CUSTOM_UNVERIFIED')
     a['selected_id']='catalog:'+code+':'+hashlib.sha256(json.dumps(a,sort_keys=True).encode()).hexdigest()
     return a
 
 
-CODES=('899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
+CODES=('8712500','A0028_8','8706600','899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
 
 
 def stacked(segs):

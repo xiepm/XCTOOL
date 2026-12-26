@@ -283,8 +283,8 @@ def _dialog(c,state,live,nx,quick,review):
                 fixed=info.get('fixed_axis')
                 if fixed and fixed.get('checks'):
                     fine=fixed['checks'][-1]
-                    self.blocks['label3'].Label='%s · 待核 %d · 精查残料 %d · 缺料疑点 %d · 虚拟刀 %d · 未放行'%(
-                        '仿真通过' if fixed['simulation_clear'] else '需复查',len(info['held']),fine['stock'],fine['missing'],fixed['virtual'])
+                    self.blocks['label3'].Label='%s · 待核 %d · 余料 %d · 缺料 %d · 虚拟 %d · 定制 %d · 未放行'%(
+                        '仿真通过' if fixed['simulation_clear'] else '需复查',len(info['held']),fine['stock'],fine['missing'],fixed['virtual'],fixed.get('custom',0))
                 return 0
             except Exception as exc:
                 self.report(exc)
@@ -388,10 +388,13 @@ def _dialog(c,state,live,nx,quick,review):
             self.bracket=self.regions=self.multiside=None
             if (receipt.get('process_lookup') and receipt.get('analysis') and
                     receipt.get('config',{}).get('setup_binding') and not receipt.get('queue_edit_base')):
-                self.bracket=bracket.profile(receipt)
-                if not self.bracket and not getattr(self.c,'frame_strategy_profile',None):
+                import WorkbenchMultiside as multi,WorkbenchIndexed as ix
+                if not getattr(self.c,'frame_strategy_profile',None):
+                    self.multiside=ix.component(receipt)
+                if not self.multiside:self.bracket=bracket.profile(receipt)
+                if not self.bracket and not self.multiside and not getattr(self.c,'frame_strategy_profile',None):
                     self.regions=regions.plan(receipt)
-                if not self.bracket and not self.regions and not getattr(self.c,'frame_strategy_profile',None):
+                if not self.multiside and not self.bracket and not self.regions and not getattr(self.c,'frame_strategy_profile',None):
                     import WorkbenchMultiside as multi
                     self.multiside=multi.plan(receipt)
             if self.multiside and (not getattr(self,'_planar_ready',False) or self.current_mode()):
@@ -403,11 +406,19 @@ def _dialog(c,state,live,nx,quick,review):
                 self.row('treeFeat',receipt['analysis']['part_name'],'多面加工 · 优化后 %d 面 · 毫米'%len(receipt['analysis']['faces']))
                 self.row('treeFeat','刀具',library+' · 配套孔加工库与厂家目录，实物待核')
                 self.row('treeFeat','加工范围','共用毛坯 · 原始待核项按分区生成，回放后逐面复核')
+                if job.get('strategy'):
+                    self.row('treeFeat','工艺来源','特征分区与 NX 工序模板适配，未逐行照搬原表')
+                    for label,tags in job.get('shell_groups',{}).items():
+                        self.row('treeFeat',label,'关联 %d 面 · 外形与清根后按面复核'%len(tags))
+                    if job.get('custom'):self.row('treeFeat','定制试算',job['custom'])
                 for frame in job['fixtures']:
                     axis=setup_label(frame['axis'])
                     indexed=frame['axis']!=frame['support']
                     method='转位，沿用本装夹支承' if indexed else ('首装' if frame['station']==1 else '另装，重新对刀找正')
                     self.row('treeOper','装夹 %d · %s'%(frame['station'],axis),method)
+                    if job.get('strategy'):
+                        for label,text in ix.preview(job,frame['axis']):self.row('treeOper',label,text)
+                        continue
                     for key,(label,kinds) in multi.REGIONS.items():
                         if ((frame['axis']==multi.Z and key=='SRC_FRONT') or
                             (frame['axis']==multi.BACK and key in ('SRC_BACK','REST_LANDS','REST_BEVEL')) or
@@ -552,7 +563,11 @@ def _dialog(c,state,live,nx,quick,review):
                             self.blocks['labelInfo'].Label=review_rows[0][1]+' · '+self.blocks['labelInfo'].Label
                     import WorkbenchFeatureMap as fmap
                     coverage=review.get('coverage')
-                    if fmap.breakdown(coverage):
+                    if getattr(self,'multiside',None) and self.multiside.get('strategy'):
+                        job=self.multiside
+                        self.blocks['labelInfo'].Label='当前工程 · %d 次装夹 · %d 个方向 · %d 项分区适配'%(job['fixtures'][-1]['station'],len(job['axes']),len(job['items']))
+                        self.blocks['label3'].Label=job.get('custom') or '确认生成 NX 参数化工序，按在制品补加工。模拟装夹，完成后请另存。'
+                    elif fmap.breakdown(coverage):
                         counts=self.c.plan['process_lookup']['counts']
                         self.blocks['label3'].Label='整件识别 %d 项 · 未归属 %d 面 · 待核 %d 项 · 仅生成已匹配工序'%(
                             len(coverage['records']),len(coverage['unassigned']),counts['P5'])

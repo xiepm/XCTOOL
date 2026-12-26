@@ -140,6 +140,8 @@ def require(ok,message):
 
 def scope(plan):
     import WorkbenchWhole as whole,WorkbenchPlanar as planes,WorkbenchP4Batch as jobs
+    import WorkbenchIndexed as indexed
+    if indexed.component(plan):return '多面参数化'
     if whole.eligible(plan):return '整件'
     if planes.preview(plan):return '平面'
     if (plan.get('process_lookup',{}).get('counts',{}).get('P4') or jobs.standalone(plan)):return '匹配工序'
@@ -171,7 +173,7 @@ def generate(ctx,nx,root,*,batch_directory=None):
     planar=mode=='平面'
     routed=piece.route(plan) if whole else planes.project(plan) if planar else plan
     sig=jobs.signature(routed)
-    csv='frame_sha256' in sig or ('pending_sha256'in sig and not (planar or whole))
+    csv=mode!='多面参数化' and ('frame_sha256' in sig or ('pending_sha256'in sig and not (planar or whole)))
     setup=part.CAMSetup
     visibility={int(b.Tag):bool(b.IsBlanked) for b in part.Bodies}
     original={int(o.Tag):(o.Name,o.AskPathExists()) for o in setup.CAMOperationCollection}
@@ -239,6 +241,8 @@ def generate(ctx,nx,root,*,batch_directory=None):
                 covered.update(regions.slot_lands(routed))
         if result.get('multiside'):
             import WorkbenchMultiside as multi
+            if result['multiside'].get('strategy'):
+                covered.difference_update(i['feature_id'] for i in result['multiside']['items'])
             covered.update(multi.resolved(result,detail,replay))
         held.extend(v['feature_id'] for v in plan['process_lookup']['items'] if v['feature_id'] not in covered)
         import WorkbenchRimBores
@@ -255,6 +259,8 @@ def generate(ctx,nx,root,*,batch_directory=None):
         if result.get('regions') or result.get('multiside') or (result.get('profile') and result.get('passages')):
             import WorkbenchFixedReport as fixed
             info['fixed_axis']=fixed.summarize(folder,routed,result,info)
+            if result.get('multiside',{}).get('shell') and info['fixed_axis']['simulation_clear']:
+                info['shell_faces']=len(set(result['multiside']['shell']))
         info['part_name']=str(part.Leaf)
         info['report_sha256']=write_report(folder,info)
         (folder/'current.json').write_text(json.dumps(info,ensure_ascii=False,indent=2),'utf8')
@@ -288,6 +294,9 @@ def finish(ctx,nx):
     import WorkbenchMachine as machine
     conditions=ctx.plan['process_lookup'].get('context',{})
     if 'machine' in conditions:lines.insert(1,'模拟机床 · '+machine.title(conditions))
+    if info.get('station_review'):
+        groups=info['station_review']
+        lines.append('模拟装夹 %d 次 · %d 个方向 · 复查 %d 道'%(len({g['station']for g in groups}),len(groups),sum(g['replayed']for g in groups)))
     if info.get('index_review'):
         groups=info['index_review']
         lines.append('模拟底板复查 · 首装 %d 项，翻面 %d 项 · 组内换刀 %d → %d 次'%(
@@ -321,9 +330,11 @@ def finish(ctx,nx):
         lines.extend(fixed.lines(c))
     if (ctx.plan.get('face_review') or {}).get('coverage'):
         from WorkbenchFeatureMap import completion
-        lines[2:2]=completion(ctx.plan,info['held'])
+        lines[2:2]=completion(ctx.plan,info['held'],info.get('shell_faces',0))
     catalog=active_catalog(folder)
-    if catalog:lines.append('厂家目录刀具 · '+'、'.join(t['name'] for t in catalog)+' · 实物待核')
+    for t in catalog:
+        if t['inventory']=='CUSTOM_UNVERIFIED':lines.insert(2,'定制包络试算 · '+t['name']+' · 未核实实物、导向与冷却，禁止上机')
+    if catalog:lines.append('补充刀具 · '+'、'.join(t['name'] for t in catalog)+' · 实物待核')
     return lines+['点“查看本批检查报告”核对逐道结果。含模拟装夹，未放行。','回执 · '+str(folder/'current.json')]
 
 
@@ -350,13 +361,18 @@ def write_report(folder,info):
     lookup=saved_plan.get('process_lookup')
     review=directional.html(lookup or {})
     import WorkbenchAccess as access
-    if any(it.get('indexing') for it in (lookup or {}).get('items',[])):
+    executed=json.loads((folder/'stages.json').read_bytes()) if (folder/'stages.json').is_file() else {}
+    indexed_job=executed.get('multiside',{}).get('strategy')
+    if indexed_job:
+        import WorkbenchIndexed as indexed
+        info['station_review'],review=indexed.station_report(executed,data['checks'])
+    elif any(it.get('indexing') for it in (lookup or {}).get('items',[])):
         state=json.loads((folder/'stages.json').read_bytes())
         info['index_review']=access.audit(lookup,state,data['checks'])
         review=access.html(lookup,info['index_review'])+review
     elif lookup and access.preview(lookup):
         review='<p>'+escape(access.preview(lookup)[0][1])+'</p>'+review
-    needs=access.reorient(lookup)
+    needs=[] if indexed_job else access.reorient(lookup)
     if needs:
         review='<section><b>当前机床和装夹未覆盖的方向</b>'+''.join(
             '<p>'+escape(label+'　'+text)+'</p>' for label,text in needs)+'</section>'+review
@@ -375,12 +391,15 @@ def write_report(folder,info):
         for t in catalog:
             dims=t['dimensions_mm']
             desc='刀径 %g　刃长或刃宽 %g　总长 %g　柄径 %g　试算伸出 %g'%(dims['D'],dims['FL'],dims['L'],t['shank'],t['stickout'])
+            if t.get('inventory')=='CUSTOM_UNVERIFIED':desc=desc.replace('刃长或刃宽','刀头与管身包络长度')
             parts.append('<tr><td>'+escape(t['name'])+'</td><td>'+desc+'</td></tr>')
-        extra='<section><b>厂家目录补充刀具（mm）</b><p>目录尺寸已经回读。库存、夹持和切削参数待核。沉孔刀尖按外包圆柱作干涉检查。</p><table>'+''.join(parts)+'</table></section>'
+        extra='<section><b>补充刀具（mm）</b><p>NX 尺寸已经回读。CUSTOM 为定制几何包络，未核实实物。库存、夹持和切削参数待核。沉孔刀尖按外包圆柱作干涉检查。</p><table>'+''.join(parts)+'</table></section>'
     rows=[]
     axes={s['name']:s['axis'] for s in info.get('fixed_axis',{}).get('steps',[])}
     guards={n:('首装' if tuple(g['plate'])==access.Z else '翻面')+' · '+access.axis_label(g['axis'])
             for g in info.get('index_review',[]) for n in g['operations']}
+    guards.update({n:'装夹 %d · %s'%(g['station'],access.axis_label(g['axis']))
+                   for g in info.get('station_review',[]) for n in g['operations']})
     for name in info['operations']:
         q=data['checks'][name]
         g=q.get('gouge',{})

@@ -499,6 +499,9 @@ def fixture(ctx,nx,axis):
     return ctx['fixtures']
 
 def probe_offset(ctx):
+    # The coarse probe must not jump across a narrow intersection on a
+    # long part. Use the same .18/.06 pair as the standard planar check.
+    if ctx.get('planar_probe'):return .18
     b=ctx['bounds']
     return max(.18,max(b[i+3]-b[i]for i in range(3))*1.4/800)
 
@@ -519,6 +522,10 @@ def sample(part,nx,ctx):
                     norm=props[5]
                     if uf.Modeling.AskPointContainment([x+scale*y for x,y in zip(point,norm)],ctx['body'].Tag)!=2:continue
                     if uf.Modeling.AskPointContainment([x-scale*y for x,y in zip(point,norm)],ctx['body'].Tag)!=1:continue
+                    if ctx.get('planar_probe'):
+                        from WorkbenchRecut import FINE
+                        if uf.Modeling.AskPointContainment([x+FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)!=2:continue
+                        if uf.Modeling.AskPointContainment([x-FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)!=1:continue
                     pts.append([*point,*norm])
                 except nx.NXException:continue
         points[str(tag)]=pts

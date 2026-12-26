@@ -107,7 +107,7 @@ def render(root, bound, index, native, *, github=None, packaged=None):
         ('操作对话框', basedir/'Application/dlxs', '*.dlx', 11),
         ('PRT 练习件', root/'examples', '*.prt', 8),
         ('快速入门 STEP', root/'examples/quick', '*.step', 6),
-        ('区域加工 STEP', root/'examples/regions', '*.step', 10)):
+        ('区域加工 STEP', root/'examples/regions', '*.step', 13)):
         files = ([basedir/q['source'] for q in native.values()] if glob is None else
                  [p for p in folder.glob(glob) if p.is_file()])
         if packaged is not None:

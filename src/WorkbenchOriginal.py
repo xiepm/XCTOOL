@@ -939,6 +939,12 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
     from WorkbenchCurrent import allowed
     s=nx.Session.GetSession()
     if not allowed(nx,part,folder):raise RuntimeError('当前工作部件或任务目录不匹配')
+    if not (planar_only or whole or csv_frames):
+        import WorkbenchIndexed as indexed,WorkbenchMultiside as multi
+        job=indexed.component(r)
+        if job:
+            result=dict(rows=[],operations=[],production_release=False,version='v543')
+            return multi.execute(part,nx,r,folder,result,job)
     rows=p4.build(r)
     if 'machine' in conditions:machine.validate(conditions,[row['axis'] for row in rows])
     result=dict(rows=rows,operations=[],production_release=False,version='v543')

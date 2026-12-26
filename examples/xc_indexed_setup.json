@@ -1,0 +1,282 @@
+{
+  "mode": "多面参数化",
+  "part_tag": 38506,
+  "replay": {
+    "transient": [],
+    "passed": [
+      "SRC_FRONT",
+      "SRC_DR_004_1",
+      "SRC_DR_003_1",
+      "SRC_DR_001_1",
+      "SRC_DR_002_1",
+      "SRC_DR_004_2",
+      "SRC_DR_003_2",
+      "SRC_DR_001_2",
+      "SRC_DR_002_2",
+      "SRC_DR_005_1",
+      "SRC_DR_005_2"
+    ],
+    "pending": [],
+    "sha256": "b35c8c3c0e78549ce267489a7eb9c14f2541041417af9c541bca05a14ec13406"
+  },
+  "operations": [
+    "SRC_FRONT",
+    "SRC_DR_004_1",
+    "SRC_DR_003_1",
+    "SRC_DR_001_1",
+    "SRC_DR_002_1",
+    "SRC_DR_004_2",
+    "SRC_DR_003_2",
+    "SRC_DR_001_2",
+    "SRC_DR_002_2",
+    "SRC_DR_005_1",
+    "SRC_DR_005_2"
+  ],
+  "held": [],
+  "warnings": {},
+  "recut": "双档未检出残料",
+  "recut_count": 0,
+  "pending": [],
+  "scan": {
+    "stock": 0,
+    "missing": 0,
+    "boundary_or_nonmanifold_edges": 0
+  },
+  "unresolved": [],
+  "production_release": false,
+  "status": "review",
+  "fixture": {
+    "model": "virtual_test_plate",
+    "gap_mm": 6.0
+  },
+  "fixed_axis": {
+    "scope": "parametric_region_simulation",
+    "production_release": false,
+    "simulation_clear": true,
+    "setups": [
+      "+Z",
+      "+X"
+    ],
+    "steps": [
+      {
+        "name": "SRC_FRONT",
+        "region": "正面外轮廓、缺口与开粗 · CavityMilling",
+        "axis": "+Z",
+        "number": 2,
+        "diameter_mm": 6.0,
+        "tool": "D6-精",
+        "length_mm": 10379.068
+      },
+      {
+        "name": "SRC_DR_004_1",
+        "region": "定心 · HoleDrilling",
+        "axis": "+Z",
+        "number": 6,
+        "diameter_mm": 6.0,
+        "tool": "XC_CATALOG_GUHRING_723_D6",
+        "length_mm": 8.0
+      },
+      {
+        "name": "SRC_DR_003_1",
+        "region": "定心 · HoleDrilling",
+        "axis": "+Z",
+        "number": 6,
+        "diameter_mm": 6.0,
+        "tool": "XC_CATALOG_GUHRING_723_D6",
+        "length_mm": 8.0
+      },
+      {
+        "name": "SRC_DR_001_1",
+        "region": "定心 · HoleDrilling",
+        "axis": "+Z",
+        "number": 6,
+        "diameter_mm": 6.0,
+        "tool": "XC_CATALOG_GUHRING_723_D6",
+        "length_mm": 8.0
+      },
+      {
+        "name": "SRC_DR_002_1",
+        "region": "定心 · HoleDrilling",
+        "axis": "+Z",
+        "number": 6,
+        "diameter_mm": 6.0,
+        "tool": "XC_CATALOG_GUHRING_723_D6",
+        "length_mm": 8.0
+      },
+      {
+        "name": "SRC_DR_004_2",
+        "region": "钻孔 · HoleDrilling",
+        "axis": "+Z",
+        "number": 8,
+        "diameter_mm": 4.2,
+        "tool": "P4_Z4.2",
+        "length_mm": 44.725
+      },
+      {
+        "name": "SRC_DR_003_2",
+        "region": "钻孔 · HoleDrilling",
+        "axis": "+Z",
+        "number": 8,
+        "diameter_mm": 4.2,
+        "tool": "P4_Z4.2",
+        "length_mm": 44.725
+      },
+      {
+        "name": "SRC_DR_001_2",
+        "region": "钻孔 · HoleDrilling",
+        "axis": "+Z",
+        "number": 8,
+        "diameter_mm": 4.2,
+        "tool": "P4_Z4.2",
+        "length_mm": 44.725
+      },
+      {
+        "name": "SRC_DR_002_2",
+        "region": "钻孔 · HoleDrilling",
+        "axis": "+Z",
+        "number": 8,
+        "diameter_mm": 4.2,
+        "tool": "P4_Z4.2",
+        "length_mm": 44.725
+      },
+      {
+        "name": "SRC_DR_005_1",
+        "region": "定心 · HoleDrilling",
+        "axis": "+X",
+        "number": 6,
+        "diameter_mm": 6.0,
+        "tool": "XC_CATALOG_GUHRING_723_D6",
+        "length_mm": 8.0
+      },
+      {
+        "name": "SRC_DR_005_2",
+        "region": "钻孔 · HoleDrilling",
+        "axis": "+X",
+        "number": 7,
+        "diameter_mm": 6.0,
+        "tool": "XC_CATALOG_OSG_ADO20D_D6",
+        "length_mm": 140.484
+      }
+    ],
+    "tool_changes": 4,
+    "tools": 4,
+    "virtual": 0,
+    "custom": 0,
+    "galleries": [],
+    "checks": [
+      {
+        "offset_mm": 0.18,
+        "face_count": 26,
+        "sample_count": 5748,
+        "stock": 0,
+        "missing": 0,
+        "boundary_or_nonmanifold_edges": 0
+      },
+      {
+        "offset_mm": 0.06,
+        "face_count": 26,
+        "sample_count": 5748,
+        "stock": 0,
+        "missing": 0,
+        "boundary_or_nonmanifold_edges": 0
+      }
+    ],
+    "initial_stock": [
+      1125,
+      1125
+    ],
+    "passages": [
+      {
+        "feature_id": "H_001",
+        "diameter_mm": 4.2,
+        "clear_diameter_mm": 4.198566451945882,
+        "radial_margin_mm": 0.06,
+        "passed": true
+      },
+      {
+        "feature_id": "H_002",
+        "diameter_mm": 4.2,
+        "clear_diameter_mm": 4.198566187976612,
+        "radial_margin_mm": 0.06,
+        "passed": true
+      },
+      {
+        "feature_id": "H_003",
+        "diameter_mm": 4.2,
+        "clear_diameter_mm": 4.19846922862139,
+        "radial_margin_mm": 0.06,
+        "passed": true
+      },
+      {
+        "feature_id": "H_004",
+        "diameter_mm": 4.2,
+        "clear_diameter_mm": 4.198468860378128,
+        "radial_margin_mm": 0.06,
+        "passed": true
+      },
+      {
+        "feature_id": "GEO_38734",
+        "diameter_mm": 6.0,
+        "clear_diameter_mm": 5.99830162606229,
+        "radial_margin_mm": 0.06,
+        "passed": true
+      }
+    ],
+    "blank_mm3": 62016.0,
+    "nominal_mm3": 44787.45515736803,
+    "ipw_mm3": 44787.915319436346
+  },
+  "part_name": "RAIL",
+  "station_review": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "support": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "station": 1,
+      "guard_tag": 301108,
+      "operations": [
+        "SRC_FRONT",
+        "SRC_DR_004_1",
+        "SRC_DR_003_1",
+        "SRC_DR_001_1",
+        "SRC_DR_002_1",
+        "SRC_DR_004_2",
+        "SRC_DR_003_2",
+        "SRC_DR_001_2",
+        "SRC_DR_002_2"
+      ],
+      "replayed": 9,
+      "minutes": 23.236679843761703,
+      "changes": 2
+    },
+    {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "support": [
+        1,
+        0,
+        0
+      ],
+      "station": 2,
+      "guard_tag": 63201,
+      "operations": [
+        "SRC_DR_005_1",
+        "SRC_DR_005_2"
+      ],
+      "replayed": 2,
+      "minutes": 0.35573970234266206,
+      "changes": 1
+    }
+  ],
+  "report_sha256": "123a8787c6f87b4272cfec87d09249016c0e5e778de0000f5341146b076659ce"
+}

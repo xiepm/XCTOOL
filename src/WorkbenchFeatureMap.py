@@ -265,7 +265,7 @@ def summary(m):
     return rows
 
 
-def completion(plan,held):
+def completion(plan,held,shell=0):
     m=plan['face_review']['coverage']
     by_id={v['feature_id']:v for v in (plan.get('process_lookup') or {}).get('items',[])}
     pending=Counter()
@@ -275,7 +275,8 @@ def completion(plan,held):
         why=(item.get('suggestions') or item.get('limits') or ['请查看本批逐道检查'])[0]
         pending[(r['label'],why)]+=1
     title='全方向识别 %d 项 · 外形参考 %d 面 · 未归属 %d 面'%(
-        len(m['records']),len(m['references']),len(m['unassigned']))
+        len(m['records']),len(m['references']),len(m['unassigned'])-shell)
+    if shell:title+=' · 外形补充分区 %d 面'%shell
     if breakdown(m):title+=' · 含 %d 组过渡壁'%sum(r['kind']=='mv_transition' for r in m['records'])
     return [title]+['暂缓 %s × %d · %s'%(kind,n,why) for (kind,why),n in pending.items()]
 
@@ -305,7 +306,14 @@ def html(plan,state,info):
             escape(', '.join(map(str,m[k])) or '无') for k in ('unassigned','shared','questions')))
     if state.get('multiside'):
         from WorkbenchFixedReport import setup_label
-        for fixture in state['multiside']['fixtures']:
+        job=state['multiside']
+        if job.get('custom'):parts.append('<p>'+escape(job['custom'])+'</p>')
+        for label,tags in job.get('shell_groups',{}).items():
+            key='SHELL_'+label
+            parts.append('<p>初识未归属 → 外形补充分区 · %s · 面 %s · %s · %s</p>'%(
+                escape(label),escape(str(tags)),escape('、'.join(operations.get(key,[]))),
+                '双档采样通过' if job['confirmed'][key] else '待核'))
+        for fixture in job['fixtures']:
             method='同一支承转位' if fixture['axis']!=fixture['support'] else ('首装' if fixture['station']==1 else '另装找正')
             parts.append('<p>装夹 %d　刀轴 %s　支承方向 %s　%s</p>'%(
                 fixture['station'],setup_label(fixture['axis']),setup_label(fixture['support']),method))

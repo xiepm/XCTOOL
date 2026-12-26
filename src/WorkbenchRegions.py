@@ -554,7 +554,9 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
             ev.update(p4.checked_path(ctx,nx,op),retained=True)
             ops.append(op)
             state['operations'].append(op.Name)
-            row.update(status='PATH',native=[dict(stage=dict(subtype='HOLE_MILLING'),attempts=[ev],status='CHECKED')])
+            stage=dict(subtype='HOLE_MILLING',title='定轴铣通孔',template='hole_making',nx_subtype=True)
+            ev.update(stage=stage,index=1)
+            row.update(status='PATH',native=[dict(name=name,index=1,stage=stage,attempts=[ev],status='CHECKED')])
             flush()
     require(all(v.get('status')=='PATH' for v in state['rows']),'仍有未完成的装夹工序')
     if len(ops)>count:
@@ -570,7 +572,7 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
     if any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in after):issues.append('材料或网格需复查')
     if not all(v['passed'] for v in state['passages']):issues.append('出口阻塞')
     if state[state['final_verification']].get('motion',{}).get('unresolved')!=[]:issues.append('刀位需复核')
-    state['planar_recut']=dict(status='review' if issues else 'clear',reason='、'.join(issues) or '双档未检出残料',
+    state['planar_recut']=dict(version=1,status='review' if issues else 'clear',reason='、'.join(issues) or '双档未检出残料',
                               initial=[v['stock'] for v in before],final=[v['stock']for v in after])
     stamp(ctx,nx,state,ops)
     state['status']='REVIEW'

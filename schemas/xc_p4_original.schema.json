@@ -66,33 +66,40 @@
                   "minLength": 1
                 },
                 "stage": {
-                  "type": "object",
-                  "required": [
-                    "subtype",
-                    "title",
-                    "template",
-                    "native_sha256"
-                  ],
-                  "properties": {
-                    "subtype": {
-                      "type": "string",
-                      "minLength": 1
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "subtype",
+                        "title",
+                        "template",
+                        "native_sha256"
+                      ],
+                      "properties": {
+                        "subtype": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "template": {
+                          "enum": [
+                            "ms_cam_frame",
+                            "ms_cam_hole"
+                          ]
+                        },
+                        "native_sha256": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        }
+                      }
                     },
-                    "title": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "template": {
-                      "enum": [
-                        "ms_cam_frame",
-                        "ms_cam_hole"
-                      ]
-                    },
-                    "native_sha256": {
-                      "pattern": "^[a-f0-9]{64}$",
-                      "type": "string"
+                    {
+                      "$ref": "#/$defs/radial_milling"
                     }
-                  }
+                  ]
                 },
                 "index": {
                   "type": "integer",
@@ -118,33 +125,40 @@
                         "minimum": 1
                       },
                       "stage": {
-                        "type": "object",
-                        "required": [
-                          "subtype",
-                          "title",
-                          "template",
-                          "native_sha256"
-                        ],
-                        "properties": {
-                          "subtype": {
-                            "type": "string",
-                            "minLength": 1
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "subtype",
+                              "title",
+                              "template",
+                              "native_sha256"
+                            ],
+                            "properties": {
+                              "subtype": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "template": {
+                                "enum": [
+                                  "ms_cam_frame",
+                                  "ms_cam_hole"
+                                ]
+                              },
+                              "native_sha256": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              }
+                            }
                           },
-                          "title": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "template": {
-                            "enum": [
-                              "ms_cam_frame",
-                              "ms_cam_hole"
-                            ]
-                          },
-                          "native_sha256": {
-                            "pattern": "^[a-f0-9]{64}$",
-                            "type": "string"
+                          {
+                            "$ref": "#/$defs/radial_milling"
                           }
-                        }
+                        ]
                       },
                       "tool": {
                         "type": "string",
@@ -88637,6 +88651,24 @@
           "items": {
             "$ref": "#/$defs/planar_sample"
           }
+        },
+        "initial": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "final": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
       "additionalProperties": false
@@ -88673,6 +88705,55 @@
         "tool_tags",
         "geometry_tags",
         "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "gallery_check": {
+      "type": "object",
+      "properties": {
+        "cleanup": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "feature_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "diameter_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "clear_diameter_mm": {
+                "type": "number",
+                "minimum": 0
+              },
+              "radial_margin_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "checked_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "feature_id",
+              "diameter_mm",
+              "clear_diameter_mm",
+              "radial_margin_mm",
+              "passed",
+              "checked_mm"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "cleanup"
       ],
       "additionalProperties": false
     }
@@ -96072,6 +96153,30 @@
         "mesh": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "radial_milling": {
+      "type": "object",
+      "required": [
+        "template",
+        "subtype",
+        "title",
+        "nx_subtype"
+      ],
+      "properties": {
+        "template": {
+          "const": "hole_making"
+        },
+        "subtype": {
+          "const": "HOLE_MILLING"
+        },
+        "title": {
+          "const": "定轴铣通孔"
+        },
+        "nx_subtype": {
+          "const": true
         }
       },
       "additionalProperties": false

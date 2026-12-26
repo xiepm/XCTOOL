@@ -212,6 +212,9 @@ def assess(folder,state,ctx,before):
     for item in job['items']:
         fid=item['feature_id']
         names=[n for n in state['operations'] if n in REGIONS and item['kind'] in REGIONS[n][1]]
+        if job.get('strategy'):
+            import WorkbenchIndexed as indexed
+            names=indexed.links(job,item,state['operations'])
         for row in state['rows']:
             if row['feature_id']==fid and row['status']=='PATH':
                 names.extend(e['name'] for a in row['native']for e in a['attempts'] if e.get('retained'))
@@ -219,6 +222,13 @@ def assess(folder,state,ctx,before):
         confirmed[fid]=all(not v['stock'] and not v['missing'] and not v['unsampled']
                            for v in (p4.counts(item,scan)for scan in after))
     job.update(links=links,confirmed=confirmed)
+    if job.get('shell'):
+        names=[n for n in state['operations'] if n in ('SRC_FRONT','SRC_SIDE','REST_LANDS')]
+        for label,tags in job['shell_groups'].items():
+            key='SHELL_'+label
+            links[key]=names
+            confirmed[key]=all(not v['stock'] and not v['missing'] and not v['unsampled']
+                               for v in (p4.counts(dict(face_tags=tags),scan) for scan in after))
     issues=[]
     if any(v['stock'] for v in after):issues.append('仍有余量')
     if any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in after):issues.append('材料或网格需复核')
@@ -226,7 +236,7 @@ def assess(folder,state,ctx,before):
     if not all(confirmed.values()) or not all(links.values()):issues.append('分区未完整覆盖')
     if state[phase].get('motion',{}).get('unresolved')!=[]:issues.append('刀位待复核')
     state['retained_repair_count']=sum(n.startswith('REST_') for n in state['operations'])
-    state['planar_recut']=dict(status='review' if issues else 'clear',reason='、'.join(issues) or '双档未检出残料',
+    state['planar_recut']=dict(version=1,status='review' if issues else 'clear',reason='、'.join(issues) or '双档未检出残料',
                               initial=[v['stock'] for v in before],final=[v['stock'] for v in after])
 
 
@@ -242,7 +252,9 @@ def verify_origins(text,names,origin):
 def execute(part,nx,r,folder,state,job):
     import WorkbenchOriginal as original,WorkbenchNativeDrill as native,WorkbenchP4Recheck as qc
     rows=state['rows']
-    chain=drills(r,rows,job)
+    import WorkbenchIndexed as indexed
+    routed=bool(job.get('strategy'))
+    chain=indexed.sequence(r,job,state,nx) if routed else drills(r,rows,job)
     tools=list(job['cuts'].values())+[v[2] for v in chain]
     ctx=p4.context(part,nx,r,[dict(kind='tool',tools=[v])for v in tools],'SRC')
     require(not ctx.get('unavailable'),'刀具创建失败 '+str(ctx.get('unavailable')))
@@ -267,6 +279,8 @@ def execute(part,nx,r,folder,state,job):
         tool=job['cuts'][cutter]
         row=dict(feature_id=name,axis=axis,rule='MV_'+mode,face_tags=list(tags))
         ev=dict(name=name,face_tags=list(tags),region=REGIONS[name][0])
+        if job.get('strategy')=='channel':
+            ev['region']={'SRC_FRONT':'顶面找平','SRC_SIDE':'横向轮廓、圆底槽及斜面','SRC_BACK':'横孔出口面找平'}[name]
         state['auxiliary'].append(ev)
         origin=local
         if mode=='steep_finish':
@@ -281,7 +295,21 @@ def execute(part,nx,r,folder,state,job):
         fixture['guard_tag']=int(guard.Tag)
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='MV_'+str(len(ops))))
         local=dict(local,fixtures=[guard],oriented_guard=True,cfg=dict(ctx['cfg'],rough_tolerance=.001,tolerance=.001,finish_stepdown=.035))
-        if axis==Z:
+        if routed:
+            def intermediate():
+                nonlocal before
+                state['original_operations']=list(state['operations'])
+                state['attempting']='original'
+                flush()
+                p4.verify(ctx,ops,nx,folder,'original',state)
+                flush()
+                before=regions.scans(folder,state,'original',ctx)
+                require(not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before)
+                        and state['original'].get('motion',{}).get('unresolved')==[]
+                        and all(rest.valid(e) for e in source_entries(state)),'首轮材料或刀路检查异常')
+                return {int(t)for v in before for t,x in v['faces'].items()if x['stock']}
+            indexed.regions(job,axis,mill,intermediate)
+        elif axis==Z:
             mill('SRC_FRONT','D6-精')
         elif axis==BACK:
             mill('SRC_BACK','D6-精')
@@ -319,7 +347,7 @@ def execute(part,nx,r,folder,state,job):
             text=cls.read_text('gb18030')
             ev['motion_readback']=native.linear_check(text,ev['segment'])
             a['status']='CHECKED'
-            if a['index']==2:row['status']='PATH'
+            if a['index']==len(row['native']):row['status']='PATH'
             flush()
     state['attempting']='ipw'
     flush()
@@ -330,6 +358,9 @@ def execute(part,nx,r,folder,state,job):
     verify_origins((folder/'cleanup.cls').read_text('gb18030'),state['operations'],job['origin'])
     assess(folder,state,ctx,before)
     regions.stamp(ctx,nx,state,ops)
+    if routed:
+        import WorkbenchAccess as access
+        state['index_measurement']=access.measured(ops,state,nx)
     state.pop('attempting',None)
     state['status']='REVIEW'
     flush()

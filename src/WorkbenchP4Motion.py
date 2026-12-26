@@ -361,7 +361,8 @@ def inspect(path,state,bounds):
     segments.update({q['name']:q['segment']for q in state.get('thread_trials',[])if q.get('segment')})
     segments.update({e['name']:dict(e['segment'],ptp=a['stage']['subtype'])
                      for row in state['rows'] for a in row.get('native',[]) for e in a.get('attempts',[])
-                     if e.get('retained') and e.get('segment') and a.get('targets')})
+                     if e.get('retained') and e.get('segment') and
+                     (a.get('targets') or e['segment'].get('explicit_nx_drill'))})
     segments.update({e['name']:dict(e['segment'],helical_bore=True)
                      for row in state['rows'] for a in row.get('native',[]) for e in a.get('attempts',[])
                      if e.get('retained') and e.get('segment') and a['stage']['subtype']=='HOLE_MILLING'})

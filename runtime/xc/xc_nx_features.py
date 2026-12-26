@@ -117,18 +117,54 @@ def recognize(part,body,axis='+Z',*,only_types=None):
     return result
 
 
+def _retry_parametric(part,body,axis,result):
+    """NX may fail a mixed rule list with code 68. Require complete coverage on retry."""
+    modes=result.get('modes',[])
+    if not (result.get('restored') and modes and modes[0].get('error_code')==68 and
+            modes[0]['mode']=='Parametric' and len(modes[0]['requested'])>1):return result
+    requested=modes[0]['requested']
+    parts=[requested]
+    retries=[]
+    collected=[]
+    while parts:
+        group=parts.pop()
+        if len(group)==1:return result
+        for batch in (group[:len(group)//2],group[len(group)//2:]):
+            sub=recognize(part,body,axis,only_types=set(batch))
+            run=sub['modes'][0]
+            if not sub.get('restored') or set(run['requested'])!=set(batch):return result
+            if run.get('error_code')==68:
+                parts.append(batch)
+            elif run['status']=='ok':
+                retries.append(run)
+                collected.extend(sub['features'])
+            else:return result
+    if sorted(t for retry in retries for t in retry['requested'])!=sorted(requested):return result
+    merged={}
+    for feature in result['features']+collected:
+        key=tuple(sorted(feature['face_tags']))
+        item=merged.setdefault(key,dict(feature,observations=[]))
+        for obs in feature['observations']:
+            if obs not in item['observations']:item['observations'].append(obs)
+    result['features']=list(merged.values())
+    modes[0]=dict(mode='Parametric',requested=requested,status='ok',first_failure=modes[0],retry_groups=retries,
+                  found=sum(t['found'] for t in retries))
+    if all(t['status'] in ('ok','no_types') for t in modes):result['status']='ok'
+    return result
+
+
 def scan(part,body,*,prismatic=False):
     options={}
     if prismatic:
         options['only_types']={'STEP1HOLE','STEP2HOLE','STEP1POCKET','STEP2POCKET','HOLE_ROUND_INTERRUPTED_STRAIGHT'}
-    primary=recognize(part,body,**options)
+    primary=_retry_parametric(part,body,'+Z',recognize(part,body,**options))
     if primary['status']=='unavailable':return primary
     # Side and underside findings cannot authorize a +Z operation.
     # Keep raw detections, including repeated matches across orientations.
     other=primary['other_directions']={}
     for axis in AXES:
         if axis=='+Z':continue
-        r=recognize(part,body,axis,**options)
+        r=_retry_parametric(part,body,axis,recognize(part,body,axis,**options))
         other[axis]={k:r[k] for k in ('direction','modes','status','features','restored')}
         if r['status']!='ok':primary['status']='review'
     if prismatic:return dict(primary,additional_queries=[])

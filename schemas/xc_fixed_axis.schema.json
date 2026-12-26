@@ -23,7 +23,8 @@
               "−X",
               "+Y",
               "−Y",
-              "+Z"
+              "+Z",
+              "−Z"
             ]
           },
           {
@@ -55,7 +56,8 @@
                   "−X",
                   "+Y",
                   "−Y",
-                  "+Z"
+                  "+Z",
+                  "−Z"
                 ]
               },
               {
@@ -204,6 +206,50 @@
         ],
         "additionalProperties": false
       }
+    },
+    "custom": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "galleries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "feature_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "clear_diameter_mm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "radial_margin_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "checked_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "feature_id",
+          "diameter_mm",
+          "clear_diameter_mm",
+          "radial_margin_mm",
+          "passed",
+          "checked_mm"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -255,6 +301,15 @@
             }
           },
           "passages": {
+            "items": {
+              "properties": {
+                "passed": {
+                  "const": true
+                }
+              }
+            }
+          },
+          "galleries": {
             "items": {
               "properties": {
                 "passed": {
