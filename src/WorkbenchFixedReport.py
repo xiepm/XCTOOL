@@ -82,15 +82,31 @@ def summarize(folder,plan,state,info):
     require((ports or parametric) and len(ports)==len(state.get('regions',{}).get('slots',[]))+len(state.get('multiside',{}).get('ports',[]))+sum('through' in r['kind'] for r in state['rows']),'通孔复核不完整')
     if parametric:
         require(setups==[setup_label(v,model)for v in (state.get('regions') or state['multiside'])['axes']],'实际装夹顺序不符')
-    clear=(not info['held'] and not info['warnings'] and not virtual and info['unresolved']==[]
+    opposed=state.get('multiside',{}).get('strategy')=='opposed'
+    edge=state.get('multiside',{}).get('edge_review')
+    verified=False
+    if edge and edge.get('detail_sha256') and edge.get('oblique_ok') and state['planar_recut']['status']=='clear':
+        from WorkbenchProbeReview import validated
+        verified=validated(folder,state['final_verification'],edge,samples)
+        if opposed:
+            evidence=edge['edge_probe']
+            edges=plan['analysis']['edges']
+            require(evidence['edges']==len(edges) and evidence['straight']==sum(bool(e['linear']) for e in edges)
+                    and set(edge['oblique_checked'])==set(state['multiside'].get('oblique_review',[])),
+                    '边界或斜向测点范围变化')
+    clear=(not info['held'] and not info.get('pending') and not custom and not info['warnings'] and not virtual and info['unresolved']==[]
            and all(h['passed'] for h in ports) and not info['replay']['pending']
            and not info['replay']['transient'] and set(info['replay']['passed'])==set(names)
-           and not any(v['missing'] or v['stock'] or v['boundary_or_nonmanifold_edges'] for v in scans))
+           and (not edge or not edge.get('error'))
+           and (verified if opposed or edge is not None else not any(v['missing'] or v['stock'] or v['boundary_or_nonmanifold_edges'] for v in scans)))
+    minutes=state.get('index_measurement',{}).get('minutes') or []
+    if len(minutes)==len(steps) and all(t and t>0 and math.isfinite(t) for t in minutes):
+        for step,t in zip(steps,minutes):step['nx_minutes']=t
     scope='parametric_region_simulation' if parametric else 'fixed_axis_simulation'
     return dict(scope=scope,production_release=False,simulation_clear=clear,
                 setups=setups,steps=steps,tool_changes=changes,tools=len(tools),virtual=virtual,custom=custom,
                 galleries=state.get('gallery_check',{}).get(state['final_verification'],[]),
-                checks=scans,initial_stock=state['planar_recut']['initial'],passages=ports,
+                checks=scans,edge_review=edge,edge_validated=verified,initial_stock=state['planar_recut']['initial'],passages=ports,
                 blank_mm3=blank,nominal_mm3=nominal,ipw_mm3=measured)
 
 
@@ -99,11 +115,25 @@ def lines(c):
     b=c['initial_stock']
     f=c['checks']
     note=['IPW 与目标净体积差 %+.3f mm³ · 局部余料和缺料可能相互抵消。'%(c['ipw_mm3']-c['nominal_mm3'])]
+    review=c.get('edge_review') or {}
+    steps=c.get('steps',[])
+    if steps and all('nx_minutes' in v for v in steps):
+        worst=max(steps,key=lambda v:v['nx_minutes'])
+        note.append('NX 预计 %.2f 分钟 · 最长工序 %s %.2f 分钟 · 不含人工翻面'%(
+            sum(v['nx_minutes'] for v in steps),worst['name'],worst['nx_minutes']))
+    edge=review.get('edge_probe')
+    if edge:
+        note.append('直边 %d 条及边界端点 · %.2f mm 档 %s'%(edge['straight'],edge['limit'],'通过' if edge['passed'] else '待复核'))
+    if c.get('edge_validated'):
+        note.insert(0,'近邻边界已用原件与在制品双向测距复核 · 两档未决点均为 0 · 保留原始偏移计数')
+    elif review.get('unresolved'):
+        note.insert(0,'边界复核后仍待处理　'+'　'.join('%.2f mm 余料 %d / 疑似缺料 %d'%(q['offset_mm'],q['stock'],q['missing']) for q in review['unresolved']))
+    elif review.get('error'):note.insert(0,'局部边界复核不完整，保留原始结果')
     if c.get('custom'):note.append('另含 %d 把定制包络 · 仅验证几何，未核实实物。'%c['custom'])
     for v in c.get('galleries',[]):
         note.append('平底深孔 Ø%g · 复核至 %.2f mm · 网格最小通径 %.4f mm'%(v['diameter_mm'],v['checked_mm'],v['clear_diameter_mm']))
     return ['装夹方向 '+' → '.join(c['setups'])+' · %d 把刀，虚拟 %d，换刀 %d 次'%(c['tools'],c['virtual'],c['tool_changes']),
-            '残料点 '+ '　'.join('%g mm 档 %d → %d'%(q['offset_mm'],n,q['stock']) for n,q in zip(b,f)),
+            '原始偏移探测余料点 '+ '　'.join('%g mm 档 %d → %d'%(q['offset_mm'],n,q['stock']) for n,q in zip(b,f)),
             ('贯通孔槽 %d/%d 畅通'% (sum(v['passed']for v in holes),len(holes)) if holes else '无待查圆形通孔或通腰槽')+
             ' · 复查 %d 个面 · 两档疑似缺料 %d / %d'%(f[1]['face_count'],f[0]['missing'],f[1]['missing']),
             ('NX 原生参数化工序。本次仅检查当前刀路，保存重开和重算需另验。'
@@ -120,11 +150,13 @@ def html(c):
     checks=table(['采样偏移','采样面','探测点','补前残料','补后残料','疑似缺料','网格异常边'],
         [('%g mm'%q['offset_mm'],q['face_count'],q['sample_count'],n,q['stock'],q['missing'],
           q['boundary_or_nonmanifold_edges']) for n,q in zip(b,c['checks'])])
-    tools=table(['方向','工序','加工区域','刀号','刀具','实际建模直径 mm','切削长度 mm'],
-        [(v['axis'],v['name'],v['region'],'T%d'%v['number'],v['tool'],'%g'%v['diameter_mm'],'%.2f'%v['length_mm']) for v in c['steps']])
+    tools=table(['方向','工序','加工区域','刀号','刀具','实际建模直径 mm','切削长度 mm','NX 预计 min'],
+        [(v['axis'],v['name'],v['region'],'T%d'%v['number'],v['tool'],'%g'%v['diameter_mm'],'%.2f'%v['length_mm'],'%.2f'%v['nx_minutes'] if v.get('nx_minutes') else '未查') for v in c['steps']])
     bore=table(['孔位','模型直径 mm','网格净通径 mm','径向判据 mm','贯通'],
         [(h['feature_id'],'%g'%h['diameter_mm'],'%.4f'%h['clear_diameter_mm'],h['radial_margin_mm'],
           '通过' if h['passed'] else '待检查')for h in c['passages']])
+    if (c.get('edge_review') or {}).get('detail_sha256'):
+        checks+='<p>以上为原始偏移探测。临近窄壁时，另核对测线两侧实体、在制品网格与工件最近面的距离。范围限于本批测点。 <a href="cleanup/edge_review.json">逐点复核记录</a></p>'
     status='当前工程仿真检查通过' if c['simulation_clear'] else '有项目待复核'
     preview=''.join('<p>'+escape(s)+'</p>' for s in lines(c))
     mode='NX 原生参数化加工' if c['scope']=='parametric_region_simulation' else '固定轴支架'

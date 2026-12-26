@@ -281,6 +281,38 @@ def completion(plan,held,shell=0):
     return [title]+['暂缓 %s × %d · %s'%(kind,n,why) for (kind,why),n in pending.items()]
 
 
+def opposed_records(m,job):
+    # Project the evidence onto the report without overwriting the raw lookup.
+    rows=[dict(r) for r in m['records']]
+    by_id={r['id']:r for r in rows}
+    for k in job['marks']:
+        by_id[k].update(label='浅凹区 / 疑似刻字',description='顶面浅凹区，字形和边缘精度需复核')
+    for port in job['large']:
+        d=port['dimensions'];k=port['feature_id']
+        if k not in by_id:
+            by_id[k]=dict(id=k,kind=port['kind'],direction='+Z',intersects=[])
+            rows.append(by_id[k])
+        seq=' → '.join('Ø%g'%s['diameter'] for s in d['axial_segments'])
+        by_id[k].update(face_tags=port['face_tags'],label=port['label'],
+                        description='%s · 孔深 %g · 出口面 %d'%(seq,d['depth_mm'],d['exit_face_tag']))
+    return rows
+
+
+def opposed_completion(job):
+    links=job['links']
+    ids=[v['feature_id'] for v in job['items']]
+    lines=['正反面合并 %d 项 · %d 项关联刀路 · %d 项两档采样未见偏差'%(
+        len(ids),sum(bool(links.get(i))for i in ids),sum(job['confirmed'].get(i,False)for i in ids)),
+        '入口至出口复核 %d 孔 · 正面型腔与反面台阶共用一份毛坯'%len(job['large'])]
+    refs=job.get('reference_checks',[])
+    if refs:lines.append('基准面 %d / %d 双档采样未见偏差 · 不另计工序'%(sum(x['clear']for x in refs),len(refs)))
+    if job['marks']:lines.append('浅凹区 %d 处 · 其中锐角 %d 处 · 目录刀具与刻字精度待核实'%(len(job['marks']),len(job.get('sharp_marks',[]))))
+    if job.get('oblique_review'):
+        checked=job.get('edge_review',{}).get('oblique_ok')
+        lines.append('极窄面 %d 处 · '%len(job['oblique_review'])+('原法向与斜向已复核' if checked else '采用斜向测点，需单独核对'))
+    return lines
+
+
 def html(plan,state,info):
     """Link a geometrical region only to retained operations with the same source id."""
     m=(plan.get('face_review') or {}).get('coverage')
@@ -317,6 +349,10 @@ def html(plan,state,info):
             method='同一支承转位' if fixture['axis']!=fixture['support'] else ('首装' if fixture['station']==1 else '另装找正')
             parts.append('<p>装夹 %d　刀轴 %s　支承方向 %s　%s</p>'%(
                 fixture['station'],setup_label(fixture['axis']),setup_label(fixture['support']),method))
+    if state.get('multiside',{}).get('strategy')=='opposed':
+        parts.append('<p>以上保留首次识别结果。以下依据孔壁、台肩、入口锥面和背面出口合并判断。</p>')
+        parts.extend('<p>'+escape(line)+'</p>' for line in opposed_completion(job))
+        m=dict(m,records=opposed_records(m,job))
     traced=sum(bool(operations.get(r['id'])) for r in m['records'])
     parts.append('<p>已直接关联工序 %d / %d 项。共用的毛坯、区域加工与补加工另计。未关联不等于漏识别。尺寸单位为 mm。</p>'%(
         traced,len(m['records'])))
@@ -329,6 +365,7 @@ def html(plan,state,info):
         if names and any(n in info.get('warnings',{}) for n in names):note+=' · 有原生警告'
         if not names and item.get('level')=='P5' and k in info.get('held',()):
             note='未排刀路 · '+(item.get('suggestions') or item.get('limits') or ['待核'])[0]
+        if names and k in info.get('held',()):note+=' · 未通过整件复核'
         description=row['description']
         if row['intersects']:description+=' · 相交序号 '+', '.join(codes[t] for t in row['intersects'])
         fields=[codes[k],row['label']+' / '+row['direction'],description,note,', '.join(map(str,row['face_tags']))]

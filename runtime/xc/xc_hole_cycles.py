@@ -83,7 +83,16 @@ def configure(b,spec,face,part,nx,c,clearance,operation,fresh_tags,core):
     spec['hole_defaults_reset']=core._core._clear_owned_hole_defaults(b,nx,part,operation,fresh_tags,fg)
     ftype=str(operation.GetInProcessFeatureType())
     if not ftype:raise core.Unsupported('Missing native cycle feature type')
-    features=list(fg.CreateFeatures([face],ftype))
+    if 'bound_bore' in spec:
+        # Attach the committed CAM feature. Do not repeat NX feature search
+        # on transient preview bodies or recreate a shared pilot/drill pair.
+        bore=spec.pop('bound_bore')
+        if face.Tag not in {f.Tag for f in bore.GetFaces()}:
+            raise ValueError('Selected cylinder is outside the machining feature')
+        features=list(fg.CreateFeatures([bore],ftype))
+        spec['bound_feature_tag']=int(bore.Tag)
+    else:
+        features=list(fg.CreateFeatures([face],ftype))
     if len(features)!=1:raise core.Unsupported('Native cycle did not recognize exactly one feature')
     sets=[x for x in fg.GeometryList.GetContents() if x]
     attached=[x for x in sets if int(x.GetFeature().Tag)==int(features[0].Tag)]

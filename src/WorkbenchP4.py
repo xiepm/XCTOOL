@@ -292,6 +292,10 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
     spec=dict(hole=dict(center=seg['center'],diameter=seg['diameter'],depth=seg['depth']),auto_tool=tool,
               cycle_type='Drill,Deep',cycle_max_step_mm=c['depth_per_cut'])
     face=ctx['faces'][seg['face_tag']]
+    if ctx.get('target_edges') and not drill and source_op is None:
+        if ctx['info'][face.Tag]['uf_type']!=16 or face.GetBody().Tag!=ctx['body'].Tag:
+            raise ValueError('反面铣孔需要当前实体的已核实孔壁')
+        spec['bound_bore']=ctx['bound_bores'][face.Tag]
     if (ctx.get('region_schedule') and not drill and source_op is None and
             row['kind']=='inclined_through_bore' and len(row['segments'])==1):
         if int(face.OwningPart.Tag)!=int(part.Tag) or face.GetBody().Tag!=ctx['body'].Tag:
@@ -374,7 +378,7 @@ def context(part,nx,r,rows,prefix):
         d=node['auto_tool']['dimensions_mm']
         node['tool_assembly']=assembly.prepare_assembly(tool_dimensions_mm=d,directory=str(hh.SOURCE),
                 stickout_mm=node['auto_tool'].get('stickout',d['FL']+min(5.,d['L']-d['FL'])),holder_offset_mm=0.,**holder['selection'])
-    external=[o for o in ops if o['auto_tool']['sourcekind'] in ('drill','slot','long','dovetail')]
+    external=[o for o in ops if o['auto_tool']['sourcekind'] in ('drill','slot','long','dovetail','micro')]
     result['operations']=[o for o in ops if o not in external]
     setup,body,program,method,tool,wp,old=cc._create_context(part,nx,result)
     tools=cc._create_auto_tools(part,setup,nx,cfg,result)
@@ -451,6 +455,13 @@ def bind(ctx,nx,row,tool,name,mode):
             cc._configure_shallow(b,spec,selected,ctx['body'],nx,c,direction,plane,[0.,0.,top+c['clearance']])
         else:
             cc._configure_contour(b,spec,selected,ctx['body'],nx,c,direction,plane(top+c['clearance']),plane(top))
+        if row.get('ipw_rest'):
+            b.CutParameters.IpwType=cam.CutParametersIpwTypes.ThreeDimension
+            b.CutParameters.CheckIpwCollisions=True
+            b.CutParameters.MinimizeNumberOfEngages=True
+            if row.get('rest_min'):cc._core._value(b.CutParameters,'MinMaterialThickness',row['rest_min'])
+        if row.get('local_links'):
+            cc._core._value(b.FeedsBuilder,'FeedApproachBuilder',max(c['approach_feed'],c['cut_feed']))
         if mode=='steep_finish' and tool['sourcekind']=='slot':b.CutParameters.AllowUndercutting=True
         check=fixture(ctx,nx,axis) if mode!='undercut' else []
         if check:
@@ -469,7 +480,37 @@ def bind(ctx,nx,row,tool,name,mode):
             cc._core._commit(b)
     if mode=='shallow_finish':cc._shallow_native_controls(op,uf,True)
     elif mode!='undercut':cc._contour_transfer(op,spec,uf,True)
+    if row.get('local_links'):
+        with cc._core._builder(factory(op)) as b:
+            nc=b.NonCuttingBuilder
+            nc.TransferWithinLevelsType=cam.NcmPlanarBuilder.TransferWithinLevelsTypes.LowestSafeZ
+            tr=nc.TransferBetweenRegionsBuilder
+            tr.Type=cam.NcmTransfer.TransferTypes.LowestSafeZ
+            nc.CollisionCheck=True
+            if name=='REST_LANDS' and row.get('ipw_rest'):
+                engage=nc.EngageClosedAreaBuilder
+                engage.HeightFrom=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel
+                cc._core._length_value(engage,'HeightBuilder',1.,cam,True)
+            for x,k in [(nc,'TransferWithinLevelsSafeDistanceBuilder'),(tr,'SafeDistanceBuilder')]:
+                cc._core._length_value(x,k,1.,cam,True)
+            cc._core._commit(b)
+    if row.get('local_links') and mode=='steep_finish':
+        uf.Param.SetIntValue(op.Tag,350,2)
+        if uf.Param.AskIntValue(op.Tag,350)!=2:raise ValueError('斜面层间连接回读不一致')
     with cc._core._builder(factory(op)) as b:
+        if row.get('local_links'):
+            nc=b.NonCuttingBuilder
+            if name=='REST_LANDS' and row.get('ipw_rest'):
+                engage=nc.EngageClosedAreaBuilder
+                if engage.HeightFrom!=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel:
+                    raise ValueError('封闭区域进刀参考层异常')
+                cc._core._length_readback(engage,'HeightBuilder',1.,cam,True)
+            if (not nc.CollisionCheck or nc.InitialType!=cam.NcmPlanarBuilder.InitialTypes.Clearance
+                    or nc.FinalType!=cam.NcmPlanarBuilder.FinalTypes.Clearance
+                    or nc.TransferBetweenRegionsBuilder.Type!=cam.NcmTransfer.TransferTypes.LowestSafeZ):
+                raise ValueError('连接安全距离或首末安全平面未生效')
+        if row.get('ipw_rest') and (str(b.CutParameters.IpwType)!='2' or not b.CutParameters.CheckIpwCollisions):
+            raise ValueError('前序在制品或碰撞检查未生效')
         if check and set(cc._core._tags(b.CheckGeometry))!=set(v.Tag for v in check):
             raise ValueError('检查体回读不一致')
         actual=cc._core._tags(b.CutAreaGeometry) if hasattr(b,'CutAreaGeometry') else []
@@ -528,6 +569,26 @@ def sample(part,nx,ctx):
                         if uf.Modeling.AskPointContainment([x-FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)!=1:continue
                     pts.append([*point,*norm])
                 except nx.NXException:continue
+        if not pts and ctx.get('marking_faces') and tag in ctx['marking_faces']:
+            # A sub-tolerance sliver on a character may point across the next
+            # stroke. Check oblique directions against the ORIGINAL solid at
+            # both IPW offsets. Keep the marking on explicit review.
+            from WorkbenchRecut import FINE
+            for witness in ctx['info'][tag].get('normal_samples',[]):
+                if not witness.get('trimmed_membership_verified'):continue
+                point=witness['point']
+                if uf.Modeling.AskPointContainment(point,tag)!=1:continue
+                x,y,z=witness['normal']
+                if abs(z)>1.e-6:continue
+                for deg in (0,15,-15,30,-30,45,-45,60,-60,75,-75):
+                    angle=math.radians(deg)
+                    co,si=math.cos(angle),math.sin(angle)
+                    vec=[co*x-si*y,si*x+co*y,z]
+                    if all(uf.Modeling.AskPointContainment([a+b*h for a,b in zip(point,vec)],ctx['body'].Tag)==
+                           (2 if h>0 else 1) for offset in (.01,FINE,scale) for h in (offset,-offset)):
+                        pts.append([*point,*vec])
+                        ctx.setdefault('oblique_tags',set()).add(tag)
+                        break
         points[str(tag)]=pts
     for tag,gap in ctx.get('island_floors',[]):
         import WorkbenchIslands
@@ -566,6 +627,10 @@ def verify(ctx,ops,nx,folder,stage,state):
             profile['ipw'].update(needle_count=2400,chordal_tolerance_mm=.001,model_refinement=True)
         elif ctx.get('planar_probe') and stage in ('refine_2800','refine_3200','refine_3600','refine_4000'):
             profile['ipw'].update(needle_count=int(stage.split('_')[1]),chordal_tolerance_mm=.0008,model_refinement=True)
+        elif state.get('multiside',{}).get('strategy')=='opposed' and stage=='cleanup':
+            # Native triangulation for opposed sleeves. Keep the tessellation
+            # tolerance below 1 micron and reject any open seam before review.
+            profile['ipw'].update(needle_count=3400,chordal_tolerance_mm=.00095,model_refinement=False)
         elif state.get('multiside'):
             profile['ipw'].update(needle_count=4000 if stage=='cleanup' else 2400,chordal_tolerance_mm=.0008,model_refinement=False)
         elif state.get('regions',{}).get('reliefs'):

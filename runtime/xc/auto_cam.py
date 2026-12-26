@@ -756,7 +756,16 @@ def _configure_hole(b, spec, face, part, nx, c, clearance_plane, operation, fres
         raise Unsupported("Official HOLE_MILLING operation has no in-process feature type")
     # NX performs recognition on the actual cylinder. The official operation's
     # feature type is only the fallback type; no guessed feature schema names.
-    features = list(fg.CreateFeatures([face], feature_type))
+    if 'bound_bore' in spec:
+        # Attach the committed CAM feature. Do not repeat NX feature search
+        # on transient preview bodies or recreate a shared pilot/drill pair.
+        bore=spec.pop('bound_bore')
+        if face.Tag not in {f.Tag for f in bore.GetFaces()}:
+            raise ValueError('Selected cylinder is outside the machining feature')
+        features=list(fg.CreateFeatures([bore],feature_type))
+        spec['bound_feature_tag']=int(bore.Tag)
+    else:
+        features = list(fg.CreateFeatures([face], feature_type))
     if len(features) != 1:
         raise Unsupported("Native hole recognition: feature_count=%s expected=1" % len(features))
     # CreateFeatures returns recognized features; it does not promise to append
@@ -769,7 +778,8 @@ def _configure_hole(b, spec, face, part, nx, c, clearance_plane, operation, fres
     feature_set = attached[0] if attached else fg.AddFeatureSet(features[0], feature_type)
     if int(feature_set.Tag) not in [int(s.Tag) for s in fg.GeometryList.GetContents() if s]:
         fg.GeometryList.Append(feature_set)
-    feature_set.Selection.Add([face])
+    if 'bound_feature_tag' not in spec:
+        feature_set.Selection.Add([face])
     # Adding the feature editor may reset geometry options. Apply them to the
     # attached in-process feature, after all list/selection changes are finished.
     fg.UseModelDepth = True

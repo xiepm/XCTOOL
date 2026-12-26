@@ -39,13 +39,19 @@ def component(r):
     c=r.get('config') or {}
     block=(c.get('setup_binding') or {}).get('blank')or {}
     report=r.get('nx_feature_recognition')or {}
-    if ('machine' not in (q.get('context') or {}) or not m or m.get('questions') or
+    if ('machine' not in (q.get('context') or {}) or not m or
         (q.get('tool_library') or {}).get('sha256')!=catalog.V9 or r.get('queue_edit_base') or c.get('face_policy')
         or a.get('units')!='mm' or report.get('status')!='ok' or not report.get('restored') or report.get('threads')
         or block.get('kind')!='auto_block' or abs(block['offsets']['NegativeZ'])>.00001
         or not all(0<=v<=1.00001 for v in block['offsets'].values())
         or c.get('automatic_hole_method','mixed')!='mixed' or c.get('automatic_rough_family','mixed')!='mixed'):return
     items=[v for v in q['items'] if v['level']!='REF']
+    if m.get('questions') or any(v['kind']=='stepped_through_bore' for v in items):
+        if not items or any(v.get('thread_data') for v in items):return
+        ids={v['feature_id']for v in items}
+        if ids!={x['id'] for x in m['records']}|set(m.get('questions',[])) or len(ids)!=len(items):return
+        try:return opposed(r,items,m)
+        except (KeyError,TypeError,ValueError,IndexError):return
     if (not items or any(v.get('thread_data') for v in items) or
         {v['feature_id']for v in items}!={x['id'] for x in m['records']} or len(items)!=len(m['records'])):return
     kinds={v['kind'] for v in items}
@@ -98,6 +104,198 @@ def component(r):
     job=dict(strategy='prismatic',items=items,holes=holes,large=large,floors=floors,
              shell=list(m['unassigned']),shell_groups=shell_groups)
     return plan_stations(r,job,axes)
+
+
+def mouth_port(v,faces,edges,top):
+    """Trace closed coaxial rings from the stock face to a rear exit plane."""
+    d=v['dimensions']
+    segs=d['axial_segments']
+    if len(segs)!=(1 if v['kind']=='countersunk_through_bore' else 2):return
+    if len(set(d['seed_face_tags']))!=len(segs) or {s['face_tag']for s in segs}!=set(d['seed_face_tags']):return
+    xy=faces[segs[0]['face_tag']]['point'][:2]
+    def ends(tag,typ):
+        f=faces[tag]
+        if (f['uf_type']!=typ or f['sense']!=-1 or abs(f['direction'][2])<.999999
+                or len(f['edge_tags'])!=2 or math.dist(xy,f['point'][:2])>1.e-5):return
+        rings=[]
+        for k in f['edge_tags']:
+            e=edges[k];arc=e.get('arc_geometry')
+            if (not arc or abs(abs(arc['sweep_radians'])-2*math.pi)>1.e-5 or abs(arc['axis'][2])<.999999
+                    or math.dist(arc['center'][:2],xy)>1.e-5 or tag not in e['face_tags']
+                    or len(set(e['face_tags']))!=2):return
+            other,=set(e['face_tags'])-{tag}
+            rings.append((arc['center'][2],2*arc['radius'],other))
+        return sorted(rings,reverse=True)
+    previous=None
+    for j,s in enumerate(segs):
+        t=s['face_tag']
+        pair=ends(t,16)
+        if not pair:return
+        (z,diam,up),(end,bore,down)=pair
+        if (max(abs(z-s['top_z']),abs(end-s['bottom_z']),abs(diam-bore),abs(diam-s['diameter']))>1.e-5
+                or z<=end or diam<2.6 or diam>16):return
+        if previous is None:
+            cone=up
+            rim=ends(cone,17)
+            if not rim or abs(faces[cone]['radius2']-math.pi/4)>1.e-5:return
+            (entry,outer,front),(neck,small,inner)=rim
+            if (inner!=t or abs(neck-z)>1.e-5 or abs(small-diam)>1.e-5 or abs(entry-top)>1.e-5
+                    or not 0<entry-z<=1.00001 or abs(outer-diam-2*(entry-z))>1.e-5
+                    or faces[front]['uf_type']!=22 or math.dist(faces[front]['normal'],Z)>1.e-5):return
+        elif (up!=previous or [up]!=d['shoulder_face_tags'] or faces[up]['uf_type']!=22 or
+              len(faces[up]['edge_tags'])!=2 or math.dist(faces[up]['normal'],Z)>1.e-5
+              or abs(z-prev_end)>1.e-5 or diam>=prev_diam):return
+        previous,prev_end,prev_diam=down,end,diam
+    if (faces[down]['uf_type']!=22 or math.dist(faces[down]['normal'],BACK)>1.e-5 or
+            abs(faces[down]['point'][2]-end)>1.e-5 or abs(d['diameter_mm']-diam)>1.e-5):return
+    if set(v['face_tags'])-{cone,*d['seed_face_tags'],*d['shoulder_face_tags']}:return
+    return dict(v,kind='stepped_through_bore' if len(segs)==2 else v['kind'],
+                label='带倒角台阶通孔' if len(segs)==2 else '带倒角通孔',
+                face_tags=sorted(set(v['face_tags'])|{cone}),
+                dimensions=dict(d,access_axis=list(Z),entry_center_mm=xy+[entry],exit_face_tag=down,
+                                cone_face_tags=[cone],depth_mm=entry-end,native_basis='full_ring_chain'))
+
+def opposed_partition(a,m,job):
+    """Assign each face once after the full rings are proven. Keep raw evidence intact."""
+    from WorkbenchFeatureMap import outer
+    faces={f['tag']:f for f in a['faces']}
+    primary=[t for item in job['items'] for t in item['face_tags']]
+    require(len(faces)==len(a['faces'])==m['total_faces'] and
+            all(item['face_tags'] for item in job['items']) and len(set(primary))==len(primary),
+            '正反面特征缺少实体面或有重复归属')
+    owned=set(primary)
+    pending=set(m['unassigned'])
+    proven={t for port in job['large'] if port['dimensions'].get('native_basis')=='full_ring_chain'
+            for t in port['face_tags']}
+    require(len(pending)==len(m['unassigned']) and (owned & pending)<=proven,'非孔口面归属冲突')
+    pending-=owned
+    refs={}
+    for ref in m['references']:
+        t=ref['tag']
+        direction=outer(faces[t],a['bounds'])
+        require(direction and ref['direction']==direction and t not in refs,'基准面方向或归属异常')
+        refs[t]=direction
+    require(not (refs.keys() & (owned|pending)) and (owned|pending|refs.keys())==set(faces),
+            '正反面分区与外侧基准面未完整覆盖实体')
+    job['references']=[dict(tag=t,direction=refs[t]) for t in sorted(refs)]
+    job['shell']=sorted(pending)
+    return pending
+
+
+def sharp_floors(tags,faces,edges):
+    """Bound the fillet left by a flat cutter in a planar corner made of two lines."""
+    from collections import defaultdict
+    import math
+    sharp=[]
+    for t in tags:
+        legs=defaultdict(list)
+        for eid in faces[t]['edge_tags']:
+            e=edges[eid]
+            if not e.get('linear') or len(e.get('vertices',[]))!=2:continue
+            a,b=e['vertices'];l=math.dist(a,b)
+            if l<.05:continue
+            for p,q in ((a,b),(b,a)):
+                legs[tuple(round(x,5) for x in p)].append([(y-x)/l for x,y in zip(p,q)])
+        for pair in legs.values():
+            if len(pair)!=2:continue
+            # Treat convex corners conservatively until cut-area geometry is verified.
+            sine=math.dist(*pair)/2
+            if sine<.1/(.1+.06-.005):
+                sharp.append(t)
+                break
+    return sorted(sharp)
+
+
+def opposed(r,items,m):
+    """Bounded front/rear milling with conical blind drills and milled seats."""
+    a=r['analysis']
+    kinds={v['kind']for v in items}
+    if not kinds.intersection({'stepped_unknown_bore','stepped_through_bore'}):return
+    if 'mv_open' not in kinds:return
+    if kinds-{'stepped_unknown_bore','stepped_through_bore','countersunk_through_bore','indexed_cone_bore','back_blind_bore',
+              'mv_open','mv_slot','planar_region','single_island_floor','closed_profile_pocket'}-FLOORS:return
+    if {i['feature_id']for i in items if i['kind']=='stepped_unknown_bore'}!=set(m.get('questions',[])):return
+    faces={f['tag']:f for f in a['faces']}
+    edges={e['tag']:e for e in a['edges']}
+    z0,top=a['bounds'][2::3]
+    if not 0<top-z0<=25:return
+    ports=[];holes=[];marks=[];floors=[];rear=[];flat=[]
+    for v in items:
+        k=v['kind'];d=v['dimensions'];axis=tuple(d.get('access_axis',Z))
+        if axis not in (Z,BACK):return
+        if k in ('stepped_unknown_bore','stepped_through_bore','countersunk_through_bore'):
+            port=mouth_port(v,faces,edges,top)
+            if not port:return
+            ports.append(port)
+        elif k=='indexed_cone_bore':
+            if not d.get('cone_face_tags') or d.get('crossing_face_tags') or not d.get('entry_center_mm'):return
+            holes.append(v)
+        elif k=='back_blind_bore':
+            if axis!=BACK or not d.get('bottom_face_tags') or d['diameter_mm']<2.6 or d['depth_mm']>8.:return
+            flat.append(v)
+        else:
+            seed,=d['seed_face_tags']
+            f=faces[seed]
+            if f['uf_type']!=22 or math.dist(f['normal'],axis)>1.e-5:return
+            if axis==Z and 0<top-f['point'][2]<=.30001:
+                # Restrict the micro cutter to shallow, enclosed features.
+                # A top loop on a free edge or a deeper neighbour is not a glyph.
+                if max(f['bounds'][j+3]-f['bounds'][j] for j in (0,1))>12:return
+                if not f['edge_tags']:return
+                for e in f['edge_tags']:
+                    other,=set(edges[e]['face_tags'])-{seed}
+                    side=faces[other]
+                    if (side['uf_type'] not in (16,20,22) or abs(side['normal'][2])>1.e-5
+                            or side['bounds'][2]<top-.30001 or side['bounds'][5]<top-1.e-5):return
+                marks.append(v['feature_id'])
+            elif k in FLOORS|{'mv_open','mv_slot'}:
+                (floors if axis==Z else rear).append(seed)
+            else:return
+    if not floors or not rear or not holes:return
+    if len({v['dimensions']['exit_face_tag']for v in ports} & set(rear))==0:return
+    # Supplement disconnected back ledges from actual through exits and planar terraces.
+    back_faces=sorted(t for t,f in faces.items() if f['uf_type']==22 and math.dist(f['normal'],BACK)<1.e-5
+                      and z0+.001<f['point'][2]<top and len(f['edge_tags'])>2)
+    replaced={v['feature_id']:v for v in ports}
+    job=dict(strategy='opposed',items=[replaced.get(v['feature_id'],v) for v in items],holes=holes,
+             large=ports,flat=flat,marks=marks,floors=floors,rear_faces=back_faces,shell=[],shell_groups={})
+    engraving={t for v in items if v['feature_id'] in marks for t in v['dimensions']['seed_face_tags']}
+    job['marking_floors']=sorted(engraving)
+    job['sharp_marks']=sharp_floors(engraving,faces,edges)
+    if any(top-faces[t]['bounds'][2]>.25 for t in job['sharp_marks']):return
+    job['marking_faces']=sorted(engraving|{t for e in edges.values()if engraving.intersection(e['face_tags'])
+                                         for t in e['face_tags'] if faces[t]['bounds'][2]>=top-.30001})
+    job['bevels']=sorted(t for t,f in faces.items() if f['uf_type'] in (17,22)
+                          and abs(f['normal'][2]-math.sqrt(.5))<1.e-5
+                          and .001<f['bounds'][5]-f['bounds'][2]<=1.5)
+    # A pocket chamfer ending against a transverse wall leaves an inside corner.
+    # The cutter for open bevels cannot reach that intersection at full radius.
+    job['inside_bevels']=[]
+    for t in job['bevels']:
+        f=faces[t]
+        if f['uf_type']!=22 or top-f['bounds'][2]>5.9 or f['bounds'][5]>=top-.001:continue
+        neighbours=[faces[u]for e in f['edge_tags']for u in edges[e]['face_tags']if u!=t]
+        if any(v['tag'] in floors for v in neighbours) and any(
+              v['uf_type']==22 and abs(v['normal'][2])<1.e-6 and
+              abs(sum(x*y for x,y in zip(f['normal'],v['normal'])))<1.e-6 and
+              v['bounds'][5]>f['bounds'][5]+.001 for v in neighbours):
+            job['inside_bevels'].append(t)
+    # Keep the raw recognition report. Account separately for the surfaces
+    # that only become attributable after both directions have been reconciled.
+    missing=opposed_partition(a,m,job)
+    masks=[('浅凹区与字槽',set(job['marking_faces'])),
+           ('入口及内轮廓斜面',set(job['bevels'])),
+           ('反面台阶',set(back_faces))]
+    for label,tags in masks:
+        owned=missing & tags
+        if owned:job['shell_groups'][label]=sorted(owned)
+        missing-=owned
+    for t in sorted(missing):
+        f=faces[t]
+        if f['uf_type'] not in (16,22) or abs(f['normal'][2])>1.e-6:return
+        if f['uf_type']==16 and (abs(f['direction'][2])<.999999 or len(f['edge_tags'])<3):return
+        job['shell_groups'].setdefault('直壁与外形',[]).append(t)
+    return plan_stations(r,job,[Z,BACK])
 
 def plan_stations(r,job,axes):
     import WorkbenchAccess as access
@@ -278,6 +476,46 @@ def hole_jobs(r,job,faces):
         result.append((v,seg,[(seg,'SPOT_DRILLING',spot,min(1.,.35*diam)),(seg,'DRILLING',tool,end)]))
     return result
 
+def opposed_features(part,body,job,nx):
+    """Commit only the cylindrical blind features proved during the model scan.
+    NX 2412 can reference a deleted preview candidate when CreateFeatures is
+    called repeatedly on the same bore. Point and drill share one CAM feature.
+    """
+    targets={frozenset(v['face_tags']):v for v in job['holes']+job['flat']}
+    if not targets or len(targets)!=len(job['holes'])+len(job['flat']):
+        raise ValueError('孔特征重复或缺失')
+    faces={f.Tag:f for f in body.GetFaces()}
+    before={f.Tag for f in part.CAMFeatures}
+    matched={}
+    rb=nx.CAM.FeatureRecognitionBuilder
+    b=part.CAMSetup.CreateFeatureRecognitionBuilder(nx.CAM.CAMObject.Null)
+    try:
+        b.RecognitionType=rb.RecognitionEnum.Parametric
+        b.GeometrySearchType=rb.GeometrySearch.Selected
+        b.SetSearchGeometry([faces[t] for t in sorted(set().union(*targets))])
+        b.AssignColor=False
+        b.MapFeatures=False
+        b.IgnoreExistingFeatures=True
+        b.IgnoreWarnings=False
+        b.SetMachiningAccessDirection([part.Directions.CreateDirection(
+            nx.Point3d(0.,0.,0.),nx.Vector3d(*axis),nx.SmartObject.UpdateOption.WithinModeling)
+            for axis in (Z,BACK)],.01)
+        b.SetFeatureTypes(['STEP1POCKET'])
+        for feat in b.FindFeatures():
+            key=frozenset(f.Tag for f in feat.GetFaces())
+            if str(feat.Type)!='STEP1POCKET' or key not in targets or key in matched:
+                raise ValueError('孔壁与底面未唯一匹配')
+            matched[key]=feat
+        if set(matched)!=set(targets):
+            raise ValueError('孔特征不足 %d/%d，未生成刀路'%(len(matched),len(targets)))
+        b.Commit()
+    finally:b.Destroy()
+    created={f.Tag for f in matched.values()}
+    if len(created)!=len(targets) or before&created or {f.Tag for f in part.CAMFeatures}!=before|created:
+        raise ValueError('孔特征提交回读不一致')
+    return {t:f for tags,f in matched.items() for t in tags}
+
+
 def sequence(r,job,state,nx):
     import WorkbenchOriginal as original
     import xc_part_source_native as source
@@ -287,6 +525,10 @@ def sequence(r,job,state,nx):
     ref=r['process_lookup']['tool_library']
     mills=p4.mills(ref)
     cuts=[cutter(mills,d) for d in ((6,) if job['strategy']=='channel' else (6,2))]
+    if job.get('bevels'):cuts.append(cutter(mills,1))
+    if set(job.get('marking_floors',()))-set(job.get('sharp_marks',())):cuts.append(catalog.spec('08-00100-00020'))
+    if job.get('sharp_marks'):cuts.append(catalog.spec('08-00200-01003'))
+    if job.get('inside_bevels'):cuts.append(catalog.spec('08-00200-03060'))
     job['cuts']={t['name']:t for t in cuts}
     faces={f['tag']:f for f in r['analysis']['faces']}
     schedule=[]
@@ -311,6 +553,31 @@ def sequence(r,job,state,nx):
     return sorted(schedule,key=lambda x:(x[1]['index'],x[2]['selected_id'],x[3]['center']))
 
 def regions(job,axis,mill,intermediate):
+    if job.get('strategy')=='opposed':
+        if axis==Z:
+            mill('SRC_FRONT','D6-精')
+            seen=intermediate()
+            job['initial_faces']=sorted(seen)
+            if not seen:raise ValueError('首装未发现预期余量，需核查毛坯和测点')
+            # Include floors and complete port shoulders, not only the remaining
+            # wall samples. Keep OP20 separate from the OP10 rest cut.
+            active=set(job['floors'])
+            for port in job['large']:
+                if seen.intersection(port['face_tags']):active.update(port['face_tags'])
+            active.update(job['shell_groups'].get('直壁与外形',[]))
+            mill('REST_LANDS','D2-精',tags=sorted(active))
+            if seen.intersection(job['bevels']):mill('REST_BEVEL','D1-精','steep_finish',job['bevels'])
+            corners=sorted(seen.intersection(job.get('inside_bevels',[])))
+            if corners:mill('REST_CORNER','NS_MHR230_D03','steep_finish',corners)
+            sharp=set(job.get('sharp_marks',[]))
+            standard=set(job['marking_floors'])-sharp
+            if seen.intersection(standard):mill('REST_MARK','NS_MSE230_D02',tags=sorted(standard))
+            if seen.intersection(sharp):mill('REST_SHARP','NS_MHR230_D01',tags=sorted(sharp))
+        else:
+            mill('SRC_BACK','D6-精')
+            for i,v in enumerate(job['flat'],1):
+                mill('REST_FLAT_%02d'%i,'D2-精','bore',v['face_tags'],v)
+        return
     if axis==Z:
         mill('SRC_FRONT','D6-精',tags=job.get('top',()))
         seen=intermediate()
@@ -335,7 +602,22 @@ def preview(job,axis):
     if job.get('side')==axis:yield '横向轮廓','圆底槽与端部斜面 · D6'
     if axis==Z and job.get('floors') and job['strategy']=='prismatic':
         yield '根据 IPW 清根','复核型腔底面 · D2'
-    if axis!=Z and (job['large'] or job['shell']):
+    if job['strategy']=='opposed':
+        if axis==Z:
+            yield 'OP10 · 正面型腔与台肩','D6 开粗 → D2 清根，核对通孔出口'
+            for port in job['large']:
+                d=port['dimensions']
+                yield port['feature_id']+' · 铣通孔',' → '.join('Ø%g'%s['diameter'] for s in d['axial_segments'])+' · 深 %g'%d['depth_mm']
+            if job.get('inside_bevels'):yield '内斜面交角','核对侧壁及可达深度 · Ø0.3 长颈刀'
+            if job['bevels']:yield '斜面和锥口 × %d'%len(job['bevels']),'按初次余量等高精修'
+            if job['marks']:
+                fine=len(job.get('sharp_marks',[]))
+                if len(job['marks'])>fine:yield '浅凹区 / 疑似刻字 × %d'%(len(job['marks'])-fine),'Ø0.2 目录刀试铣 · 需复核字形和实刀'
+                if fine:yield '锐角浅槽 × %d'%fine,'Ø0.1 长颈刀试铣 · 检查可达深度与主轴条件'
+        else:
+            yield 'OP20 · 翻面台阶','反向找正 · %d 处底面，沿用首面材料状态'%len(job['rear_faces'])
+            if job['flat']:yield '反面平底盲孔 × %d'%len(job['flat']),'D2 螺旋铣孔，按原底面控深'
+    elif axis!=Z and (job['large'] or job['shell']):
         yield '侧向加工','开粗与铣通大孔 · D6，按余量用 D2 清根'
     from collections import Counter
     kinds=Counter((v['label'],round(v['dimensions']['diameter_mm'],4),v['kind']) for v in job['holes']
@@ -345,10 +627,78 @@ def preview(job,axis):
         yield '%s × %d'%(label,n),'Ø%g · %s'%(d,path)
 
 def links(job,item,names):
+    if job['strategy']=='opposed':
+        if item['feature_id'] in job['marks']:
+            name='REST_SHARP' if job.get('sharp_marks') and set(item['face_tags']).intersection(job['sharp_marks']) else 'REST_MARK'
+            return [name] if name in names else []
+        if item in job['holes']:return []
+        if item in job['flat']:
+            name='REST_FLAT_%02d'%(job['flat'].index(item)+1)
+            return [name] if name in names else []
+        if tuple(item['dimensions'].get('access_axis',Z))==BACK:return ['SRC_BACK'] if 'SRC_BACK' in names else []
+        passes=['SRC_FRONT','REST_LANDS']
+        if item in job['large']:
+            passes.append('REST_BEVEL')
+            if item['dimensions']['exit_face_tag'] in job['rear_faces']:passes.append('SRC_BACK')
+        return [n for n in passes if n in names]
     if item['kind'] in ('filleted_slot','exterior_inclined_plane'):return ['SRC_SIDE']
     if item['kind']in FLOORS:return [k for k in ('SRC_FRONT','REST_LANDS')if k in names]
     if item in job['large']:return ['SRC_SIDE']
     return []
+
+def supplemental_links(label,names):
+    group={'浅凹区与字槽':['REST_MARK','REST_SHARP'],'入口及内轮廓斜面':['REST_BEVEL'],
+           '通孔及台肩':['SRC_FRONT','REST_LANDS','SRC_BACK'],'反面台阶':['SRC_BACK'],
+           '直壁与外形':['SRC_FRONT','REST_LANDS','SRC_BACK']}
+    return [n for n in group[label] if n in names]
+
+
+def opposed_checks(job,state,after,links,confirmed):
+    """Check the final partition, including datum faces which are not separate cuts."""
+    from WorkbenchCurrent import source_entries
+    groups={v['feature_id']:v['face_tags'] for v in job['items']}
+    shell=[t for tags in job['shell_groups'].values() for t in tags]
+    require(sorted(shell)==job['shell'],'补充分区与外形面不符')
+    groups.update({'SHELL_'+k:v for k,v in job['shell_groups'].items()})
+    require(set(groups)==set(links)==set(confirmed),'正反面工序关联不完整')
+    tags=[t for group in groups.values() for t in group]+[r['tag'] for r in job['references']]
+    require(len(tags)==len(set(tags)) and len(after)==2 and
+            all(set(scan['faces'])==set(map(str,tags)) for scan in after),'正反面双档采样分区不完整')
+    entries=[e for e in source_entries(state) if e.get('retained')]
+    retained={e['name']:e for e in entries}
+    order=state['operations']
+    require(set(order)==set(retained) and len(order)==len(retained)==len(entries),'保留工序与分区记录不符')
+    # Restrict local finishes to the recorded cut area. Slot walls are
+    # controlled by their adjacent engraving floors, not separate operations.
+    for key,owned in groups.items():
+        names=set(links[key])
+        require(names<=retained.keys(),'分区引用未保留工序')
+        for name in tuple(names):
+            if name.startswith('REST_FLAT_') and set(retained[name]['face_tags'])!=set(owned):
+                names.discard(name)
+            if name=='REST_LANDS' and retained[name]['face_tags'] and not set(owned).intersection(retained[name]['face_tags']):
+                names.discard(name)
+        for name in ('REST_CORNER','REST_BEVEL'):
+            area=retained.get(name,{}).get('face_tags',[])
+            if set(owned).intersection(area):names.add(name)
+            else:names.discard(name)
+        if key=='SHELL_浅凹区与字槽' or names.intersection(('REST_MARK','REST_SHARP')):
+            seeds=set(job['marking_floors'])
+            if key!='SHELL_浅凹区与字槽':seeds.intersection_update(owned)
+            made=set()
+            for name in names.intersection(('REST_MARK','REST_SHARP')):
+                made.update(retained[name]['face_tags'])
+            if not seeds or not seeds<=made:names.difference_update(('REST_MARK','REST_SHARP'))
+        links[key]=[n for n in order if n in names]
+    checks=[]
+    for ref in job['references']:
+        key='REF_'+str(ref['tag'])
+        require(key not in confirmed,'基准面与特征标识冲突')
+        pair=[p4.counts(dict(face_tags=[ref['tag']]),scan) for scan in after]
+        confirmed[key]=all(v['samples']>0 and not (v['stock'] or v['missing'] or v['unsampled']) for v in pair)
+        checks.append(dict(ref,checks=pair,clear=confirmed[key]))
+    job['reference_checks']=checks
+
 
 def station_report(state,checks):
     from WorkbenchCurrent import source_entries

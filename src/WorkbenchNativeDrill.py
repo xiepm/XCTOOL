@@ -32,6 +32,10 @@ def make(ctx,nx,row,t,event,seg,*,prepared_axis=None):
     safe+=top+c['clearance']
     plane=part.Planes.CreatePlane(nx.Point3d(*(x*safe for x in axis)),nx.Vector3d(*axis),nx.SmartObject.UpdateOption.WithinModeling)
     spec=dict(auto_tool=dict(family='drill'),hole=seg,cycle_type='Drill,Bore' if sub=='BORING' else 'Drill',cycle_max_step_mm=None)
+    if ctx.get('target_edges'):
+        require(ctx['info'][seg['face_tag']]['uf_type']==16 and int(face.GetBody().Tag)==int(ctx['body'].Tag),
+                '钻孔圆柱面绑定已失效')
+        spec['bound_bore']=ctx['bound_bores'][face.Tag]
     with cc._core._builder(oc.CreateHoleDrillingBuilder(op)) as b:
         cycles.configure(b,spec,face,part,nx,c,plane,op,{op.Tag},cc)
         fg=b.GetFeatureGeometry()

@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 if (-not $NxUserDir -or -not (Test-Path -LiteralPath $NxUserDir -PathType Container)) { throw 'Pass -NxUserDir.' }
 $root=Split-Path -Parent $PSScriptRoot
-$owner='! XCTOOL Portable v0.9.2'
+$owner='! XCTOOL Portable v0.9.3'
 $command='XCWB_PORTABLE_OPEN'
 $files=[ordered]@{}
 $preserved=@{}
@@ -55,17 +55,28 @@ foreach($key in $files.Keys){
     $path=Join-Path $NxUserDir $key
     if(Test-Path -LiteralPath $path){
         $header=Get-Content -LiteralPath $path -TotalCount 1
-        if(!$Uninstall -and $key.EndsWith('.rtb') -and $header -match '^! XCTOOL Portable v0\.(?:6\.(?:8|9|10)|[78]\.0|9\.[01])$'){
-            # A previously integrated workstation may have other providers' groups
-            # after the launch buttons. Preserve that section on in-place updates.
+        if(!$Uninstall -and $header -match '^! XCTOOL Portable v0\.(?:6\.(?:8|9|10)|[78]\.0|9\.[0123])$'){
+            # Retain the workstation's additional buttons, labels and providers.
+            # Never bring them into a clean install. Only retarget our own actions.
             $previous=[IO.File]::ReadAllText($path,[Text.Encoding]::GetEncoding(936))
-            $pos=$previous.IndexOf('BEGIN_GROUP XCWB_Input')
-            if($pos -gt 0 -and $previous.Contains('BEGIN_GROUP XCWB_PortableLaunch') -and !$previous.Contains('XCTOOL_WORKBENCH_V01_OPEN')){
-                $updated=$base.Substring(0,$base.IndexOf('BEGIN_GROUP XCWB_PortableInput'))+$previous.Substring($pos).TrimEnd()
+            if($previous.Contains('XCWB_PORTABLE_AUTO') -and $previous.Contains($command) -and !$previous.Contains('XCTOOL_WORKBENCH_V01_OPEN')){
+                $updated=$owner+$previous.Substring($header.Length).TrimEnd()
+                if($key.EndsWith('.men')){
+                    foreach($entry in @(@($command,$dll),@('XCWB_PORTABLE_AUTO',$quick))){
+                        $pattern='(?m)(^[ \t]*BUTTON[ \t]+'+$entry[0]+'[ \t]*\r?\n(?:[ \t]+(?:LABEL|BITMAP)[^\r\n]*\r?\n)*[ \t]*ACTIONS[ \t]+)[^\r\n]+'
+                        if([regex]::Matches($updated,$pattern).Count -ne 1){throw "Check local XCTOOL action in $path"}
+                        $updated=[regex]::Replace($updated,$pattern,('$1'+$entry[1]))
+                    }
+                }
                 $preserved[$key]=$updated
+            } elseif($key.EndsWith('.rtb')){
+                $pos=$previous.IndexOf('BEGIN_GROUP XCWB_Input')
+                if($pos -gt 0 -and $previous.Contains('BEGIN_GROUP XCWB_PortableLaunch') -and !$previous.Contains('XCTOOL_WORKBENCH_V01_OPEN')){
+                    $preserved[$key]=$base.Substring(0,$base.IndexOf('BEGIN_GROUP XCWB_PortableInput'))+$previous.Substring($pos).TrimEnd()
+                }
             }
         }
-        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5','! XCTOOL Portable v0.6.6','! XCTOOL Portable v0.6.7','! XCTOOL Portable v0.6.8','! XCTOOL Portable v0.6.9','! XCTOOL Portable v0.6.10','! XCTOOL Portable v0.7.0','! XCTOOL Portable v0.8.0','! XCTOOL Portable v0.9.0','! XCTOOL Portable v0.9.1'))){throw "Not an XCTOOL Portable file: $path"}
+        if(($header -ne $owner) -and ($Uninstall -or $header -notin @('! XCTOOL Portable v0.6.0','! XCTOOL Portable v0.6.1','! XCTOOL Portable v0.6.2','! XCTOOL Portable v0.6.3','! XCTOOL Portable v0.6.4','! XCTOOL Portable v0.6.5','! XCTOOL Portable v0.6.6','! XCTOOL Portable v0.6.7','! XCTOOL Portable v0.6.8','! XCTOOL Portable v0.6.9','! XCTOOL Portable v0.6.10','! XCTOOL Portable v0.7.0','! XCTOOL Portable v0.8.0','! XCTOOL Portable v0.9.0','! XCTOOL Portable v0.9.1','! XCTOOL Portable v0.9.2'))){throw "Not an XCTOOL Portable file: $path"}
     }
 }
 foreach($key in $files.Keys){

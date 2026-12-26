@@ -316,21 +316,27 @@ def finish(ctx,nx):
     lines.append('补加工 %d 道 · %s'%(info['recut_count'],info['recut']))
     if info['unresolved'] is None or info['unresolved']:lines.append('刀位或干涉复核未完成，请查看明细。')
     scan=info['scan']
-    lines.append('最终采样 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
+    lines.append('原始偏移探测 · 残料 %s，疑似缺料 %s，网格异常边 %s'%tuple(
         '未查' if v is None else v for v in scan.values()))
+    opposed=info.get('opposed_summary')
     if info['held']:
-        lines[0]+=' · 另有 %d 项未完整执行'%len(info['held'])
+        lines[0]+= (' · %d 项待整件复核' if opposed else ' · 另有 %d 项未完整执行')%len(info['held'])
         if len(info['held'])<=4:lines.append('有未完整执行的工艺 · '+', '.join(info['held']))
-        lines.append('未执行项目及装夹方向见本批检查报告。')
+        lines.append('分区与核验详情见本批检查报告。' if opposed else '未执行项目及装夹方向见本批检查报告。')
     if info.get('fixed_axis'):
         import WorkbenchFixedReport as fixed
         c=info['fixed_axis']
         lines[0]+=' · '+('仿真检查通过' if c['simulation_clear'] else '待复核')
         lines[1]='工作台 → 特征与工艺 → 显示本批刀路。请检查后自行保存。'
-        lines.extend(fixed.lines(c))
+        metrics=fixed.lines(c)
+        if opposed:
+            headline=[v for v in metrics if v.startswith(('近邻边界','边界复核','NX 预计','局部边界'))]
+            lines[2:2]=headline
+            metrics=[v for v in metrics if v not in headline]
+        lines.extend(metrics)
     if (ctx.plan.get('face_review') or {}).get('coverage'):
         from WorkbenchFeatureMap import completion
-        lines[2:2]=completion(ctx.plan,info['held'],info.get('shell_faces',0))
+        lines[2:2]=opposed or completion(ctx.plan,info['held'],info.get('shell_faces',0))
     catalog=active_catalog(folder)
     for t in catalog:
         if t['inventory']=='CUSTOM_UNVERIFIED':lines.insert(2,'定制包络试算 · '+t['name']+' · 未核实实物、导向与冷却，禁止上机')
@@ -366,6 +372,9 @@ def write_report(folder,info):
     if indexed_job:
         import WorkbenchIndexed as indexed
         info['station_review'],review=indexed.station_report(executed,data['checks'])
+        if indexed_job=='opposed':
+            from WorkbenchFeatureMap import opposed_completion
+            info['opposed_summary']=opposed_completion(executed['multiside'])
     elif any(it.get('indexing') for it in (lookup or {}).get('items',[])):
         state=json.loads((folder/'stages.json').read_bytes())
         info['index_review']=access.audit(lookup,state,data['checks'])
@@ -381,7 +390,7 @@ def write_report(folder,info):
         review=fmap.html(saved_plan,json.loads((folder/'stages.json').read_bytes()),info)+review
     held=escape('、'.join(info['held']) or '本次未记录')
     if len(info['held'])>4:
-        held='<details><summary>%d 项未完整执行，展开查看编号</summary>%s</details>'%(len(info['held']),held)
+        held='<details><summary>%d 项未完整执行或待整件复核，展开查看编号</summary>%s</details>'%(len(info['held']),held)
     comparison=review+(strategy.html(lookup or {}) if plan_file.is_file() else '')
     require(data['expected']==info['operations'],'检查记录工序不一致')
     extra=''
@@ -434,10 +443,10 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.9.2　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.9.3　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
-{detail}<section><b>材料去除采样</b>　{escape(summary)}
+{detail}<section><b>原始偏移探测</b>　{escape(summary)}
 <p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{held}</p>
 这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
 {comparison}{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>

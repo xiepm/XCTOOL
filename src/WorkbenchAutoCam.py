@@ -283,8 +283,13 @@ def _dialog(c,state,live,nx,quick,review):
                 fixed=info.get('fixed_axis')
                 if fixed and fixed.get('checks'):
                     fine=fixed['checks'][-1]
-                    self.blocks['label3'].Label='%s · 待核 %d · 余料 %d · 缺料 %d · 虚拟 %d · 定制 %d · 未放行'%(
-                        '仿真通过' if fixed['simulation_clear'] else '需复查',len(info['held']),fine['stock'],fine['missing'],fixed['virtual'],fixed.get('custom',0))
+                    measured='原始余料/缺料 %d/%d'%(fine['stock'],fine['missing'])
+                    review=fixed.get('edge_review') or {}
+                    if review.get('unresolved'):
+                        left=review['unresolved'][-1]
+                        measured+=' · 复核未决 %d/%d'%(left['stock'],left['missing'])
+                    self.blocks['label3'].Label='%s · 待核 %d · %s · 虚拟 %d · 定制 %d · 未放行'%(
+                        '仿真通过' if fixed['simulation_clear'] else '需复查',len(info['held']),measured,fixed['virtual'],fixed.get('custom',0))
                 return 0
             except Exception as exc:
                 self.report(exc)
@@ -426,9 +431,12 @@ def _dialog(c,state,live,nx,quick,review):
                             self.row('treeOper',label,'按 IPW 余量补加工' if key in ('REST_LANDS','REST_BEVEL') else 'NX 原生参数化')
                     self.row('treeOper',axis+' 制孔','侧孔定心、钻穿' if frame['axis']==job['axes'][-1] else
                              '钻孔至锥底、锪口' if frame['axis']==multi.BACK else '钻通、锪口')
-                for item in receipt['process_lookup']['items']:
+                for item in job.get('items',receipt['process_lookup']['items']):
                     if item['level']=='REF':continue
-                    self.row('treeFeat',item['label'],item['feature_id']+' · '+setup_label(item['dimensions'].get('access_axis',multi.Z)))
+                    label=item['label']
+                    if job.get('strategy')=='opposed':
+                        if item['feature_id'] in job['marks']:label='浅凹区 · 需复核'
+                    self.row('treeFeat',label,item['feature_id']+' · '+setup_label(item['dimensions'].get('access_axis',multi.Z)))
                 return
             if self.regions:
                 for key,nodes in self.nodes.items():
@@ -567,6 +575,10 @@ def _dialog(c,state,live,nx,quick,review):
                         job=self.multiside
                         self.blocks['labelInfo'].Label='当前工程 · %d 次装夹 · %d 个方向 · %d 项分区适配'%(job['fixtures'][-1]['station'],len(job['axes']),len(job['items']))
                         self.blocks['label3'].Label=job.get('custom') or '确认生成 NX 参数化工序，按在制品补加工。模拟装夹，完成后请另存。'
+                    elif (coverage and not self.c.plan['process_lookup'].get('context',{}).get('allow_flip')
+                          and any(tuple(v.get('dimensions',{}).get('access_axis') or ())==(0,0,-1)
+                                  for v in self.c.plan['process_lookup']['items'])):
+                        self.blocks['label3'].Label='识别到反面特征，本次仅首装。需要双面工序时请返回机床选择，允许翻面与侧向另装试算。'
                     elif fmap.breakdown(coverage):
                         counts=self.c.plan['process_lookup']['counts']
                         self.blocks['label3'].Label='整件识别 %d 项 · 未归属 %d 面 · 待核 %d 项 · 仅生成已匹配工序'%(

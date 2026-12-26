@@ -370,6 +370,14 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
             if not ev['tap_matches']:ev['clear']=False
     return ev
 
+def repeated_rest_path(lines):
+    """Detect a complete second copy, including entry and exit, in a fixed-axis IPW pass."""
+    motion=[','.join(s.split(',')[:3]) if s.startswith('GOTO/') else s
+            for s in lines if s.startswith(('GOTO/','CIRCLE/'))]
+    n=len(motion)
+    return n>=24 and n%2==0 and motion[:n//2]==motion[n//2:]
+
+
 def inspect(path,state,bounds):
     import hashlib
     raw=Path(path).read_bytes()
@@ -437,6 +445,10 @@ def inspect(path,state,bounds):
             archived_hole=(archived and name in csv and csv[name]['source'].get('process_type')=='13'
                            and 'CUTCOM/LEFT,0,XYPLAN'in lines)
             load=saved_load if archived_hole else modal_load
+            if (state.get('multiside',{}).get('strategy')=='opposed'
+                    and name in ('SRC_FRONT','REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK')
+                    and repeated_rest_path(lines)):
+                raise ValueError('整段刀路重复输出，需重新计算 '+name)
             checks[name]=inspect_block(lines,library[tool.upper()],bounds,segments.get(name),state['fixture']['gap_mm'],csv.get(name),load,archived)
             if pair and name not in csv and (not checks[name]['clear']
                     or not checks[name].get('nominal_centerline') or not checks[name].get('within_flute',True)

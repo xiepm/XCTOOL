@@ -1,4 +1,12 @@
-# XCTOOL 0.9.2 · NX 2412 独立版
+# XCTOOL 0.9.3 · NX 2412 独立版
+
+## 0.9.3 双面加工
+
+打开未编程的毫米制单实体，点 **XC工作台 → XCTOOL 自动编程**。对有正面型腔、台肩通孔、反向台阶和盲孔的板类件，按实际轴数选择机床，允许翻面时选择“允许翻面与侧向另装试算”。核对推荐零点、V9 刀库与工序，再生成到当前工程。符合条件的几何建立 OP10_FRONT 和 OP20_BACK，在同一份毛坯上连续模拟。换面需要重新找正。
+
+自动补加工按前序在制品和目标面筛选区域。对有横向直壁的凹入斜面、浅槽和锐角刻字，按深度和角度选择清根范围。目录刀具采用 [NS TOOL MHR230](https://www.ns-tool.com.cn/Data/ns-tool/upload/file/20241122/MHR230.pdf#page=1) 和 [MSE230](https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2409_1_CN.pdf#page=109) 的名义尺寸。实际库存、装夹和材料切削参数需核实。
+
+本批报告保留原始偏移探测值。对邻近窄壁的命中，另查测线区间、实体两侧和反向距离。任何未决点、网格异常或检测缺项均需复核。结果限于 NX 仿真和指定测量范围。详见[离线操作说明](docs/XCTOOL_GUIDE.html)。
 
 ## 多方向加工试算
 
@@ -72,7 +80,7 @@
 1. 确认 NX 的加工许可可用，NX Open Python、批处理程序和公制 CAM 标准资源已安装。实测环境为简体中文 NX 2412.1700。只有建模模块时，需要先补装 NX 加工组件。使用 STEP 时还要能在 NX 里打开 STEP。
 2. 从上方链接或 **Code → Download ZIP** 取得整包，解压到本地短路径，例如 `D:\XCSetup`。进入能看到 `Install.cmd` 的目录。请保留全部子目录，单独复制 DLL 无法运行。
 3. 关闭 NX，双击 **Install.cmd**。程序先校验文件，再自动寻找 NX、展开离线环境、检查刀库和工艺表，最后注册菜单。找不到 NX 时，选本机 NX 2412 的 `NXBIN\ugraf.exe`。若 Windows 阻止网络来源脚本，请按单位部署规则核验来源与运行权限。
-4. 出现“安装完成”后，从桌面 **NX 2412 - XCTOOL 0.9.2** 启动。功能区应有 **XC工作台 → XCTOOL 自动编程**。打开安装目录的 **docs\XCTOOL_GUIDE.html** 看操作图，**docs\RESOURCES.html** 可以离线搜索每份刀库、工艺表、规则、刀柄及试件。
+4. 出现“安装完成”后，从桌面 **NX 2412 - XCTOOL 0.9.3** 启动。功能区应有 **XC工作台 → XCTOOL 自动编程**。打开安装目录的 **docs\XCTOOL_GUIDE.html** 看操作图，**docs\RESOURCES.html** 可以离线搜索每份刀库、工艺表、规则、刀柄及试件。
 
 **自检**　解压目录中的 `Check.cmd` 可在安装前独立校验整包。安装目录中同名文件检查实际安装内容、私有 Python 和默认资源绑定。缺件时按错误里的路径检查解压结果。自检不会生成刀路，也不会验证 NX 许可。
 
@@ -136,9 +144,9 @@
 
 ## 安装位置、维护与移除
 
-默认目录为 `%LOCALAPPDATA%\XC_NX_092`，含空格、非 ASCII 文字等不适合 NX 菜单路径的情况会改用系统盘下的短目录。可用 `Install.cmd -Destination D:\XC092 -NxRoot "D:\Program Files\Siemens\NX2412"` 指定新路径。桌面快捷方式指向安装目录中的 `StartNX.cmd`。安装程序优先沿用已有的 UGII_USER_DIR，未设置时创建本用户专用目录。它只写入带独立名称的菜单和功能区文件。建议在解压目录外安装。
+默认目录为 `%LOCALAPPDATA%\XC_NX_093`，含空格、非 ASCII 文字等不适合 NX 菜单路径的情况会改用系统盘下的短目录。可用 `Install.cmd -Destination D:\XC092 -NxRoot "D:\Program Files\Siemens\NX2412"` 指定新路径。桌面快捷方式指向安装目录中的 `StartNX.cmd`。安装程序优先沿用已有的 UGII_USER_DIR，未设置时创建本用户专用目录。它只写入带独立名称的菜单和功能区文件。建议在解压目录外安装。
 
-如果已经安装较早的 0.9.2 试验包，原安装目录可能提示已有不同版本。保留旧工程，使用新目录独立安装。在解压根目录的 PowerShell 运行 `.\Install.cmd -Isolated -Destination D:\XC_NX_092_clean`，该目录需尚未使用。安装后从 `D:\XC_NX_092_clean\StartNX.cmd` 启动，原快捷方式仍指向旧版本。
+如果已经安装较早的 0.9.2 试验包，原安装目录可能提示已有不同版本。保留旧工程，使用新目录独立安装。在解压根目录的 PowerShell 运行 `.\Install.cmd -Isolated -Destination D:\XC_NX_093_clean`，该目录需尚未使用。安装后从 `D:\XC_NX_093_clean\StartNX.cmd` 启动，原快捷方式仍指向旧版本。
 
 - 无菜单时，检查是否运行了正确的 NX 版本和桌面快捷方式。企业部署的 NX 可能有单独的菜单目录策略。
 - 教学副本和任务记录在 `%LOCALAPPDATA%\XCtoolPortable` 下，整件报告在安装目录的 `runtime\xc\reports\P4` 下。跨电脑请重新选择和预览，旧任务记录绑定了原路径。

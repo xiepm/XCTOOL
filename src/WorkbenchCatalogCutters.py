@@ -16,7 +16,24 @@ def require(flag,message):
 
 
 def spec(code):
-    if code=='899840':
+    if code=='08-00100-00020':
+        # NS TOOL MSE230. Bound the tapered transition by the full shank.
+        a=dict(name='NS_MSE230_D02',source='https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2408_1_EN.pdf#page=109',
+               sourcekind='micro',builder='CreateMillToolBuilder',subtype='MILL',
+               dimensions_mm=dict(D=.2,FL=.4,L=45.,R=0.),shank=4.,teeth=2,stickout=20.,
+               neck_deg=9.,transition_model='full_shank_envelope')
+    elif code=='08-00200-01003':
+        a=dict(name='NS_MHR230_D01',source='https://www.ns-tool.com.cn/Data/ns-tool/upload/file/20241122/MHR230.pdf#page=1',
+               sourcekind='micro',builder='CreateMillToolBuilder',subtype='MILL',
+               dimensions_mm=dict(D=.1,FL=.15,L=45.,R=0.),shank=4.,teeth=2,stickout=20.,
+               reach_mm=.3,neck_diameter_mm=.085,neck_deg=12.,transition_model='relieved_neck_full_shank')
+    elif code=='08-00200-03060':
+        # NS TOOL MHR230. Distinguish the 0.4 mm cutting flute from 6 mm reach.
+        a=dict(name='NS_MHR230_D03',source='https://www.ns-tool.com.cn/Data/ns-tool/upload/file/20241122/MHR230.pdf#page=1',
+               sourcekind='micro',builder='CreateMillToolBuilder',subtype='MILL',
+               dimensions_mm=dict(D=.3,FL=.4,L=45.,R=0.),shank=4.,teeth=2,stickout=20.,
+               reach_mm=6.,neck_diameter_mm=.28,neck_deg=12.,transition_model='relieved_neck_full_shank')
+    elif code=='899840':
         # Manufacturer decimal dimensions, not the rounded fractional labels.
         a=dict(name='HARVEY_899840',source='https://www.harveytool.com/products/tool-details-899840',
                sourcekind='slot',builder='CreateTToolBuilder',subtype='T_CUTTER',
@@ -71,7 +88,7 @@ def spec(code):
     return a
 
 
-CODES=('8712500','A0028_8','8706600','899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
+CODES=('08-00100-00020','08-00200-03060','08-00200-01003','8712500','A0028_8','8706600','899840','VAPDSCBD1780','VAPDSCBD1800','VAPDSCBD1980','VAPDSCBD2000','9007230040000','9055010083000','9007230060000')
 
 
 def stacked(segs):
@@ -222,7 +239,11 @@ def fields(t):
     d=t['dimensions_mm']
     values=dict(TlDiameterBuilder=d['D'],TlHeightBuilder=d['L'],TlShankDiaBuilder=t['shank'],
                 TlFluteLnBuilder=d['FL'],TlNumFlutesBuilder=t['teeth'])
-    if t['subtype']=='T_CUTTER':
+    if t['subtype']=='MILL':
+        values.update(TlCor1RadBuilder=0.)
+        if t.get('neck_diameter_mm'):
+            values.update(ReliefDiameterBuilder=t['neck_diameter_mm'],ReliefLengthBuilder=t['reach_mm']-d['FL'])
+    elif t['subtype']=='T_CUTTER':
         values.update(TlLowCorRadBuilder=0.,TlUpCorRadBuilder=0.)
     elif t['subtype']=='COUNTER_BORE':
         values.update(TlPilotDiaBuilder=t['pilot_mm'],TlPilotLengthBuilder=t['projection_mm'])
@@ -249,7 +270,7 @@ def create(ctx,nx,t,number,plan):
     setup=ctx['setup'];g=setup.CAMGroupCollection
     name=PREFIX+t['name']
     tool=g.CreateTool(setup.GetRoot(nx.CAM.CAMSetup.View.MachineTool),
-                      'mill_contour' if t['sourcekind']=='slot' else 'hole_making',t['subtype'],
+                      'mill_planar' if t['sourcekind']=='micro' else 'mill_contour' if t['sourcekind']=='slot' else 'hole_making',t['subtype'],
                       nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,name)
     setup.SetTemplateStatus([tool],False,False)
     values=dict(fields(t),TlNumberBuilder=number,TlAdjRegBuilder=number)

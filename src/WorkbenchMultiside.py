@@ -171,6 +171,8 @@ REGIONS={
     'SRC_BACK':('反面分层开粗、型腔与带岛轮廓',{'mv_profile','mv_rectangle','mv_open','mv_closed','mv_land','mv_boss_land','mv_slot','mv_transition'}),
     'REST_LANDS':('台阶、槽根与过渡壁补加工',{'mv_land','mv_slot','mv_transition'}),
     'REST_BEVEL':('等高精修倒角带',{'mv_bevel'}),
+    'REST_CORNER':('内斜面交角精修',set()),
+    'REST_SHARP':('浅凹锐角',set()),
     'SRC_SIDE':('侧面台阶与凸台清根',{'mv_boss','mv_profile'}),
     'REST_BOSS':('凸台侧壁与锥口精修',{'mv_boss'})
 }
@@ -201,11 +203,14 @@ def resolved(state,detail,replay):
     return checked
 
 
-def assess(folder,state,ctx,before):
+def assess(folder,state,ctx,before,nx=None):
     import WorkbenchPassages as passages,WorkbenchRegions as regions
     phase=state['final_verification']
     job=state['multiside']
     after=regions.scans(folder,state,phase,ctx)
+    if job.get('strategy')=='opposed':
+        import WorkbenchProbeReview as review
+        after,job['edge_review']=review.review(ctx,nx,folder,phase,after,job.get('oblique_review',[]))
     state['passages']=passages.verify(folder,phase,state)
     links={}
     confirmed={}
@@ -226,17 +231,22 @@ def assess(folder,state,ctx,before):
         names=[n for n in state['operations'] if n in ('SRC_FRONT','SRC_SIDE','REST_LANDS')]
         for label,tags in job['shell_groups'].items():
             key='SHELL_'+label
-            links[key]=names
+            links[key]=indexed.supplemental_links(label,state['operations']) if job.get('strategy')=='opposed' else names
             confirmed[key]=all(not v['stock'] and not v['missing'] and not v['unsampled']
                                for v in (p4.counts(dict(face_tags=tags),scan) for scan in after))
+    if job.get('strategy')=='opposed':indexed.opposed_checks(job,state,after,links,confirmed)
     issues=[]
+    if job.get('strategy')=='opposed' and not job['edge_review'].get('edge_probe',{}).get('passed'):
+        issues.append('实体边界与网格距离待核')
     if any(v['stock'] for v in after):issues.append('仍有余量')
     if any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in after):issues.append('材料或网格需复核')
     if not all(v['passed'] for v in state['passages']):issues.append('通孔待复核')
     if not all(confirmed.values()) or not all(links.values()):issues.append('分区未完整覆盖')
+    if job.get('oblique_review') and not job.get('edge_review',{}).get('oblique_ok'):issues.append('微小字壁改用斜向测点，需复核')
     if state[phase].get('motion',{}).get('unresolved')!=[]:issues.append('刀位待复核')
     state['retained_repair_count']=sum(n.startswith('REST_') for n in state['operations'])
-    state['planar_recut']=dict(version=1,status='review' if issues else 'clear',reason='、'.join(issues) or '双档未检出残料',
+    clear_text='双档复核后无未决点' if job.get('edge_review',{}).get('confirmed') else '双档未检出残料'
+    state['planar_recut']=dict(version=1,status='review' if issues else 'clear',reason='、'.join(issues) or clear_text,
                               initial=[v['stock'] for v in before],final=[v['stock'] for v in after])
 
 
@@ -258,7 +268,11 @@ def execute(part,nx,r,folder,state,job):
     tools=list(job['cuts'].values())+[v[2] for v in chain]
     ctx=p4.context(part,nx,r,[dict(kind='tool',tools=[v])for v in tools],'SRC')
     require(not ctx.get('unavailable'),'刀具创建失败 '+str(ctx.get('unavailable')))
-    ctx.update(fixtures=[p4.virtual_base(part,nx,ctx['bounds'])],planar_probe=True)
+    ctx.update(fixtures=[p4.virtual_base(part,nx,ctx['bounds'])],planar_probe=True,marking_faces=job.get('marking_faces',[]))
+    if job.get('strategy')=='opposed':
+        ctx['target_edges']=r['analysis']['edges']
+        ctx['bound_bores']=indexed.opposed_features(part,ctx['body'],job,nx)
+        job['bound_bores']={k:int(f.Tag) for k,f in ctx['bound_bores'].items()}
     state.update(tools=ctx['tool_readback'],fixture=dict(model='virtual_test_plate',gap_mm=6.),auxiliary=[],
                  stock_targets=[],multiside=job)
     import WorkbenchRegions as regions,WorkbenchRecut as rest
@@ -273,18 +287,38 @@ def execute(part,nx,r,folder,state,job):
         ops.append(op)
         state['operations'].append(op.Name)
         flush()
-    def mill(name,cutter,mode='rough',tags=()):
+    def mill(name,cutter,mode='rough',tags=(),feature=None):
         state['attempting']=name
         flush()
         tool=job['cuts'][cutter]
         row=dict(feature_id=name,axis=axis,rule='MV_'+mode,face_tags=list(tags))
-        ev=dict(name=name,face_tags=list(tags),region=REGIONS[name][0])
+        if mode=='bore':
+            seg,=p4.cylinders(local,feature)
+            row.update(feature,segments=[seg])
+            ev=dict(name=name,face_tags=list(tags),region='反面平底孔',segment=seg,feature_id=row['feature_id'])
+            state['auxiliary'].append(ev)
+            keep(p4.bind_hole(local,nx,row,tool,name,seg),ev,tool)
+            return
+        ev=dict(name=name,face_tags=list(tags),region='浅凹区' if name=='REST_MARK' else REGIONS[name][0])
         if job.get('strategy')=='channel':
             ev['region']={'SRC_FRONT':'顶面找平','SRC_SIDE':'横向轮廓、圆底槽及斜面','SRC_BACK':'横孔出口面找平'}[name]
         state['auxiliary'].append(ev)
+        if job.get('strategy')=='opposed':
+            ev['region']={'SRC_FRONT':'正面开粗、型腔和轮廓','REST_LANDS':'正面通孔与台肩清根',
+                          'SRC_BACK':'反面台阶和出口','REST_BEVEL':'入口和异形内轮廓倒角精修','REST_MARK':'浅凹区及字槽试铣','REST_SHARP':'锐角浅槽分区微铣','REST_CORNER':'内斜面与直壁交角局部清根'}[name]
         origin=local
+        if job.get('strategy')=='opposed':
+            row['local_links']=True
+            if name in ('REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK'):row['ipw_rest']=True
+            if name in ('REST_LANDS','SRC_BACK'):row['rest_min']=.015
+            if name in ('SRC_FRONT','SRC_BACK'):
+                origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=2.25))
+        if name in ('REST_MARK','REST_SHARP'):
+            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.075,stepover=.055))
         if mode=='steep_finish':
-            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.016 if name=='REST_BEVEL' else .025,steep_angle=30.))
+            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.022 if name=='REST_BEVEL' and job.get('strategy')=='opposed' else .016 if name=='REST_BEVEL' else .025,steep_angle=30.))
+        if name=='REST_CORNER':
+            origin=dict(local,cfg=dict(local['cfg'],depth_per_cut=.025,steep_angle=30.))
         keep(p4.bind(origin,nx,row,tool,name,mode),ev,tool)
     guards={Z:ctx['fixtures'][0]}
     for fixture in job['fixtures']:
@@ -295,6 +329,10 @@ def execute(part,nx,r,folder,state,job):
         fixture['guard_tag']=int(guard.Tag)
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='MV_'+str(len(ops))))
         local=dict(local,fixtures=[guard],oriented_guard=True,cfg=dict(ctx['cfg'],rough_tolerance=.001,tolerance=.001,finish_stepdown=.035))
+        if job.get('strategy')=='opposed':
+            group=ctx['setup'].CAMGroupCollection.CreateProgram(ctx['program'],'mill_planar','PROGRAM',
+                nx.CAM.NCGroupCollection.UseDefaultName.FalseValue,'OP10_FRONT' if axis==Z else 'OP20_BACK')
+            local['program']=group
         if routed:
             def intermediate():
                 nonlocal before
@@ -303,6 +341,7 @@ def execute(part,nx,r,folder,state,job):
                 flush()
                 p4.verify(ctx,ops,nx,folder,'original',state)
                 flush()
+                if ctx.get('oblique_tags'):job['oblique_review']=sorted(ctx['oblique_tags'])
                 before=regions.scans(folder,state,'original',ctx)
                 require(not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before)
                         and state['original'].get('motion',{}).get('unresolved')==[]
@@ -335,11 +374,11 @@ def execute(part,nx,r,folder,state,job):
         for row,a,t,seg in chain:
             if tuple(seg['axis'])!=axis:continue
             state['attempting']=a['name']
-            ev=dict(name=a['name'],stage=a['stage'],index=a['index'])
-            a['attempts'].append(ev)
             flush()
+            ev=dict(name=a['name'],stage=a['stage'],index=a['index'])
             if axis!=support:seg.update(backing=list(support))
             op=native.make(local,nx,row,t,ev,seg,prepared_axis=axis)
+            a['attempts'].append(ev)
             keep(op,ev,t)
             cls=folder/(op.Name+'_0.cls')
             ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
@@ -356,7 +395,7 @@ def execute(part,nx,r,folder,state,job):
     flush()
     job['origin']=list(ctx['cfg']['mcs_origin'])
     verify_origins((folder/'cleanup.cls').read_text('gb18030'),state['operations'],job['origin'])
-    assess(folder,state,ctx,before)
+    assess(folder,state,ctx,before,nx)
     regions.stamp(ctx,nx,state,ops)
     if routed:
         import WorkbenchAccess as access
