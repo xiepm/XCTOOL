@@ -88,6 +88,22 @@ def check(vertices, bore, margin):
                 clear_diameter_mm=2*distance,radial_margin_mm=margin,passed=distance>=radius-margin)
 
 
+def hole_spec(row,multiside):
+    """One definition of the tested opening for export and evidence readback."""
+    seg=min(row['segments'],key=lambda q:q['diameter'])
+    port=dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')})
+    if multiside and row['kind']=='radial_through_bore':
+        d=row['dimensions']
+        endpoint=[x-y*seg['depth'] for x,y in zip(seg['center'],seg['axis'],strict=True)]
+        if (not math.isfinite(seg['depth']) or seg['depth']<=0 or not math.isfinite(d['nx_envelope_mm'])
+                or not all(map(math.isfinite,endpoint)) or not all(map(math.isfinite,d['end_center_mm']))
+                or d.get('native_basis')!='nx_axis_and_end_planes' or math.dist(endpoint,d['end_center_mm'])>1.e-6
+                or d['entry_face_tag']==d['exit_face_tag'] or abs(seg['depth']-d['nx_envelope_mm'])>1.e-6):
+            raise ValueError('横孔出入口面或深度不一致')
+        port['exit_mm']=seg['depth']+.15
+    return port
+
+
 def verify(folder,phase,state):
     import WorkbenchRecut as rest
     import WorkbenchPaths as paths
@@ -95,16 +111,7 @@ def verify(folder,phase,state):
     holes=list(state.get('regions',{}).get('slots',[]))+list(state.get('multiside',{}).get('ports',[]))
     for row in state['rows']:
         if row['kind'] in ('through_bore','interrupted_through_bore','radial_through_bore','inclined_through_bore','stepped_through_bore','countersunk_through_bore'):
-            seg=min(row['segments'],key=lambda q:q['diameter'])
-            port=dict(feature_id=row['feature_id'],**{k:seg[k]for k in ('axis','diameter','center')})
-            if state.get('multiside') and row['kind']=='radial_through_bore':
-                d=row['dimensions']
-                endpoint=[x-y*seg['depth'] for x,y in zip(seg['center'],seg['axis'])]
-                if (d.get('native_basis')!='nx_axis_and_end_planes' or math.dist(endpoint,d['end_center_mm'])>1.e-6
-                        or d['entry_face_tag']==d['exit_face_tag'] or abs(seg['depth']-d['nx_envelope_mm'])>1.e-6):
-                    raise ValueError('横孔出入口面或深度不一致')
-                port['exit_mm']=seg['depth']+.15
-            holes.append(port)
+            holes.append(hole_spec(row,state.get('multiside')))
     galleries=[]
     if state.get('multiside',{}).get('strategy')=='channel':
         for r in state['rows']:

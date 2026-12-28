@@ -1,10 +1,564 @@
 """Bind the existing complete XC two-page UI to the current Workbench part."""
 import copy
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import MosmNative as m
 import WorkbenchXctool as xc
 import WorkbenchStrategy as strategy
+import WorkbenchLabels as labels
+import WorkbenchStations as stations
+
+
+def _current_status(info):
+    """Keep the process review separate from the count of held features."""
+    s=info.get('parameter_summary') or {}
+    count=len(info['operations'])
+    pending='参数未核清'
+    if (count and s.get('count')==count and all(type(s.get(k)) is int
+            and 0<=s[k]<=count for k in ('errors','review'))):
+        pending='参数待核 %d 道'%s['review']
+        if s['errors']:
+            pending='参数拦截 %d 道 · '%s['errors']+pending
+    parts=[pending,'未完成 %d 项'%len(info['held'])]
+    fixed=info.get('fixed_axis') or {}
+    if fixed.get('checks'):
+        fine=fixed['checks'][-1]
+        if fixed.get('simulation_clear') is True and not info['held'] and not s.get('errors'):
+            parts.append('仿真通过')
+        else:
+            parts.append('仿真需复查')
+        parts.append('原始余料/缺料 %d/%d'%(fine['stock'],fine['missing']))
+        unresolved=(fixed.get('edge_review') or {}).get('unresolved')
+        if unresolved:
+            left=unresolved[-1]
+            parts.append('复核未决 %d/%d'%(left['stock'],left['missing']))
+        parts.append('虚拟刀 %d · 定制刀 %d'%(fixed['virtual'],fixed.get('custom',0)))
+    else:
+        parts.append('复核工序与装夹')
+    return ' · '.join(['未放行']+parts)
+
+
+def _generated_rows(folder,info,preview_titles):
+    """Display committed NC order. Do not infer execution from the candidate list."""
+    import hashlib
+    import WorkbenchStations as stations
+
+    def checked(name,field):
+        raw=(folder/name).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=info[field]:
+            raise ValueError('文件摘要不符 '+name)
+        data=json.loads(raw)
+        if data.get('production_release') is not False:
+            raise ValueError('缺少试算标记 '+name)
+        return data
+
+    order=info['operations']
+    if not stations.captions(info) or info.get('production_release') is not False:
+        raise ValueError('缺少本批的装夹或试算信息')
+    audit=checked('parameters.json','parameters_sha256')
+    if (audit['summary']!=info['parameter_summary'] or audit['summary']['count']!=len(order)
+            or [op['id'] for op in audit['operations']]!=order):
+        raise ValueError('工序与回读参数顺序不符')
+    by_id={op['id']:op for op in audit['operations']}
+    skipped=[]
+    if info.get('comparison_sha256') or info.get('preflight_comparison') is not None:
+        check=checked('preflight_comparison.json','comparison_sha256')
+        summary=check['summary']
+        if summary!=info['preflight_comparison'] or summary['actual']!=len(order):
+            raise ValueError('预检对照与实际工序不符')
+        actual={};seen=set()
+        for row in check['items']:
+            key=row['id']
+            if key in seen:raise ValueError('预检对照工序重复 '+key)
+            seen.add(key)
+            i=row['actual_index']
+            if row['status']=='conditional_not_executed':
+                if row['conditional'] is not True or i is not None or key in by_id:
+                    raise ValueError('条件工序状态不符 '+key)
+                skipped.append((key,row.get('label')))
+            elif row['status']=='missing':
+                if i is not None or key in by_id:raise ValueError('未生成项已在工序中 '+key)
+            elif type(i) is not int or i in actual or not 1<=i<=len(order) or key!=order[i-1]:
+                raise ValueError('预检对照中的实际顺序不符 '+key)
+            else:actual[i]=key
+        if len(actual)!=len(order) or len(skipped)!=summary['conditional_not_executed']:
+            raise ValueError('预检对照工序数不符')
+    rows=[]
+    if info.get('program'):
+        rows.append((info['program']['label'],'已生成 %d 道 · %d 次装夹 · 仅仿真'%(len(order),len(info['stations']))))
+    for group in info['stations']:
+        rows.append((group['label'],'本次装夹 · %d 道'%len(group['operations'])))
+        chains={a['operations'][0]:a for a in group.get('chains',())}
+        for key in group['operations']:
+            if key in chains:rows.append((chains[key]['label'],'孔工艺链'))
+            a=by_id[key]
+            rec=a['record']
+            if a['label']!=info['labels'][key] or rec['name']!=key:
+                raise ValueError('工序名称与参数记录不符 '+key)
+            review=a['assessment']
+            title='参数拦截' if review['errors'] else '参数待核' if review['review'] else '仅仿真'
+            reason=review['errors'] or review['review']
+            tool=rec.get('tool') or '刀具待核'
+            if rec.get('source_name') and rec['source_name']!=tool:
+                tool=rec['source_name']+' / '+tool
+            detail=' · '.join([title,tool,key]+reason[:1])
+            native=labels.template_readback(a)
+            detail+=' · '+(native or 'NX 工序模板回读待核')
+            rows.append((a['label'],detail))
+    if skipped:
+        import WorkbenchPreflightComparison as comparison
+        rows.append(('未执行的条件工序','%d 道 · 不计入已生成工序'%len(skipped)))
+        # Older receipts kept just the ID. Fill only that gap from the preview
+        # or a conservative key-based title if the dialog has been closed.
+        chosen={k:v if v and v!=k else preview_titles.get(k) for k,v in skipped}
+        used={v.upper() for v in info['labels'].values()}
+        missing={k:{} for k,v in chosen.items() if not v}
+        if missing:
+            chosen.update(comparison.historical_titles(missing,used|{v for v in chosen.values() if v}))
+        for key,label in chosen.items():
+            if label.upper() in used:label+=' · 未执行 ['+key+']'
+            used.add(label.upper())
+            rows.append((label,'本次未执行 · '+key))
+    return rows
+
+
+def _render_generated(dialog,info):
+    """A display problem after commit must never ask NX to apply the job again."""
+    try:
+        folder,bound=dialog.c.current_job
+        if bound is not info:raise ValueError('当前工程回执已切换')
+        data=_generated_rows(folder,info,getattr(dialog,'preview_titles',{}))
+    except Exception as exc:
+        data=[('生成后清单待核','请以 NX 工序导航器为准 · '+str(exc))]
+    tree=dialog.blocks['treeOper']
+    nodes=dialog.nodes['treeOper']
+    tree.Redraw(False)
+    try:
+        for node in nodes:tree.DeleteNode(node)
+        nodes.clear()
+        for title,detail in data:dialog.row('treeOper',title,detail)
+    finally:tree.Redraw(True)
+
+
+def _csv_note(plan,stage,feature):
+    return (labels.csv_origin(plan,stage,feature)+' · 原表第 %d 行'%stage['line']+
+            ' · '+(labels.native_origin(stage) or '原生模板待核'))
+
+
+def _csv_row(csv,checked,origin,a):
+    row=checked[a['line']]
+    src=row['source']
+    if (a['csv_sha256']!=origin['sha256'] or a['row_sha256']!=src['row_sha256'] or
+            (src.get('block_line') or src['line'])!=origin['line'] or
+            a['parameter_source']!=row['fields'] or row['fields']['tool_name']!=a['tool'] or
+            row['fields']['process_type']!=a['process_type'] or csv.native_key(row)!=(a['template'],a['subtype'])):
+        raise ValueError('原表第 %d 行与预览不符'%a['line'])
+    return row
+
+
+def _csv_preview(part,plan):
+    """Read the independent CSV schedule without registering templates or creating CAM objects."""
+    import WorkbenchCsv as csv,WorkbenchCsvFrame as frame,WorkbenchCsvTools as tools
+    import WorkbenchCsvBores as bores,WorkbenchCsvCycles as cycles,WorkbenchCsvPocket as pocket
+    import WorkbenchMatch as match,WorkbenchRegionPlan as schedule,WorkbenchPreflight as conditions
+    q=plan['process_lookup']
+    if schedule.exterior_chain(plan):
+        pre,entries=schedule.exterior_schedule(part,plan)
+        axis=(0.,0.,1.)
+        names=stations.PreviewNames(part)
+        rows=conditions.candidate_rows({axis:entries},pre,names.occupied)[axis]
+        return dict(preflight=pre,rows=rows,station=names.station(1,axis),program=names.program(),entries=entries,
+                    drilling=False,exterior=True)
+    drilling=bores.independent(plan)
+    if not drilling and not pocket.independent(plan):return None
+    frames=frame.ordered(plan)
+    if not frames or len(frames)+1!=len(q['items']) or any(v['kind']=='exterior' for v in frames):
+        raise ValueError('独立原表包含额外工序，无法核对预览')
+    import WorkbenchBoreFinish as finish
+    bore_finish=drilling and finish.scope(plan)
+    if drilling:
+        if not (bore_finish or schedule.three_step_drilling(frames) or schedule.bore_milling(plan)):return None
+        bores.check_plate(plan,frames)
+    else:pocket.validate_volume(plan,frames)
+    role='hole' if drilling else 'frame'
+    ref=plan['workbench_binding']['resources'][role]
+    checked=csv.validate_rows(ref,match.source_table(role,ref),match.checked(ref))
+    tool_ref=q['tool_library']
+    library=tools.Library(tool_ref)
+    sources={};segments={};entries=[]
+    for i,item in enumerate(frames,1):
+        origin=item['source']
+        if origin['sha256']!=ref['sha256'] or Path(origin['path']).resolve()!=Path(ref['path']).resolve():
+            raise ValueError('独立原表与选择不一致，请重新匹配')
+        if drilling and not bore_finish:segments[item['feature_id']]=cycles.segment(plan,item)
+        for j,a in enumerate(item['stages'],1):
+            row=_csv_row(csv,checked,origin,a)
+            if bore_finish:
+                key=a['tool']
+                uid=bores.uid(a)
+                tool=library.read(key)
+            elif drilling:
+                key=uid=bores.uid(a)
+                tool=cycles.source(row,a,item,library,tool_ref)
+            else:
+                key=schedule.key(a)
+                uid=pocket.uid(a)
+                tool=library.read(a['tool'])
+            if tool['selected_id']!=uid or tool['reasons']:
+                raise ValueError('独立原表刀具不符 '+a['tool'])
+            sources[key]=tool
+            entries.append(('CV_%02d_%02d'%(i,j),dict(source=a,feature_id=item['feature_id'])))
+    if bore_finish:
+        child=finish.spec(plan,frames)
+        entries.append((child['name'],dict(child,feature_id=child['feature'])))
+        pre=finish.schedule(part,plan,frames,sources)
+    elif drilling:
+        build=schedule.standalone_drilling if schedule.three_step_drilling(frames) else schedule.standalone_bore_milling
+        pre=build(part,plan,frames,sources,segments)
+    else:
+        entries.extend((v['name'],dict(v,feature_id=v['feature'])) for v in frame.bound_finishes(plan,frames))
+        pre=schedule.standalone_pockets(part,plan,frames,sources)
+    if [k for k,_ in entries]!=[v['record']['name'] for v in pre['items']]:
+        raise ValueError('独立原表预检与工序顺序不符')
+    axis=(0.,0.,1.)
+    names=stations.PreviewNames(part)
+    rows=conditions.candidate_rows({axis:entries},pre,names.occupied)[axis]
+    return dict(preflight=pre,rows=rows,station=names.station(1,axis),program=names.program(),entries=entries,drilling=drilling)
+
+
+def _p4_trials(plan,rows,add):
+    """Mirror WorkbenchP4.run's first attempts, not source-template steps."""
+    import WorkbenchP4 as p4
+    geometry=dict(info={f['tag']:f for f in plan['analysis']['faces']})
+    for i,row in enumerate(rows,1):
+        fid=row['feature_id']
+        if not row['tools']:
+            add(None,fid,'未匹配刀具，暂不生成')
+            continue
+        tool=row['tools'][0]
+        segments=p4.cylinders(geometry,row)
+        prefix='P4_%03d_'%i
+        if segments:
+            for j,segment in enumerate(segments,1):
+                add(prefix+'H%02d'%j,fid,'孔段 %d · 面 %s'%(j,segment['face_tag']),tool=tool,mode='hole')
+            if row.get('cone_tools'):
+                add(prefix+'CONE',fid,'孔段全部通过后试算锥口',tool=row['cone_tools'][0],mode='shallow_finish')
+        else:
+            mode=('undercut' if row['kind']=='internal_radial_groove' else
+                  'shallow_finish' if tool['sourcekind']=='ball' else 'rough')
+            add(prefix+mode[:3].upper(),fid,'首选策略，失败后按试算结果另核',tool=tool,mode=mode)
+            if row.get('undercut_tool'):
+                add(prefix+'UNDT',fid,'主工序通过后试算',tool=row['undercut_tool'],mode='undercut')
+
+
+def _thread_candidate(plan,row):
+    """Mirror the geometric admission checks at the start of Original.thread.
+
+    NX feature binding and toolpath checks still belong to the generation pass.
+    """
+    import math
+    try:
+        intent,=row['thread']
+        tag=intent['face_tag']
+        face,=[f for f in plan['analysis']['faces'] if f['tag']==tag]
+        depth=intent['thread_depth_mm']
+        external=row['kind']=='circular_boss_top' and intent['pilot_mm']==0.
+        if external:
+            x,y,z,X,Y,Z=face['bounds']
+            if not (face['uf_type']==16 and abs(face['direction'][2])>=.99999
+                    and abs((X-x)-(Y-y))<=.001 and intent['minor_mm']<X-x<=intent['major_mm']
+                    and 0.<depth<=15.):return
+            length,top=Z-z,Z
+        else:
+            segment,=[v for v in row['segments'] if v['face_tag']==tag]
+            if not (abs(intent['pilot_mm']-segment['diameter'])<=.001 and abs(depth-15.)<=.001
+                    and segment['axis'][2]>=.99999):return
+            length,top=segment['depth'],segment['center'][2]
+        if (intent['hand']=='right' and abs(intent['major_mm']-8.)<=.001
+                and abs(intent['pitch_mm']-1.25)<=.001 and intent['angle_deg']==60.
+                and all(math.isfinite(v) for v in (length,top,plan['analysis']['bounds'][5]))
+                and length>depth+1.25 and plan['analysis']['bounds'][5]-top+depth+2<=45.):
+            return 'TEST_TM125_EXT' if external else 'TEST_TM125'
+    except (ValueError,KeyError,TypeError,IndexError):return
+
+
+def _p4_primary(plan,rows,add,*,whole=False,mixed=False):
+    """Project WorkbenchOriginal._generate_primary on a detached plan."""
+    import WorkbenchAccess as access,WorkbenchOriginal as source,WorkbenchRegions as regions
+    from WorkbenchFixedReport import setup_label
+    import WorkbenchMachine as machine
+    indexed=any(row['kind'] in access.TYPES for row in rows)
+    if indexed:
+        # _generate_checked orders the drill setups before assigning SRC keys.
+        q=plan['process_lookup']
+        selected,errors=access.resolve(plan,q['tool_library'],q.get('context'))
+        def rank(row):
+            if row['kind'] not in access.TYPES:return (0,)
+            if row['feature_id'] not in selected:
+                raise ValueError(row['feature_id']+' · '+errors.get(row['feature_id'],'未能确定定轴支承'))
+            option=selected[row['feature_id']]
+            if mixed:
+                if (tuple(row['axis'])!=tuple(option['axis']) or
+                        not machine.reachable(q.get('context'),option['axis'],option['plate'])):
+                    raise ValueError(row['feature_id']+' · 转位方向或支承与机床设置不符')
+                if tuple(option['plate'])!=access.Z:
+                    # orient() switches a local context only. CSV would be reattached
+                    # to the first group after the back station, violating Stations.layout.
+                    raise ValueError('转位需翻面，后续原表仍归首装，装夹顺序不连续，需分开排程')
+            return (1 if option['plate']==access.Z else 2,tuple(option['axis']),tuple(option['center']))
+        rows.sort(key=rank)
+    source.prepare(plan,rows)
+    chains=access.schedule(rows) if indexed else regions.primary_chains(rows,False)
+    held=set()
+    deferred=[]
+    for row,chain in chains:
+        fid=row['feature_id']
+        for step in chain:
+            stage=step['stage']
+            sub=stage['subtype']
+            targets=step.get('targets',[{}])
+            if step.get('planning_error') or not targets:
+                add(None,fid,step.get('planning_error') or '无加工目标')
+                held.add(fid)
+                continue
+            for j,target in enumerate(targets,1):
+                tools=[target['tool']] if target else step.get('choices',[])
+                if ((not target and sub in source.LEGACY) or (not tools and sub!='THREAD_MILLING')
+                        or (sub=='HOLE_MILLING' and not row['segments'] and not step.get('passage'))
+                        or (target.get('feature_drill') and fid in held)):
+                    add(None,fid,labels.stage_title(stage)+' · 前序、加工目标或刀具待核')
+                    held.add(fid)
+                    continue
+                key=step['name']+('_%02d'%j if len(targets)>1 else '')
+                segment=target.get('segment') or {}
+                axis=segment.get('axis',row['axis'])
+                if mixed and row['kind'] in access.TYPES:
+                    pick=selected[fid]
+                    if (not target.get('feature_drill') or tuple(axis)!=tuple(pick['axis'])
+                            or tuple(segment.get('backing',()))!=tuple(pick['plate'])):
+                        raise ValueError(fid+' · 转位孔工序与支承不一致')
+                origin=labels.drill_preview(stage) if target.get('feature_drill') else labels.native_origin(stage)
+                text=setup_label(axis)+' · '+(origin or '原生模板待核')
+                if sub=='THREAD_MILLING':
+                    cutter=_thread_candidate(plan,row)
+                    if not cutter or fid in held:
+                        add(None,fid,'铣牙前序、标注、底孔或刀具可达性待核')
+                        continue
+                    text+=' · 虚拟铣牙刀 '+cutter
+                    if whole:
+                        # _generate_primary(thread_phase=True) runs after the IPW recut.
+                        deferred.append((key,fid,text,stage))
+                        continue
+                add(key,fid,text,stage=stage,tool=tools[0] if tools else None,
+                    support=segment.get('backing',access.Z))
+    return deferred
+
+
+def _mixed_prefix(plan,frames,add,*,batch):
+    """Handle the only prefix that WorkbenchOriginal emits instead of SRC_STOCK."""
+    import WorkbenchCsvExterior as exterior,WorkbenchCsvChamfer as chamfer
+    outer=[r for r in frames if r['kind']=='exterior']
+    if not outer:return 0
+    if len(outer)!=1 or outer[0] is not frames[0]:
+        raise ValueError('外形必须是唯一且排在首位的原表区域')
+    item=outer[0]
+    q=plan['process_lookup']
+    if chamfer.eligible(q,item):raise ValueError('倒角原表仅支持独立验证，不能混入 P4 工序')
+    if not exterior.eligible(q,item):raise ValueError('外形原表行序、刀具或模板不符合前置加工条件')
+    if not batch:
+        raise ValueError('前置外形仅支持独立副本，请切换到整件副本，或在立即计算模式按住 Shift 验证原模板')
+    specs=exterior.staged(plan,item)
+    if set(item['face_tags'])!=set(specs[0]['shape_template']['rectangle']['outer_plane_tags']):
+        raise ValueError('外形原表与工件外壁不一致')
+    for i,(spec,a) in enumerate(zip(specs,item['stages'],strict=True),1):
+        tool=dict(name=spec['shape_template']['mapping']['selected_name'])
+        add('CV_01_%02d'%i,item['feature_id'],_csv_note(plan,a,item['feature_id']),source=a,tool=tool)
+    return 1
+
+
+def _mixed_ream(plan,frames,*,mode,batch):
+    """Original permits one explicitly marked ream in a whole-part P4_TEST copy."""
+    import WorkbenchCsvCycles as cycles
+    dk=cycles.drills
+    special=[r for r in frames if r['source']['sha256'] in cycles.PAIRS or dk.group(r)]
+    mixed=[r for r in frames if dk.ream.mixed_row(r)]
+    if not special and not mixed:return None
+    if len(special)==len(frames):
+        raise ValueError('孔循环原表要求独立孔板，不能与 P4 铣削工序合排')
+    if len(mixed)!=1 or special!=mixed:
+        raise ValueError('混合孔循环仅限一组已标注的铰孔，其余循环须单独验证')
+    if mode!='整件' or not batch:
+        raise ValueError('混合铰孔只支持整件自动编程副本，不能在当前工程或平面副本执行')
+    row,=mixed
+    observed,=[v for v in plan['template_matches'] if v['feature_id']==row['feature_id']]
+    ref=plan['workbench_binding']['resources']['hole']
+    candidate=dk.candidate(plan,observed,ref)
+    if (not dk.ream.mixed(plan,observed) or candidate['source']['line']!=435 or
+            candidate['row_lines']!=[s['line'] for s in row['stages']] or
+            row['source']['sha256']!=ref['sha256'] or row['source']['path']!=ref['path'] or
+            row['dimensions']!=observed['descriptor'] or row['face_tags']!=observed['face_tags'] or
+            plan['process_lookup']['tool_library']['sha256']!=dk.ream.LIBRARIES[ref['sha256']]):
+        raise ValueError('混合铰孔的标注、孔段、原表或整套刀库不一致')
+    return row,cycles.segment(plan,row)
+
+
+def _mixed_csv(plan,frames,add,*,offset=0,ream=None):
+    """Read the appended source chains without opening an NX CAM session."""
+    import WorkbenchCsv as csv,WorkbenchCsvTools as tools,WorkbenchMatch as match
+    import WorkbenchRegionPlan as schedule
+    lookup=plan['process_lookup']
+    ref=lookup['tool_library']
+    resources=plan['workbench_binding']['resources']
+    if ref!=resources['tool_library']:raise ValueError('混合工序刀库与选择不符')
+    library=tools.Library(ref)
+    native=csv.native_map()
+    checked={}
+    mapping=None
+    for i,item in enumerate(frames[offset:],offset+1):
+        fid=item['feature_id']
+        origin=item['source']
+        digest=origin['sha256']
+        # P3 transfers can use a table other than the initially selected one.
+        candidates=[m for m in lookup['inventory']['sources'] if m['sha256']==digest
+                    and Path(m['path']).resolve()==Path(origin['path']).resolve()]
+        if len(candidates)!=1:raise ValueError('混合工序原表来源不唯一 '+fid)
+        meta=candidates[0]
+        role=meta['role']
+        if digest not in checked:
+            checked[digest]=csv.validate_rows(meta,match.source_table(role,meta),match.checked(meta))
+        transfer=bool(meta['library'] and meta['library']!=Path(ref['path']).stem)
+        if transfer and mapping is None:
+            import xc_part_process_config as cfg
+            mapping=strategy.CutterMap(cfg,ref)
+        for j,a in enumerate(item['stages'],1):
+            row=_csv_row(csv,checked[digest],origin,a)
+            template=native[a['template'],a['subtype']]
+            if template['sha256']!=a['native_sha256'] or template['builder']!=a['nx_builder']:
+                raise ValueError('混合工序原生模板不符 '+fid)
+            if ream and item is ream[0]:
+                import WorkbenchCsvCycles as cycles
+                tool=cycles.source(row,a,item,library,ref)
+                target=cycles.target(ream[1],a)
+                if (role!='hole' or tool['selected_id']!=cycles.drills.uid(a) or
+                        not tool['dimensions_mm']['FL']>=(target or {'depth':1.3})['depth']):
+                    raise ValueError('混合铰孔刀具或刃长不符 '+fid+' '+a['tool'])
+            else:tool=library.read(a.get('equivalent',{}).get('target_name',a['tool']))
+            if (tool['reasons'] or (not transfer and 'equivalent' in a) or
+                    (transfer and (role!='frame' or not a.get('equivalent') or
+                     tool['selected_id']!=schedule.key(a) or
+                     a['equivalent']!=mapping.bind(meta,a['tool'],item['dimensions'])))):
+                raise ValueError('混合工序刀具不符 '+fid+' '+a['tool'])
+            add('CV_%02d_%02d'%(i,j),fid,_csv_note(plan,a,fid),tool=tool,source=a)
+
+
+def _p4_preview(part,receipt,*,trial,mode='匹配工序',batch=False):
+    """Only the retained-operation receipt can assign final names after rollback."""
+    import WorkbenchMachine as machine,WorkbenchP4 as p4,WorkbenchProcess as process
+    plan=copy.deepcopy(receipt)
+    lookup=plan['process_lookup']
+    frames=[]
+    held=[]
+    if not trial:
+        import WorkbenchCsvFrame as frame,WorkbenchAccess as access
+        held=frame.pending(lookup)
+        if held and not all(record.get('lines') and record.get('reasons') for record in held):return {},None
+        if frame.selection(lookup):
+            frames=frame.ordered(plan)
+            if any(tuple(r['dimensions'].get('access_axis',machine.Z))!=machine.Z for r in frames):
+                raise ValueError('混合原表仅绑定正面支承，换向区域需另排装夹')
+        elif held or (mode!='匹配工序' and not (mode=='整件' and any(
+                it.get('level')=='P4' and any(a.get('subtype')=='THREAD_MILLING' for a in it.get('stages',()))
+                for it in lookup['items']))):return {},None
+    elif any(it.get('indexing') for it in lookup['items']):
+        return {},[('P4 副本不支持多方向定轴','请改用当前工程生成，核对支承与转位方案。')]
+    rows=p4.build(plan)
+    selected=[it['feature_id'] for it in lookup['items'] if it['level']=='P4']
+    if not selected or len(set(selected))!=len(selected) or [r['feature_id'] for r in rows]!=selected:
+        raise ValueError('P4 工序与选中特征不一致')
+    context=lookup.get('context',{})
+    if 'machine' in context:machine.validate(context,[r['axis'] for r in rows])
+    if frames:
+        indexed={r['feature_id'] for r in rows if r['kind'] in access.TYPES}
+        if (any(tuple(r['axis'])!=machine.Z and r['feature_id'] not in indexed for r in rows) or
+                any(it.get('indexing') and it.get('feature_id') not in indexed for it in lookup['items'])):
+            raise ValueError('侧向工序缺少已核对的转位支承，不能与正面原表合排')
+        rows=frame.order_features(rows,plan)
+    entries={}
+    pending=[]
+
+    def add(key,feature,note,*,tool=None,support=machine.Z,**entry):
+        if key:
+            if key in entries:raise ValueError('P4 候选工序标识重复 '+key)
+            entries[key]=entry
+        mode=entry.get('mode')
+        native=''
+        if mode=='hole':
+            kind=(tool or {}).get('sourcekind')
+            if kind:
+                native=labels.hole_origin(dict(template='hole_making',
+                    subtype='DRILLING' if kind=='drill' else 'HOLE_MILLING'),preview=True)
+        elif mode:native=labels.mill_preview(mode)
+        detail=' · '.join(s for s in (key,feature,tool and tool['name'],note,native) if s)
+        pending.append((key,stations.direction(support),detail))
+
+    prefix=_mixed_prefix(plan,frames,add,batch=batch) if frames else 0
+    ream=_mixed_ream(plan,frames,mode=mode,batch=batch) if frames else None
+    stock=None if prefix or mode=='平面' else p4.stock_tool(lookup['tool_library'],plan['analysis']['size'][2])
+    if stock:add('P4_STOCK' if trial else 'SRC_STOCK','毛坯','开粗检查通过才保留',tool=stock,mode='rough')
+    deferred=[]
+    if trial:_p4_trials(plan,rows,add)
+    else:deferred=_p4_primary(plan,rows,add,whole=mode=='整件',mixed=bool(frames))
+    if frames:
+        if any(axis!=machine.Z for key,axis,_ in pending if key):
+            raise ValueError('混合工序支承不连续，无法合并装夹预览')
+        if prefix<len(frames):_mixed_csv(plan,frames,add,offset=prefix,ream=ream)
+    if deferred:
+        if any(axis!=machine.Z for key,axis,_ in pending if key):
+            raise ValueError('翻面后不能将延后铣牙重新挂回首装，请分开排程')
+        for key,fid,note,stage in deferred:
+            add(key,fid,'整件补加工后 · '+note,stage=stage)
+    names=stations.PreviewNames(part)
+    titles=process.titles(list(entries),entries,{},names.occupied)
+    output=[]
+    if titles:
+        scope='P4 验证副本' if trial else ('独立副本' if batch else '当前工程')+' · '+mode+(' · 混合原表' if frames else '')
+        output.append((names.program(),scope+' · 首轮候选，最终名称以保留工序回执为准'))
+    else:output.append(('尚无首轮候选','请核对特征、刀具与工序条件。'))
+    last=None
+    ordinal=0
+    for key,support,detail in pending:
+        if key and support!=last:
+            last=support
+            ordinal+=1
+            output.append((names.station(ordinal,support),'模拟支承 · 替代策略与补加工按实际保留结果另核'))
+        if deferred and key==deferred[0][0]:
+            output.append(('按余量决定','整件补加工须待 NX 在制品检查后确定，不预先编号'))
+        output.append((titles[key] if key else '待核特征',detail))
+    for record in held:
+        output.append(('待核原表 · '+record['feature_id'],'未排入工序 · 原表行 '+
+                       '、'.join(map(str,record['lines']))+' · '+'；'.join(record['reasons'])))
+    if trial:output.append(('范围说明','仅普通 P4 验证副本。按住 Shift 启动原模板验证时，另按原表排程。'))
+    return titles,output
+
+
+def _preview_route(receipt,mode=None,*,real_selection=None):
+    """Use the same scope as Current.generate, including explicit copy modes."""
+    import WorkbenchCurrent as current,WorkbenchPlanar as planar,WorkbenchWhole as whole
+    if mode is None:mode=current.scope(receipt)
+    if real_selection is not None:
+        real_selection.verify_plan(receipt)
+        if mode=='整件':return mode,whole.route(receipt,real_selection=real_selection)
+        if mode=='平面' and current.scope(receipt)=='平面':
+            from WorkbenchMountedContext import isolated
+            if isolated(receipt):
+                projected=planar.project(receipt)
+                real_selection.verify_plan(projected)
+                return mode,projected
+        if mode in ('平面','多面参数化'):raise ValueError('此排程尚未绑定原表实刀')
+    if mode=='整件':return mode,whole.route(receipt)
+    if mode=='平面':return mode,planar.project(receipt)
+    return mode,receipt
 
 
 def resources(c,state):
@@ -42,8 +596,178 @@ def setup_values(part,nx):
     finally:builder.Destroy()
 
 
+def _signature(data):
+    return m.sha(json.dumps(data,ensure_ascii=False,sort_keys=True,allow_nan=False).encode('utf8'))
+
+
+def _live_registers(entry):
+    import WorkbenchActions as actions
+    return actions.tool_snapshot(entry.part.CAMSetup,entry.nx)
+
+
+class _PhysicalTools:
+    """Transient inputs only. Never serialize the evidence into an XC request or a task."""
+    def __init__(self,operations,fit):
+        from WorkbenchToolFit import RealToolFit
+        if operations is not None and (not isinstance(operations,dict) or fit is not None):
+            raise ValueError('原表逐行实刀和独立自动工序须分别核对')
+        if fit is not None and (not isinstance(fit,RealToolFit) or fit.tool_audit is None):
+            raise ValueError('自动选刀需要实物、工况及完整刀号回读')
+        self.operations,self.fit=operations,fit
+        self.reset()
+
+    def reset(self):
+        self.screen=None
+        self.preview=None
+        self.inputs=None
+        self.envelope=None
+        self.context_number=None
+        self.first=None
+        self.evidence=copy.deepcopy(vars(self.fit)) if self.fit is not None else None
+
+    def scope(self,entry):
+        if self.fit is None:return nullcontext()
+        m.require(vars(self.fit)==self.evidence,'实物证据在选刀期间已变化，请重新匹配')
+        # api_entry may reload same-path modules. Use the actual runtime
+        # instance that will perform both the family comparison and re-pick.
+        backend=entry.api._local_module('complex_cam')
+        return backend._automatic.tools.real_operation(self.fit,envelope=self.envelope)
+
+    def _check_assembly(self,entry,uid,fit):
+        m.require(uid in entry.holders and entry.holders[uid]==fit.assemblies.get(uid),
+                  '实物装配与工作台确认的刀柄不符，请重新核对')
+
+    @staticmethod
+    def _occupancy(entry,selected):
+        """The audit describes intended mounts plus existing, non-batch tools."""
+        live=_live_registers(entry)
+        audit=next(iter(selected.values())).tool_audit
+        expected=[r for r in audit if r.get('selected_id') not in selected]
+        def occupied(row):
+            if 'registers' in row:
+                values=tuple(row['registers'][k] for k in ('T','H','D'))
+            else:values=tuple(row[k] for k in ('number','length_register','radius_register'))
+            return row['name'],values
+        m.require(sorted(map(occupied,live))==sorted(map(occupied,expected)),
+                  '现场占号刀具与刀号回读不一致，请重新核对')
+        return live
+
+    def _automatic(self,entry,reply,*,first=False):
+        import WorkbenchCsvTools as ct
+        fit=self.fit
+        op=fit.operation
+        uid=op.get('tool_id')
+        m.require(uid,'自动生成前需要已确认的实刀标识')
+        self._check_assembly(entry,uid,fit)
+        m.require(reply.get('ok') is True and reply.get('scope_complete') is True and not reply.get('unsupported')
+                  and len(reply.get('operations',()))==len(reply.get('automatic_tool_decisions',()))==1,
+                  '实刀自动模式需要单道完整的独立粗铣工序')
+        spec,=reply['operations']
+        decision,=reply['automatic_tool_decisions']
+        tool=spec['auto_tool']
+        library=entry.bound['tool_library']
+        original=ct.Library(library).read_source(uid)
+        m.require(decision.get('ok') is True and uid==decision['selected_id']==tool['selected_id']
+                  and decision['operation_kind']==spec['kind']=='rough' and not spec.get('automatic_strategy')
+                  and decision['feature_id']==spec['automatic_feature_id']
+                  and spec['subtype']==op['subtype']=='CAVITY_MILL'
+                  and dict(decision['selected'],selected_id=uid)==tool
+                  and Path(tool['source']).resolve()==Path(library['path']).resolve()
+                  and (spec.get('tool_assembly') is None if first else
+                       spec.get('tool_assembly')==fit.assemblies[uid]['plan'])
+                  and entry.conditions.get('material','').strip().upper()==op['material'].strip().upper(),
+                  '粗铣操作、材料、装配或实刀身份不一致')
+        runtime=entry.api._local_module('complex_cam')
+        runtime._automatic.tools.native_mill_metadata(tool)
+        issues=fit.reasons(original,required_flute_mm=decision['required_flute_mm'])
+        m.require(not issues,'实刀工况待核 '+' / '.join(issues))
+        cfg=spec['auto_config']
+        for field,key in (('spindle_rpm','rpm'),('cut_feed','feed'),('depth_per_cut','stepdown'),
+                          ('stepover','stepover'),('approach_feed','approach_feed'),
+                          ('retract_feed','retract_feed'),('tolerance','tolerance'),('finish_allowance','allowance')):
+            m.require(type(cfg.get(field)) in (float,int) and cfg[field]==op.get(key),
+                      '自动铣削工况与实刀核对不一致 '+field)
+        m.require(spec['stepdown']==op['stepdown'] and spec['stock']==op['allowance'],
+                  '粗铣切深或余量与实刀核对不一致')
+        live=self._occupancy(entry,{uid:fit})
+        occupied={n for r in live for n in r['registers'].values()}
+        # complex_cam._create_context always creates the unused MILL group
+        # before _create_auto_tools reserves the actual cutter's T/H/D.
+        context_number=runtime._next_tool_number(occupied)
+        if first:self.context_number=context_number
+        m.require(self.context_number==context_number and not reply.get('config',{}).get('rough_tool'),
+                  '上下文占号变化或存在额外粗铣刀')
+        m.require(runtime._next_tool_number(occupied)==fit.machine['tools'][uid]['number'],
+                  '原生拟分配刀号与已核实刀号不一致，禁止替换')
+        envelope=(decision['bounds_mm'],decision['required_flute_mm'])
+        if first:self.envelope=copy.deepcopy(envelope)
+        return _signature((reply['analysis'],{k:v for k,v in spec.items() if k!='tool_assembly'},envelope,live))
+
+    def confirm(self,entry,request,reply):
+        if self.fit is not None:
+            m.require(vars(self.fit)==self.evidence,'自动选刀期间的实物证据已变化')
+            checked=self._automatic(entry,reply)
+            m.require(self.first==checked,'装配复选与首次实刀选刀不一致，请重新匹配')
+            self.preview=checked
+            self.inputs=copy.deepcopy(request)
+            return
+        m.require(self.screen is not None,'缺少整组原表实刀预览')
+        self.screen.verify_plan(reply,preview=True)
+        from WorkbenchMountedContext import additional
+        additional(reply,self.screen,preview=True)
+        self.preview=self._route_signature(entry,reply)
+
+    def _route_signature(self,entry,reply):
+        selected={}
+        schedule=self.screen.tool_schedule
+        for use in schedule:
+            fit=self.operations.get(use.key)
+            m.require(fit is not None and fit.operation.get('tool_id')==use.selected_id,'缺少本行已核对实刀')
+            self._check_assembly(entry,use.selected_id,fit)
+            selected[use.selected_id]=fit
+        from WorkbenchMountedContext import additional
+        extras=additional(reply,self.screen)
+        for step in extras:
+            checked=self.operations[step.key]
+            self._check_assembly(entry,step.uid,checked)
+            selected[step.uid]=checked
+        m.require(selected,'原表实刀排程为空')
+        live=self._occupancy(entry,selected)
+        return _signature((schedule,extras,live,[reply.get(k) for k in ('analysis','config','workbench_binding',
+                                                         'template_matches','process_lookup')]))
+
+    def before_current(self,entry,plan):
+        m.require(self.screen is not None and self.preview is not None,'请先取得完整原表实刀预览')
+        entry._unchanged()
+        m.require(self._route_signature(entry,plan)==self.preview,'生成方案、工件或刀具已变化，请重新匹配')
+        return self.screen.execution(plan)
+
+    def before_execute(self,entry,request):
+        m.require(self.fit is not None and self.preview is not None,
+                  '原表实刀须使用已核对的原表排程，禁止改走通用生成')
+        m.require(self.inputs==request and self.evidence==vars(self.fit),'自动选刀输入或实刀证据已变化，请重新匹配')
+        with self.scope(entry):
+            fresh=json.loads(entry.api.invoke('plan',json.dumps(request,ensure_ascii=False,allow_nan=False)))
+        entry._unchanged()
+        m.require(self._automatic(entry,fresh)==self.preview and self.evidence==vars(self.fit),
+                  '生成前复选与实刀预览不符，请重新匹配')
+
+
+def generate_current(context,nx,root,**kwargs):
+    """Both Apply and deferred OK pass through this guard. Preserve all native checks."""
+    import WorkbenchCurrent as current
+    entry=context.api
+    review=entry.review if isinstance(entry,BoundApi) else None
+    with review.before_current(entry,context.plan) if review is not None else nullcontext():
+        if review is not None and review.screen is not None and entry.mount_reader is not None:
+            m.require(not kwargs,'现场实刀不得进入隔离试算任务')
+            return current.generate_mounted(context,nx,root)
+        return current.generate(context,nx,root,**kwargs)
+
+
 class BoundApi:
-    def __init__(self,api,c,state,part,nx,bound,setup,thread_resolver=None):
+    def __init__(self,api,c,state,part,nx,bound,setup,thread_resolver=None,*,real_operations=None,real_fit=None,
+                 mount_reader=None):
         self.preparation=None
         self.api,self.c,self.state,self.part,self.nx=api,c,state,part,nx
         self.bound,self.setup=bound,setup
@@ -52,15 +776,66 @@ class BoundApi:
         self.planned_holders=None
         self.thread_resolver=thread_resolver or (lambda:[])
         self.threads=copy.deepcopy(self.thread_resolver())
+        self.review=(_PhysicalTools(real_operations,real_fit)
+                     if real_operations is not None or real_fit is not None else None)
+        m.require(mount_reader is None or (self.review is not None and callable(mount_reader)),
+                  '现场实物回读须与明确的实刀证据一起提供')
+        self.mount_reader=mount_reader
+        self.mounted_batch=None
+    def pin_saved(self):
+        from WorkbenchMountedContext import pin_saved
+        return pin_saved(self)
+    def verify_reopened(self,saved):
+        from WorkbenchMountedContext import verify_reopened
+        return verify_reopened(self,saved)
     def __getattr__(self,key):return getattr(self.api,key)
-    def invoke(self,action,text):
+    def verify_generated(self,plan,ops,receipt,*,primary=False):
+        """Read existing original-table CAM objects without entering the trial-holder generator."""
+        import WorkbenchCurrent as current,WorkbenchCsvFrame as frame,WorkbenchProcess as process
+        m.require(self.review is not None and self.review.screen is not None and self.review.preview is not None,
+                  '请先完成逐道实刀预览')
+        report=receipt.get('csv_frame') or {}
+        rows=report.get('steps') or []
+        expected=[(r['feature_id'],stage) for r in frame.ordered(plan) for stage in r['stages']]
+        uses=self.review.screen.tool_schedule
+        names=[process.identity(op) for op in ops]
+        from WorkbenchMountedContext import additional,verify_result
+        extras=additional(plan,self.review.screen)
+        csv_names=verify_result(plan,self.review.screen,extras,names,receipt,primary=primary) if extras else names
+        m.require(receipt.get('production_release') is False and not receipt.get('rolled_back')
+                  and report.get('production_release') is False and not report.get('failures')
+                  and type(report.get('planned')) is int and report['planned']==len(rows)==len(expected)==len(uses)
+                  and len(set(names))==len(names) and len(csv_names)==len(rows) and receipt.get('operations')==names,
+                  '生成回执与实际原表工序不一致')
+        for row,(feature,stage),use,name in zip(rows,expected,uses,csv_names):
+            m.require(row.get('retained') is True and not row.get('rolled_back')
+                      and row.get('name')==name and row.get('source')==stage
+                      and row.get('feature')==feature and row.get('tool')==use.selected_id,
+                      '生成回执中存在缺失、回退或串用的原表工序')
+        current.verify_mounted(self,plan,ops,receipt.get('tools'))
+    def _unchanged(self):
         m.require(strategy.context(self.part,self.state)==self.conditions,'机床、材料或装夹已变化，请重新匹配')
         m.require(resources(self.c,self.state)==self.bound,'工作台资源已变化，请重新打开自动编程')
         m.require(setup_values(self.part,self.nx)==self.setup,'加工坐标、毛坯或安全平面已变化，请重新打开自动编程')
         m.require(self.state.get('xc_tool_assemblies',{})==self.holders,'刀柄装配已变化，请重新打开自动编程')
         m.require(self.thread_resolver()==self.threads,'螺纹孔或参数已变化，请重新打开自动编程')
+    def invoke(self,action,text):
+        review=self.review
+        if review is not None and action=='plan':
+            review.reset()
+            self.mounted_batch=None
+            self.p4_config=None
+            self.planned_holders=None
+        self._unchanged()
         if action=='plan':self.planned_holders=None
         request=json.loads(text)
+        if review is not None:
+            m.require(action in ('plan','execute','analyze','defaults') and not request.get('tool_assemblies'),
+                      '实刀模式不允许外部替换装配或单独建刀')
+            if action in ('plan','execute'):
+                m.require(request.get('automatic') is True,'实刀检查仅接入当前自动编程入口')
+                if review.fit is not None:
+                    m.require(request.get('operations')==['rough'],'独立实刀模式仅接受单道粗铣')
         if action=='plan':self.p4_config=copy.deepcopy(request)
         request.update(automatic_sources=copy.deepcopy(self.bound),**copy.deepcopy(self.setup))
         if self.threads:
@@ -69,16 +844,43 @@ class BoundApi:
         if self.holders and action=='execute':
             m.require(self.planned_holders is not None,'请先预览刀柄装配匹配')
             request['tool_assemblies']=copy.deepcopy(self.planned_holders)
-        response=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
-        if self.holders and action=='plan' and response.get('ok') is True:
+        if action=='execute':
+            import WorkbenchProcess as process
+            if review is not None:review.before_execute(self,request)
+            before=process.snapshot_ids(self.part)
+        owner=getattr(self.api,'_workbench_names',None) if action=='execute' else None
+        if owner is not None:token=owner.set(True)
+        def dispatch():
+            with review.scope(self) if review is not None else nullcontext():
+                result=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
+            if not isinstance(result,dict):raise ValueError('自动编程未返回有效工序回执')
+            return result
+        try:
+            if action=='execute' and review is not None:
+                import WorkbenchCurrent as current
+                response=current.execute_mounted(self,before,dispatch)
+            else:response=dispatch()
+        except Exception as exc:
+            if action=='execute' and review is not None:review.reset()
+            if action=='execute':process.legacy_exception(self.part,self.nx,before,self.state,exc)
+            raise
+        finally:
+            if owner is not None:owner.reset(token)
+        if action=='execute':
+            process.finish_legacy(self.part,self.nx,before,response,Path(getattr(self.api,'ROOT','.'))/'reports')
+            process.remember_legacy_error(self.state,self.part,before,response)
+        if (self.holders and action=='plan' and response.get('ok') is True
+                and (review is None or review.fit is not None)):
             import WorkbenchHolders as holders
+            if review is not None:review.first=review._automatic(self,response,first=True)
             self.planned_holders=holders.requests_for_plan(self.holders,response)
             if self.planned_holders:
                 request['tool_assemblies']=copy.deepcopy(self.planned_holders)
-                response=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
+                with review.scope(self) if review is not None else nullcontext():
+                    response=json.loads(self.api.invoke(action,json.dumps(request,ensure_ascii=False,allow_nan=False)))
         if action=='plan' and response.get('ok') is not True:self.planned_holders=None
         response['workbench_binding']=dict(resources=self.bound,setup=self.setup,tool_assemblies=self.planned_holders or {},hole_intents=self.threads)
-        if (action=='plan' and isinstance(response.get('template_matches'),list)
+        if (action=='plan' and (review is None or review.fit is None) and isinstance(response.get('template_matches'),list)
                 and (response.get('template_matches') or response.get('status')=='template_review')):
             import WorkbenchMatch as match
             import WorkbenchFaceReview as face_review
@@ -101,7 +903,11 @@ class BoundApi:
                 response['face_review']['coverage']=fmap.build(response)
             import WorkbenchIslands
             WorkbenchIslands.capture(response)
-            lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
+            if review is None:
+                lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
+            else:
+                review.screen=strategy.RealSelection(self.c,self.bound['tool_library'],review.operations)
+                lookup=response['process_lookup']=review.screen.search(response,self.bound,self.conditions)
             if lookup.get('counts',{}).get('P4'):
                 import WorkbenchP4 as p4
                 try:p4.preview(response)
@@ -111,10 +917,13 @@ class BoundApi:
             if lookup.get('scope')=='process_lookup_only':
                 import WorkbenchProcessChains as chains
                 lookup['sequence_review']=chains.review(response)
+        if review is not None and action=='plan':
+            self._unchanged()
+            review.confirm(self,request,response)
         return json.dumps(response,ensure_ascii=False)
 
 
-def make_context(c,state,nx):
+def make_context(c,state,nx,*,real_operations=None,real_fit=None,mount_reader=None):
     import xc_part_autocam_ui as entry
     api=entry._load_api()
     ui=api._local_module('xc_part_autocam_ui')
@@ -129,7 +938,8 @@ def make_context(c,state,nx):
     import WorkbenchThreads as threads
     resolver=lambda:threads.resolved(part,nx,bound['tool_library'])
     state['xc_threads']=threads.load(part)
-    context=ui.Context(nx,BoundApi(api,c,state,part,nx,bound,setup,resolver))
+    context=ui.Context(nx,BoundApi(api,c,state,part,nx,bound,setup,resolver,
+                                   real_operations=real_operations,real_fit=real_fit,mount_reader=mount_reader))
     context.p4_saved=saved
     if strategy.rear(state):
         for key in ui.XY_STOCK+('doubleBlankStockZ1','doubleBlankStockZ2'):context.values[key]=0.
@@ -145,6 +955,16 @@ def make_context(c,state,nx):
         actual=sb.apply_config(dict(stock_top=context.values['doubleBlankStockZ2']),binding)
         if binding['clearance']:context.values['doubleClearance']=actual['clearance']
     return ui,context
+
+
+def _legacy_lines(receipt,library,file):
+    status={'generated':'已生成','generated_review_required':'刀路已生成，原生检查有警告，待复核',
+        'partial_unsupported':'仅生成支持范围，仍有未覆盖项','generated_with_unsupported':'仅生成支持范围，仍有未覆盖项',
+        'failed_state_unknown':'工程状态未确认，请先检查新增工序，不要重复生成',
+        'failed':'生成失败，请查看回执'}.get(receipt.get('status'),'生成状态待核，请查看回执')
+    error=receipt.get('xc_display_error')
+    return ([error] if error else [])+['XCTOOL 自动编程　'+status,'已使用确认刀库　'+library,'回执　'+str(file),
+           '请核对下方新增工序与有效刀路，未支持项保留在回执中。']
 
 
 def review_lines(receipt,library,file):
@@ -182,9 +1002,11 @@ def review_lines(receipt,library,file):
             '待核对工艺 · '+reason]+['  '+i['feature_id']+' · '+(i.get('block') or i['kind'])+' · '+str(len(i['rows']))+' 行' for i in need]+['匹配明细 · '+str(file)]
 
 
-def run(c,state,live,nx,*,quick=None,review=None):
+def run(c,state,live,nx,*,quick=None,review=None,real_operations=None,real_fit=None,mount_reader=None):
+    evidence=({} if real_operations is None and real_fit is None and mount_reader is None else
+              dict(real_operations=real_operations,real_fit=real_fit,mount_reader=mount_reader))
     if review is not None:
-        return _dialog(c,state,live,nx,quick,review)
+        return _dialog(c,state,live,nx,quick,review,**evidence)
     # Parameter dialogs and re-entry must go through the same preflight even
     # when the MCS/blank was supplied by a different command.
     import WorkbenchFaces as faces
@@ -193,7 +1015,7 @@ def run(c,state,live,nx,*,quick=None,review=None):
     previous=state.get('xc_last_execution')
     try:
         _,_,proof=faces.prepare_geometry(session.Parts.Work,nx)
-        return _dialog(c,state,live,nx,quick,proof)
+        return _dialog(c,state,live,nx,quick,proof,**evidence)
     finally:
         result=state.get('xc_last_execution')
         if result is previous or not (result or {}).get('attempted'):
@@ -201,13 +1023,18 @@ def run(c,state,live,nx,*,quick=None,review=None):
         else:session.DeleteUndoMark(mark,None)
 
 
-def _dialog(c,state,live,nx,quick,review):
+def _dialog(c,state,live,nx,quick,review,**evidence):
     import NXOpen.BlockStyler
     import NXOpen.UF
-    ui,context=make_context(c,state,nx)
+    ui,context=make_context(c,state,nx,**evidence)
+    tools_review=context.api.review if isinstance(context.api,BoundApi) else None
     context.api.preparation=review
-    library=xc.selections(c,state)['tool_library']
+    selected_files=xc.selections(c,state)
+    resources_ui={k:labels.resource(selected_files[k],ref.get('sha256'))
+                  for k,ref in context.automatic_sources.items() if k in selected_files}
+    library=resources_ui['tool_library']
     class BoundControls:
+        display_names=labels
         def process_controls(self):
             super().process_controls()
             if 'groupProcessSelection' in self.blocks:
@@ -276,20 +1103,13 @@ def _dialog(c,state,live,nx,quick,review):
                 self.check_current()
                 self.blocks['buttonOperAll'].Enable=False
                 self.blocks['labelInfo'].Label='正在当前工程生成，请等待 NX 完成。'
-                info=current.generate(self.c,nx,ui.ROOT)
+                info=generate_current(self.c,nx,ui.ROOT)
                 self.blocks['enumGenerateType'].Enable=False
                 self.blocks['labelInfo'].Label='已生成 %d 道工序，请点确定关闭并查看工序导航器。'%len(info['operations'])
-                self.blocks['label3'].Label='请复核全部工序及虚拟装夹。未自动保存，未放行。'
-                fixed=info.get('fixed_axis')
-                if fixed and fixed.get('checks'):
-                    fine=fixed['checks'][-1]
-                    measured='原始余料/缺料 %d/%d'%(fine['stock'],fine['missing'])
-                    review=fixed.get('edge_review') or {}
-                    if review.get('unresolved'):
-                        left=review['unresolved'][-1]
-                        measured+=' · 复核未决 %d/%d'%(left['stock'],left['missing'])
-                    self.blocks['label3'].Label='%s · 待核 %d · %s · 虚拟 %d · 定制 %d · 未放行'%(
-                        '仿真通过' if fixed['simulation_clear'] else '需复查',len(info['held']),measured,fixed['virtual'],fixed.get('custom',0))
+                self.blocks['label3'].Label=_current_status(info)
+                try:_render_generated(self,info)
+                except Exception:
+                    self.blocks['labelInfo'].Label='本批已生成，列表刷新失败。请关闭并查看 NX 工序导航器。'
                 return 0
             except Exception as exc:
                 self.report(exc)
@@ -298,6 +1118,7 @@ def _dialog(c,state,live,nx,quick,review):
                 self.busy=False
                 if not self.c.executed:self.refresh_queue_control()
         def ok(self):
+            if getattr(self,'csv_batch_only',False):return self.apply()
             if self.current_mode() and not self.c.executed:
                 if not self.enable_ok():return 1
                 try:self.check_current()
@@ -319,6 +1140,10 @@ def _dialog(c,state,live,nx,quick,review):
 
         def enable_ok(self):
             if getattr(self.c,'p4_job',None) or getattr(self.c,'current_job',None):return not self.busy
+            if getattr(self,'preview_error',None):return False
+            if getattr(self,'csv_batch_only',False):
+                ready=self.exterior_only() if getattr(self,'csv_exterior',False) else self.bore_only()
+                return bool(not self.busy and ready and self.p4_active())
             if strategy.rear(state):return bool(not self.busy and self.bore_only() and self.p4_active())
             if self.current_mode():return bool(not self.busy and self.c.plan and self.p4_active())
             if self.whole_mode():
@@ -329,6 +1154,8 @@ def _dialog(c,state,live,nx,quick,review):
 
         def apply(self):
             if getattr(self.c,'p4_job',None):return 0
+            if getattr(self,'preview_error',None):return 1
+            if getattr(self,'csv_batch_only',False):return self.clear_pending() if self.enable_ok() else 1
             if self.current_mode():return self.make_current()
             if strategy.rear(state):return self.clear_pending() if self.enable_ok() else 1
             if self.planar_mode() or self.whole_mode():return self.clear_pending()
@@ -337,9 +1164,10 @@ def _dialog(c,state,live,nx,quick,review):
         def update(self,block):
             if getattr(self,'_planar_ready',False) and block==self.blocks['enumGenerateType']:
                 if not self.syncing:
-                    if getattr(self,'multiside',None):self._populate(self.c.plan)
+                    if self.c.plan and not self.c.executed:self.populate(self.c.plan)
                     self.refresh_queue_control()
-                    if not self.current_mode() and not self.planar_mode() and not self.whole_mode():
+                    if not (getattr(self,'preview_error',None) or getattr(self,'csv_batch_only',False) or
+                            self.current_mode() or self.planar_mode() or self.whole_mode()):
                         self.blocks['label3'].Label='已切回原有方式。原表及 P4 试验使用单独副本。'
                         self.blocks['labelInfo'].Label='操作范围恢复为完整分析。请先核对特征及工序列表。'
                 return 0
@@ -356,7 +1184,10 @@ def _dialog(c,state,live,nx,quick,review):
                 gen.Show=True
                 gen.Enable=True
                 modes=[current.MODE]+([piece.MODE] if whole else [])+([region.MODE] if count else [])+[ui.GENERATE_MODES[0]]
+                # Source PTP chains require a new P4_TEST.prt in an isolated NX batch.
                 if strategy.rear(state):modes=[ui.GENERATE_MODES[0]]
+                if getattr(self,'csv_batch_only',False):
+                    modes=['独立副本 · 外形原表' if getattr(self,'csv_exterior',False) else '独立副本 · 孔加工原表']
                 gen.SetEnumMembers(modes)
                 gen.SetEnumSensitivity([1]*len(modes))
                 gen.ValueAsString=modes[0]
@@ -367,6 +1198,7 @@ def _dialog(c,state,live,nx,quick,review):
         def launch_planar(self):
             if self.busy or self.c.executed or getattr(self.c,'p4_job',None):return 1
             try:
+                m.require(tools_review is None,'独立副本无法继承本次实刀回读，禁止转为试算刀具')
                 import WorkbenchP4Batch as jobs,os
                 whole=self.whole_mode()
                 ready=piece.eligible if whole else region.preview
@@ -387,51 +1219,125 @@ def _dialog(c,state,live,nx,quick,review):
                 return 1
 
 
+        def _show_preflight(self,pre):
+            summary=pre['summary']
+            self.row('treeOper','生成前预检','候选 %d 道 · 拦截 %d · 待核 %d · 条件工序 %d · 仅仿真'%(
+                summary['count'],summary['errors'],summary['review'],summary['conditional']))
+            if not pre['allowed']:
+                self.preview_error='预检未通过 · '+('；'.join(pre['errors'][:3]) or '请核对输入条件')
+                self.row('treeOper','预检未通过',self.preview_error)
+
+        def _show_sources(self):
+            # A file in the search scope is not necessarily the selected process.
+            for key,label in [('shape','外形'),('frame','框槽'),('hole','孔')]:
+                if key in resources_ui:self.row('treeFeat','检索范围 · '+label,resources_ui[key])
+
         def _populate(self,receipt):
+            if self.c.executed and getattr(self.c,'current_job',None):
+                _render_generated(self,self.c.current_job[1])
+                return
+            self.preview_titles={}
             import WorkbenchBracket as bracket
             import WorkbenchRegions as regions
-            self.bracket=self.regions=self.multiside=None
+            self.bracket=self.regions=self.multiside=self.region_summary=None
+            self.preview_error=None
+            self.csv_batch_only=False
+            self.csv_exterior=False
+            csv=None
+            ordinary=None
             if (receipt.get('process_lookup') and receipt.get('analysis') and
                     receipt.get('config',{}).get('setup_binding') and not receipt.get('queue_edit_base')):
                 import WorkbenchMultiside as multi,WorkbenchIndexed as ix
                 if not getattr(self.c,'frame_strategy_profile',None):
-                    self.multiside=ix.component(receipt)
-                if not self.multiside:self.bracket=bracket.profile(receipt)
-                if not self.bracket and not self.multiside and not getattr(self.c,'frame_strategy_profile',None):
-                    self.regions=regions.plan(receipt)
-                if not self.multiside and not self.bracket and not self.regions and not getattr(self.c,'frame_strategy_profile',None):
-                    import WorkbenchMultiside as multi
-                    self.multiside=multi.plan(receipt)
+                    mode=None
+                    if getattr(self,'_planar_ready',False) and not self.current_mode():
+                        mode='整件' if self.whole_mode() else '平面' if self.planar_mode() else '原表'
+                    try:
+                        if tools_review is None:mode,routed=_preview_route(receipt,mode)
+                        else:mode,routed=_preview_route(receipt,mode,real_selection=tools_review.screen)
+                        if mode=='多面参数化':self.multiside=ix.component(routed)
+                        elif mode=='整件':
+                            self.regions=regions.plan(routed)
+                            if self.regions:receipt=routed
+                        elif mode:csv=_csv_preview(getattr(self.c,'part',None),routed)
+                        if mode=='匹配工序' and not csv:
+                            import WorkbenchCsvFrame as frame
+                            if not frame.selection(routed['process_lookup']):self.multiside=multi.plan(receipt)
+                        if (mode in ('原表','匹配工序','平面','整件')
+                                and not (csv or self.multiside or self.regions or self.c.executed)
+                                and not receipt.get('operations') and routed['process_lookup'].get('counts',{}).get('P4')
+                                and self.p4_active()):
+                            self.preview_titles,ordinary=_p4_preview(getattr(self.c,'part',None),routed,
+                                trial=mode=='原表',mode=mode,batch=self.whole_mode() or self.planar_mode())
+                    except (ValueError,KeyError,TypeError,IndexError,OSError) as exc:
+                        # Never substitute a different schedule after a binding failure.
+                        self.preview_error='请刷新分析与计划 · '+str(exc)
+                    if not (self.preview_error or self.multiside or self.regions or csv or ordinary):
+                        if mode=='整件':
+                            self.bracket=bracket.profile(routed)
+                            if self.bracket:receipt=routed
+                else:self.bracket=bracket.profile(receipt)
             if self.multiside and (not getattr(self,'_planar_ready',False) or self.current_mode()):
                 from WorkbenchFixedReport import setup_label
                 for key,nodes in self.nodes.items():
                     for node in nodes:self.blocks[key].DeleteNode(node)
                     nodes.clear()
                 job=self.multiside
+                part=getattr(self.c,'part',None)
+                names=stations.PreviewNames(part)
+                self.row('treeOper',names.program(),'加工程序预览')
+                import WorkbenchPreflight as conditions
+                if job.get('strategy'):
+                    preview={}
+                    pre=conditions.candidate_check(part,receipt,job,preview=preview)
+                    expanded=conditions.candidate_rows(preview,pre,names.occupied) if pre['items'] else {}
+                    by_id={entry[0]:row[0] for group,items in preview.items()
+                           for entry,row in zip(items,expanded.get(group,()))}
+                    self.preview_titles=by_id
+                    self._show_preflight(pre)
+                    for item in pre['items']:
+                        faults=item['assessment']['errors']
+                        if item.get('micro_trial'):
+                            import WorkbenchMicroTrial as micro
+                            rec=item['record']
+                            self.row('treeOper',by_id[rec['name']],
+                                rec['name']+' · 仅仿真 · S%g F%g ap %g mm · %s'%(rec['rpm'],rec['feed'],rec['stepdown'],
+                                                                  micro.description(item['micro_trial'])))
+                            self.row('treeOper','微刀耗时提示','每走 100 mm 切削约 %.1f 分钟，未计进退刀和连接。'%(100./rec['feed']))
+                        if faults:
+                            rec=item['record']
+                            self.row('treeOper',by_id[rec['name']],rec['name']+' · 禁止上机 · '+faults[0])
+                else:
+                    try:
+                        self.preview_titles,expanded,pre=multi.legacy_preview(
+                            receipt,job,names.occupied,part=part,with_preflight=True)
+                        self._show_preflight(pre)
+                    except (ValueError,KeyError,TypeError,IndexError,OSError) as exc:
+                        self.preview_error='请刷新多面分析与计划 · '+str(exc)
+                        self.row('treeOper','未能核对预览',self.preview_error)
+                        expanded={}
                 self.row('treeFeat',receipt['analysis']['part_name'],'多面加工 · 优化后 %d 面 · 毫米'%len(receipt['analysis']['faces']))
                 self.row('treeFeat','刀具',library+' · 配套孔加工库与厂家目录，实物待核')
+                self._show_sources()
                 self.row('treeFeat','加工范围','共用毛坯 · 原始待核项按分区生成，回放后逐面复核')
                 if job.get('strategy'):
                     self.row('treeFeat','工艺来源','特征分区与 NX 工序模板适配，未逐行照搬原表')
                     for label,tags in job.get('shell_groups',{}).items():
                         self.row('treeFeat',label,'关联 %d 面 · 外形与清根后按面复核'%len(tags))
                     if job.get('custom'):self.row('treeFeat','定制试算',job['custom'])
-                for frame in job['fixtures']:
+                for pos,frame in enumerate(job['fixtures']):
                     axis=setup_label(frame['axis'])
                     indexed=frame['axis']!=frame['support']
                     method='转位，沿用本装夹支承' if indexed else ('首装' if frame['station']==1 else '另装，重新对刀找正')
-                    self.row('treeOper','装夹 %d · %s'%(frame['station'],axis),method)
+                    self.row('treeOper',names.station(frame['station'],frame['support']),axis+' · '+method)
+                    for label,text in conditions.frame_rows(expanded,pos,frame['axis']):self.row('treeOper',label,text)
                     if job.get('strategy'):
-                        for label,text in ix.preview(job,frame['axis']):self.row('treeOper',label,text)
-                        continue
-                    for key,(label,kinds) in multi.REGIONS.items():
-                        if ((frame['axis']==multi.Z and key=='SRC_FRONT') or
-                            (frame['axis']==multi.BACK and key in ('SRC_BACK','REST_LANDS','REST_BEVEL')) or
-                            (frame['axis']==job['axes'][-1] and key in ('SRC_SIDE','REST_BOSS'))):
-                            self.row('treeOper',label,'按 IPW 余量补加工' if key in ('REST_LANDS','REST_BEVEL') else 'NX 原生参数化')
-                    self.row('treeOper',axis+' 制孔','侧孔定心、钻穿' if frame['axis']==job['axes'][-1] else
-                             '钻孔至锥底、锪口' if frame['axis']==multi.BACK else '钻通、锪口')
-                for item in job.get('items',receipt['process_lookup']['items']):
+                        for label,text in ix.preview(job,frame['axis']):self.row('treeOper','说明 · '+label,text)
+                # The legacy job keeps only P5 regions for the final IPW check.
+                # The feature tree also needs the original P4 hole rows.
+                features=receipt['process_lookup']['items']
+                if job.get('strategy'):features=job.get('items',features)
+                for item in features:
                     if item['level']=='REF':continue
                     label=item['label']
                     if job.get('strategy')=='opposed':
@@ -446,11 +1352,32 @@ def _dialog(c,state,live,nx,quick,review):
                 self.row('treeFeat',a['part_name'],'NX 参数化工序 · %d 个面 · 毫米'%len(a['faces']))
                 self.row('treeFeat','实体尺寸',' × '.join('%g'%v for v in a['size']))
                 self.row('treeFeat','刀具库',library)
+                self._show_sources()
                 if receipt.get('face_review'):
                     import WorkbenchFaceReview
                     for title,line in WorkbenchFaceReview.summary(receipt['face_review']):
                         self.row('treeFeat',title,line)
-                for key,desc in regions.preview(receipt,self.regions):
+                import WorkbenchRegionPlan as schedule
+                import WorkbenchPreflight as conditions
+                part=getattr(self.c,'part',None)
+                pre,groups=schedule.preview(part,receipt,self.regions)
+                self.region_summary=regions.summary(receipt,self.regions,pre)
+                names=stations.PreviewNames(part)
+                self.row('treeOper',names.program(),'加工程序预览')
+                expanded=conditions.candidate_rows(groups,pre,names.occupied)
+                for group,items in groups.items():
+                    for index,(key,entry) in enumerate(items):
+                        if key.startswith('CV_') and entry.get('source'):
+                            title,detail=expanded[group][index]
+                            expanded[group][index]=(title,detail+' · '+_csv_note(receipt,entry['source'],entry.get('feature_id')))
+                self.preview_titles={entry[0]:row[0] for group,items in groups.items()
+                                     for entry,row in zip(items,expanded[group],strict=True)}
+                counts=pre['summary']
+                self.row('treeOper','生成前预检','候选 %d 道 · 条件工序 %d · 待核 %d · 仅仿真'%(
+                    counts['count'],counts['conditional'],counts['review']))
+                if not pre['allowed']:
+                    self.row('treeOper','预检未通过','；'.join(pre['errors'][:3]))
+                for key,desc in regions.preview(receipt,self.regions,expanded,names=names):
                     self.row('treeOper',key,desc)
                 for item in receipt['process_lookup']['items']:
                     if item['level']=='REF':continue
@@ -475,7 +1402,19 @@ def _dialog(c,state,live,nx,quick,review):
                 self.row('treeFeat','实体尺寸',' × '.join('%g'%v for v in a['size']))
                 self.row('treeFeat','毛坯',' × '.join('%g'%(self.bracket['blank'][i+3]-self.bracket['blank'][i]) for i in range(3)))
                 self.row('treeFeat','工艺来源',library+' · 自动选刀与 P4 补充工艺')
-                for k,v in bracket.preview(receipt,self.bracket):self.row('treeOper',k,v)
+                self._show_sources()
+                names=stations.PreviewNames(getattr(self.c,'part',None))
+                self.row('treeOper',names.program(),'加工程序预览')
+                try:
+                    pre={}
+                    self.preview_titles,rows=bracket.detailed_preview(
+                        receipt,self.bracket,names,part=getattr(self.c,'part',None),preflight=pre)
+                    self._show_preflight(pre)
+                except (ValueError,KeyError,TypeError,IndexError,OSError) as exc:
+                    self.preview_error='请刷新支架分析与计划 · '+str(exc)
+                    self.row('treeOper','未能核对预览',self.preview_error)
+                    rows=[]
+                for title,detail in rows:self.row('treeOper',title,detail)
                 for item in receipt['process_lookup']['items']:
                     if item['level']=='REF':continue
                     d=item['dimensions']
@@ -487,14 +1426,46 @@ def _dialog(c,state,live,nx,quick,review):
                         self.row('treeFeat',title,line)
                 return
             super()._populate(receipt)
+            if csv or ordinary or self.preview_error:
+                for node in self.nodes['treeOper']:self.blocks['treeOper'].DeleteNode(node)
+                self.nodes['treeOper'].clear()
+                if self.preview_error:
+                    self.row('treeOper','未能核对预览',self.preview_error)
+                    return
+            if ordinary:
+                for title,detail in ordinary:self.row('treeOper',title,detail)
+                for item in receipt['process_lookup']['items']:
+                    if item['level']!='REF' and item.get('stages'):
+                        self.row('treeFeat','工艺参考 · '+item['feature_id'],
+                                 ' → '.join(labels.stage_title(step) for step in item['stages']))
+            elif csv:
+                self.csv_exterior=csv.get('exterior',False)
+                self.csv_batch_only=csv['drilling'] or self.csv_exterior
+                pre=csv['preflight']
+                counts=pre['summary']
+                self.row('treeOper',csv['station'],csv['program']+' · +Z · 模拟装夹 · '+('仅独立副本' if self.csv_batch_only else '独立框槽工艺'))
+                self.row('treeOper','生成前预检','候选 %d 道 · 条件工序 %d · 待核 %d · 仅仿真'%(
+                    counts['count'],counts['conditional'],counts['review']))
+                if not pre['allowed']:
+                    self.preview_error='预检未通过 · '+('；'.join(pre['errors'][:3]) or '请核对输入条件')
+                    self.row('treeOper','预检未通过',self.preview_error)
+                for (key,entry),(title,detail) in zip(csv['entries'],csv['rows'],strict=True):
+                    self.preview_titles[key]=title
+                    parent=entry.get('derived_from')
+                    a=entry.get('source')
+                    if parent:
+                        detail+=' · 派生自 '+self.preview_titles.get(parent,'父工序待核')+' ['+parent+']'
+                    elif a:
+                        detail+=' · '+_csv_note(routed,a,entry.get('feature_id'))
+                    else:detail+=' · 工序来源待核'
+                    self.row('treeOper',title,detail)
             import WorkbenchRimBores
             if not receipt.get('face_review'):
                 for note in WorkbenchRimBores.notes(receipt):self.row('treeFeat','加工范围',note)
             if quick:
                 self.row('treeFeat','准备',quick+' · '+context.setup_binding['mcs_name'])
-                selected=xc.selections(c,state)
-                for key,label in [('tool_library','刀库'),('shape','外形'),('frame','框槽'),('hole','孔')]:
-                    if key in context.automatic_sources:self.row('treeFeat',label,selected[key])
+                self.row('treeFeat','刀库',library)
+                self._show_sources()
             lookup=receipt.get('process_lookup') or {}
             ctx=lookup.get('context') or {}
             self.row('treeFeat','匹配条件',ctx.get('material','材料未指定')+' · '+ctx.get('fixture','装夹按所选模板'))
@@ -511,11 +1482,14 @@ def _dialog(c,state,live,nx,quick,review):
                 for r,n in region.split(receipt):
                     if n!='基准':
                         self.row('treeFeat',('平面候选' if not n else '平面范围外')+' · '+r['label'],
-                            r['feature_id']+' · '+(n or ' → '.join(a['subtype']for a in r['stages'])))
+                            r['feature_id']+' · '+(n or ' → '.join(labels.stage_title(a) for a in r['stages'])))
             review=(receipt.get('process_lookup') or {}).get('sequence_review')
             if review:
                 import WorkbenchProcessChains as chains
-                for title,detail in chains.display(review):self.row('treeFeat',title,detail)
+                # Only the copy handed to the read-only list uses translated titles.
+                shown=dict(review,paths=[dict(path,steps=[dict(step,title=labels.stage_title(step))
+                                for step in path['steps']]) for path in review['paths']])
+                for title,detail in chains.display(shown):self.row('treeFeat',title,detail)
 
         def exterior_only(self):
             import WorkbenchP4Batch as jobs
@@ -532,6 +1506,22 @@ def _dialog(c,state,live,nx,quick,review):
                         and getattr(self.c.api,'p4_config',None) is not None)
         def refresh_queue_control(self):
             super().refresh_queue_control()
+            if getattr(self,'preview_error',None):
+                self.blocks['buttonOperAll'].Enable=False
+                self.blocks['labelInfo'].Label=self.preview_error
+                return
+            if getattr(self,'csv_batch_only',False):
+                button=self.blocks['buttonOperAll']
+                button.Show=True
+                outside=getattr(self,'csv_exterior',False)
+                button.Label='生成外形副本' if outside else '生成孔加工副本'
+                button.Enable=bool(not self.c.executed and not getattr(self.c,'p4_job',None) and self.enable_ok())
+                button.BalloonTooltipText=('按外形原表在独立副本试算，核对每道工序及按余量决定的补加工。'
+                                           if outside else '按预览顺序在独立 NX 副本中生成孔工序，逐道核对钻孔、粗精铣或孔口倒角。原件保持不变。')
+                if not getattr(self.c,'p4_job',None):
+                    self.blocks['labelInfo'].Label='独立副本 · 请先另存已设置毛坯和零点的无工序零件。'
+                    self.blocks['label3'].Label='确定或应用后启动副本，完成后请核对刀具和模拟装夹。'
+                return
             if self.current_mode():
                 button=self.blocks['buttonOperAll']
                 button.Show=True
@@ -575,6 +1565,10 @@ def _dialog(c,state,live,nx,quick,review):
                         job=self.multiside
                         self.blocks['labelInfo'].Label='当前工程 · %d 次装夹 · %d 个方向 · %d 项分区适配'%(job['fixtures'][-1]['station'],len(job['axes']),len(job['items']))
                         self.blocks['label3'].Label=job.get('custom') or '确认生成 NX 参数化工序，按在制品补加工。模拟装夹，完成后请另存。'
+                    elif getattr(self,'regions',None) and getattr(self,'region_summary',None):
+                        # A geometric access screen precedes the resolved index/fixture plan.
+                        # Do not replace that plan with the earlier, partial direction count.
+                        self.blocks['label3'].Label=self.region_summary
                     elif (coverage and not self.c.plan['process_lookup'].get('context',{}).get('allow_flip')
                           and any(tuple(v.get('dimensions',{}).get('access_axis') or ())==(0,0,-1)
                                   for v in self.c.plan['process_lookup']['items'])):
@@ -623,18 +1617,29 @@ def _dialog(c,state,live,nx,quick,review):
             else:button.BalloonTooltipText='单击验证补充工艺。按住 Shift 单击，按原表验证 V4 外形、已接入的框槽、孔和曲面。仅独立副本，使用测试刀柄和虚拟底板。'
             button.Enable=not self.busy and not self.c.executed and not getattr(self.c,'p4_job',None)
         def populate(self,receipt):
+            prior=getattr(self,'csv_batch_only',False)
+            # A refresh can switch between an isolated hole chain and an
+            # ordinary part. Do not treat the old batch selector as a user
+            # request to switch an ordinary part to legacy template mode.
+            if prior:self._planar_ready=False
             super().populate(receipt)
+            if prior or (getattr(self,'_planar_ready',False) and self.csv_batch_only):self.planar_controls()
             self.refresh_queue_control()
         def clear_pending(self):
-            if self.current_mode():return self.make_current()
-            if self.planar_mode() or self.whole_mode():return self.launch_planar()
+            if getattr(self,'preview_error',None):return 1
+            if getattr(self,'csv_batch_only',False) and not self.enable_ok():return 1
+            if not getattr(self,'csv_batch_only',False):
+                if self.current_mode():return self.make_current()
+                if self.planar_mode() or self.whole_mode():return self.launch_planar()
             if strategy.rear(state) and not (self.bore_only() and self.p4_active()):return 1
             if not self.p4_active():return super().clear_pending()
             if self.busy or self.c.executed or getattr(self.c,'p4_job',None):return 1
             try:
+                m.require(tools_review is None,'独立副本无法继承本次实刀回读，禁止转为试算刀具')
                 import WorkbenchP4Batch as jobs
                 import ctypes
-                original=self.exterior_only() or bool(ctypes.windll.user32.GetKeyState(0x10)&0x8000)
+                if getattr(self,'csv_batch_only',False):self.check_current()
+                original=getattr(self,'csv_batch_only',False) or self.exterior_only() or bool(ctypes.windll.user32.GetKeyState(0x10)&0x8000)
                 folder=jobs.launch(self.c,state,ui.ROOT,original=original)
                 self.c.p4_job=folder
                 self.c.p4_original=original
@@ -661,7 +1666,7 @@ def _dialog(c,state,live,nx,quick,review):
                 self.blocks['label3'].Label='刀库 '+library+(' · 单击“验证孔加工原表”，在副本核对孔工序与刀具。' if self.bore_only() else ' · 单击“验证框槽原表”，在副本按所选工艺试算型腔。' if self.pocket_only() else ' · 单击“验证外形原表”，在副本试算所选外形原表。' if self.exterior_only() else ' · 单击验证 P4。按住 Shift 单击，试算原模板及已接入的 V4 外形、V6 四壁与倒角、V6/V9 框槽、V9 直孔及指定颜色曲面。仅验证副本。')
             elif not self.error and (self.c.plan or {}).get('status')=='template_review':
                 self.blocks['label3'].Label='刀库 '+library+' · 五级检索结果见特征及工序列表，取消返回。' if context.plan.get('process_lookup') else '刀库 '+library+' · 仅匹配预览'
-            elif not self.error:self.blocks['label3'].Label='刀库：'+library+'；'+('含外形模板：'+xc.selections(c,state)['shape'] if 'shape' in context.automatic_sources else '外形模板未启用')+'；'+('继承 NX 毛坯 / 安全平面' if (context.setup_binding or {}).get('blank') else '检查毛坯参数')+'；刀柄绑定 '+str(len(state.get('xc_tool_assemblies',{})))+' 把；螺纹孔 '+str(len(state.get('xc_threads',{}).get('bindings',[])))+' 个。应用或确定才生成。'
+            elif not self.error:self.blocks['label3'].Label='刀库：'+library+'；'+('含外形模板：'+resources_ui['shape'] if 'shape' in context.automatic_sources else '外形模板未启用')+'；'+('继承 NX 毛坯 / 安全平面' if (context.setup_binding or {}).get('blank') else '检查毛坯参数')+'；刀柄绑定 '+str(len(state.get('xc_tool_assemblies',{})))+' 把；螺纹孔 '+str(len(state.get('xc_threads',{}).get('bindings',[])))+' 个。应用或确定才生成。'
             if not self.error:
                 self.planar_controls()
                 if self.current_mode():self.refresh_queue_control()
@@ -677,7 +1682,7 @@ def _dialog(c,state,live,nx,quick,review):
         planner=Plan(context);answer=planner.run();error=planner.error
         if (answer==nx.BlockStyler.BlockDialog.DialogResponse.Ok and getattr(context,'current_requested',False)
                 and not context.executed):
-            current.generate(context,nx,ui.ROOT)
+            generate_current(context,nx,ui.ROOT)
     if getattr(context,'current_job',None):
         folder,info=context.current_job
         import WorkbenchThreads as threads
@@ -687,10 +1692,12 @@ def _dialog(c,state,live,nx,quick,review):
             receipt=str(folder/'current.json'),result=info,resources=copy.deepcopy(context.automatic_sources))
         return rows
     receipt=context.result or {}
+    import WorkbenchProcess as process
     file=ui.ROOT/'reports'/(context.prefix+('_execute.json' if context.executed else '_plan.json'))
     state['xc_last_execution']=dict(mode='geometry_automatic',attempted=context.executed,
-        directory=str(file.parent),receipt=str(file),result={k:receipt.get(k) for k in ('ok','status','scope_complete','rolled_back','generation_committed','review_required')},
-        error=error,resources=copy.deepcopy(context.automatic_sources))
+        directory=str(file.parent),receipt=str(file),result=process.legacy_result(receipt,'ok','status','scope_complete',
+            'rolled_back','generation_committed','review_required'),
+        error=receipt.get('xc_display_error') or error,resources=copy.deepcopy(context.automatic_sources))
     if getattr(context,'p4_job',None):
         job=context.p4_job
         original=getattr(context,'p4_original',False)
@@ -705,7 +1712,4 @@ def _dialog(c,state,live,nx,quick,review):
         return review_lines(receipt,library,file)
     if not context.executed:
         return ['XCTOOL 自动编程已关闭，未生成新工序；原工程保持。']
-    status={'generated':'已生成','generated_review_required':'刀路已生成；原生检查有警告，待复核','generated_with_unsupported':'已生成支持范围；仍有未覆盖项','failed':'失败，请查看回执'}.get(receipt.get('status'),str(receipt.get('status')))
-    return ['XCTOOL 自动编程：'+status,
-            '已使用确认刀库：'+library,'回执：'+str(file),
-            '请核对下方新增工序与有效刀路；未支持项保留在回执中。']
+    return _legacy_lines(receipt,library,file)

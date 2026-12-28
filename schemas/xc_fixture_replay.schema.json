@@ -1,0 +1,755 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 独立回放夹具包络诊断",
+  "description": "仅核对单道公制刀位和检查体模型。实物夹具、实际装配、初始定位和转位连接均未验证。归档诊断不能沿用现场读数。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "scope",
+    "stages_sha256",
+    "checks_sha256",
+    "expected",
+    "operations",
+    "status",
+    "recorded_segments",
+    "bounded_segments",
+    "unbound_operations",
+    "fixture_transitions",
+    "incoming_motion_checked",
+    "index_connections_checked",
+    "physical_fixture_verified",
+    "physical_assembly_verified",
+    "solid_collision_verified",
+    "production_release"
+  ],
+  "properties": {
+    "schema": {"const": "xc.fixture_replay.v1"},
+    "scope": {"enum": ["ARCHIVE_DIAGNOSTIC", "CURRENT_SESSION"]},
+    "stages_sha256": {"$ref": "#/$defs/hash"},
+    "checks_sha256": {"$ref": "#/$defs/hash"},
+    "expected": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+    "operations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operation"}},
+    "status": {"enum": ["REVIEW_REQUIRED", "ENVELOPE_INTERFERENCE", "INSUFFICIENT_CLEARANCE"]},
+    "recorded_segments": {"$ref": "#/$defs/count"},
+    "bounded_segments": {"$ref": "#/$defs/count"},
+    "unbound_operations": {"$ref": "#/$defs/count"},
+    "fixture_transitions": {"type": "array", "minItems": 0, "items": {"$ref": "#/$defs/transition"}},
+    "incoming_motion_checked": {"const": false},
+    "index_connections_checked": {"const": false},
+    "physical_fixture_verified": {"const": false},
+    "physical_assembly_verified": {"const": false},
+    "solid_collision_verified": {"const": false},
+    "production_release": {"const": false}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"scope": {"const": "ARCHIVE_DIAGNOSTIC"}}, "required": ["scope"]},
+      "then": {
+        "properties": {
+          "status": {"const": "REVIEW_REQUIRED"},
+          "bounded_segments": {"const": 0},
+          "operations": {"items": {"properties": {"fixture_envelope": {"$ref": "#/$defs/pending"}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"expected": {"maxItems": 1}}, "required": ["expected"]},
+      "then": {"properties": {"fixture_transitions": {"const": []}}},
+      "else": {"properties": {"fixture_transitions": {"minItems": 1}}}
+    }
+  ],
+  "$defs": {
+    "tag": {"type": "integer", "minimum": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "number": {"type": "number"},
+    "length": {"type": "number", "exclusiveMinimum": 0},
+    "nonnegative": {"type": "number", "minimum": 0},
+    "text": {"type": "string", "pattern": "\\S"},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "vector": {"type": "array", "minItems": 3, "items": {"type": "number"}, "maxItems": 3},
+    "component": {"enum": ["cutter", "holder", "shank", "transition"]},
+    "motion": {"enum": ["LINE", "ARC", "HELIX"]},
+    "witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["section", "guard_tag", "segment", "lower_bound_mm", "motion"],
+      "properties": {
+        "section": {"$ref": "#/$defs/count"},
+        "guard_tag": {"$ref": "#/$defs/tag"},
+        "segment": {"$ref": "#/$defs/tag"},
+        "lower_bound_mm": {"type": "number"},
+        "motion": {"$ref": "#/$defs/motion"}
+      }
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cutter"],
+      "properties": {
+        "cutter": {"$ref": "#/$defs/witness"},
+        "shank": {"$ref": "#/$defs/witness"},
+        "holder": {"$ref": "#/$defs/witness"},
+        "transition": {"$ref": "#/$defs/witness"}
+      }
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "section",
+        "guard_tag",
+        "segment",
+        "lower_bound_mm",
+        "motion",
+        "evaluations",
+        "component",
+        "component_lower_mm"
+      ],
+      "properties": {
+        "section": {"$ref": "#/$defs/count"},
+        "guard_tag": {"$ref": "#/$defs/tag"},
+        "segment": {"$ref": "#/$defs/tag"},
+        "lower_bound_mm": {"type": "number"},
+        "motion": {"$ref": "#/$defs/motion"},
+        "evaluations": {"$ref": "#/$defs/tag"},
+        "component": {"$ref": "#/$defs/component"},
+        "component_lower_mm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cutter"],
+          "properties": {
+            "cutter": {"type": "number"},
+            "shank": {"type": "number"},
+            "holder": {"type": "number"},
+            "transition": {"type": "number"}
+          }
+        }
+      }
+    },
+    "drill_return": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {"status": {"const": "REVIEW_REQUIRED"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "first_segment", "last_segment", "components"],
+          "properties": {
+            "status": {"const": "BOUND_SINGLE_MOVES"},
+            "first_segment": {"const": 3},
+            "last_segment": {"const": 4},
+            "components": {"$ref": "#/$defs/components"}
+          }
+        }
+      ]
+    },
+    "not_checked": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expected", "bounded", "status", "unverified_ranges"],
+          "properties": {
+            "expected": {"const": null},
+            "bounded": {"const": 0},
+            "status": {"const": "NOT_CHECKED"},
+            "unverified_ranges": {"const": []}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expected", "bounded", "status", "unverified_ranges"],
+          "properties": {
+            "expected": {"$ref": "#/$defs/tag"},
+            "bounded": {"const": 0},
+            "status": {"const": "NOT_CHECKED"},
+            "unverified_ranges": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/tag"}, "maxItems": 2},
+              "maxItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "coverage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expected",
+            "bounded",
+            "status",
+            "unverified_ranges",
+            "section_counts",
+            "guard_tags",
+            "evaluations_per_segment"
+          ],
+          "properties": {
+            "expected": {"$ref": "#/$defs/tag"},
+            "bounded": {"$ref": "#/$defs/tag"},
+            "status": {"const": "ALL_MODELED_COMPONENTS"},
+            "unverified_ranges": {"const": []},
+            "section_counts": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cutter", "shank", "holder", "transition"],
+              "properties": {
+                "cutter": {"$ref": "#/$defs/tag"},
+                "shank": {"$ref": "#/$defs/tag"},
+                "holder": {"$ref": "#/$defs/tag"},
+                "transition": {"$ref": "#/$defs/tag"}
+              }
+            },
+            "guard_tags": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tag"}, "uniqueItems": true},
+            "evaluations_per_segment": {"$ref": "#/$defs/tag"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expected",
+            "bounded",
+            "status",
+            "unverified_ranges",
+            "section_counts",
+            "guard_tags",
+            "evaluations_per_segment"
+          ],
+          "properties": {
+            "expected": {"$ref": "#/$defs/tag"},
+            "bounded": {"const": 0},
+            "status": {"const": "PARTIAL_ASSEMBLY"},
+            "unverified_ranges": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/tag"}, "maxItems": 2},
+              "maxItems": 1
+            },
+            "section_counts": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cutter"],
+              "properties": {
+                "cutter": {"$ref": "#/$defs/tag"},
+                "shank": {"$ref": "#/$defs/tag"},
+                "holder": {"$ref": "#/$defs/tag"},
+                "transition": {"$ref": "#/$defs/tag"}
+              }
+            },
+            "guard_tags": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tag"}, "uniqueItems": true},
+            "evaluations_per_segment": {"$ref": "#/$defs/tag"}
+          }
+        }
+      ]
+    },
+    "guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag", "bounds_mm"],
+      "properties": {
+        "tag": {"$ref": "#/$defs/tag"},
+        "bounds_mm": {"type": "array", "minItems": 6, "items": {"type": "number"}, "maxItems": 6}
+      }
+    },
+    "plate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "virtual"],
+      "properties": {
+        "name": {"const": "XC_VIRTUAL_TEST_PLATE"},
+        "kind": {"const": "BLOCK"},
+        "virtual": {"const": true}
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gripper": {"type": "string", "pattern": "^gripper:[a-f0-9]{64}:[0-9]+:[a-f0-9]{64}$"},
+        "extension": {"type": "string", "pattern": "^extension:[a-f0-9]{64}:[0-9]+:[a-f0-9]{64}$"},
+        "hilt": {"type": "string", "pattern": "^hilt:[a-f0-9]{64}:[0-9]+:[a-f0-9]{64}$"}
+      },
+      "minProperties": 1
+    },
+    "shank": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lower_diameter_mm", "length_mm", "taper_degrees", "corner_radius_mm"],
+      "properties": {
+        "lower_diameter_mm": {"$ref": "#/$defs/length"},
+        "length_mm": {"$ref": "#/$defs/length"},
+        "taper_degrees": {"type": "number"},
+        "corner_radius_mm": {"$ref": "#/$defs/nonnegative"}
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool_dimensions_mm", "stickout_mm", "holder_offset_mm", "gripper_id", "extension_id",
+        "hilt_id", "extension_length_mm", "shank_sections", "shank_start_mm"
+      ],
+      "properties": {
+        "tool_dimensions_mm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["D", "L", "FL"],
+          "properties": {
+            "D": {"$ref": "#/$defs/length"},
+            "L": {"$ref": "#/$defs/length"},
+            "FL": {"$ref": "#/$defs/length"}
+          }
+        },
+        "stickout_mm": {"$ref": "#/$defs/length"},
+        "holder_offset_mm": {"$ref": "#/$defs/nonnegative"},
+        "gripper_id": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "string", "pattern": "^gripper:[a-f0-9]{64}:[0-9]+:[a-f0-9]{64}$"}
+          ]
+        },
+        "extension_id": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "string", "pattern": "^extension:[a-f0-9]{64}:[0-9]+:[a-f0-9]{64}$"}
+          ]
+        },
+        "hilt_id": {
+          "oneOf": [{"type": "null"}, {"type": "string", "pattern": "^hilt:[a-f0-9]{64}:[0-9]+:[a-f0-9]{64}$"}]
+        },
+        "extension_length_mm": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/length"}]},
+        "shank_start_mm": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/nonnegative"}]},
+        "shank_sections": {
+          "oneOf": [{"type": "null"}, {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/shank"}}]
+        }
+      }
+    },
+    "source_records": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["records", "request", "shank_source_sha256"],
+      "properties": {
+        "records": {"$ref": "#/$defs/resources"},
+        "request": {"$ref": "#/$defs/request"},
+        "shank_source_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]}
+      }
+    },
+    "parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_tag",
+        "tool_tag",
+        "geometry_tag",
+        "tool_source_id",
+        "plan_sha256",
+        "tag_sources",
+        "source_records",
+        "fixture_sha256"
+      ],
+      "properties": {
+        "operation_tag": {"$ref": "#/$defs/tag"},
+        "tool_tag": {"$ref": "#/$defs/tag"},
+        "geometry_tag": {"$ref": "#/$defs/tag"},
+        "tool_source_id": {"$ref": "#/$defs/text"},
+        "plan_sha256": {"$ref": "#/$defs/hash"},
+        "tag_sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"enum": ["stage_tool", "assembly_builder", "index_measurement"]},
+          "uniqueItems": true
+        },
+        "source_records": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/source_records"}]},
+        "fixture_sha256": {"$ref": "#/$defs/hash"},
+        "axis": {"$ref": "#/$defs/vector"},
+        "support": {"$ref": "#/$defs/vector"},
+        "ordinal": {"$ref": "#/$defs/tag"},
+        "guard_tag": {"$ref": "#/$defs/tag"}
+      },
+      "dependentRequired": {
+        "axis": ["support", "ordinal", "guard_tag"],
+        "support": ["axis", "ordinal", "guard_tag"],
+        "ordinal": ["axis", "support", "guard_tag"],
+        "guard_tag": ["axis", "support", "ordinal"]
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_tag",
+        "tool_tag",
+        "geometry_tag",
+        "tool_source_id",
+        "plan_sha256",
+        "source_sha256",
+        "expected_segments",
+        "authority",
+        "program_id",
+        "program_tag",
+        "part_tags",
+        "guard_tags",
+        "assembly_readback_sha256",
+        "assembly_sources_recorded",
+        "cutter_compensation",
+        "native_checks_clear"
+      ],
+      "properties": {
+        "operation_tag": {"$ref": "#/$defs/tag"},
+        "tool_tag": {"$ref": "#/$defs/tag"},
+        "geometry_tag": {"$ref": "#/$defs/tag"},
+        "tool_source_id": {"$ref": "#/$defs/text"},
+        "plan_sha256": {"$ref": "#/$defs/hash"},
+        "source_sha256": {"$ref": "#/$defs/hash"},
+        "expected_segments": {"$ref": "#/$defs/tag"},
+        "authority": {"enum": ["STAGE_CLSF", "BEFORE_AND_AFTER"]},
+        "program_id": {"$ref": "#/$defs/text"},
+        "program_tag": {"$ref": "#/$defs/tag"},
+        "part_tags": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tag"}, "uniqueItems": true},
+        "guard_tags": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tag"}, "uniqueItems": true},
+        "assembly_readback_sha256": {"$ref": "#/$defs/hash"},
+        "assembly_sources_recorded": {"type": "boolean"},
+        "cutter_compensation": {"type": "boolean"},
+        "native_checks_clear": {"type": "boolean"}
+      }
+    },
+    "support": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {"status": {"enum": ["MISSING", "CONFLICT"]}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "direction", "ordinal"],
+          "properties": {
+            "status": {"const": "PROGRAM_ONLY"},
+            "direction": {"$ref": "#/$defs/vector"},
+            "ordinal": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/tag"}]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "direction", "ordinal"],
+          "properties": {
+            "status": {"const": "REFERENCE_ONLY"},
+            "direction": {"$ref": "#/$defs/vector"},
+            "ordinal": {"$ref": "#/$defs/tag"}
+          }
+        }
+      ]
+    },
+    "pending": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixture_verified",
+        "solid_collision_verified",
+        "production_release",
+        "physical_assembly_verified",
+        "physical_fixture_status",
+        "scope",
+        "status",
+        "reasons",
+        "segment_coverage"
+      ],
+      "properties": {
+        "fixture_verified": {"const": false},
+        "solid_collision_verified": {"const": false},
+        "production_release": {"const": false},
+        "physical_assembly_verified": {"const": false},
+        "physical_fixture_status": {"enum": ["VIRTUAL_ONLY", "UNVERIFIED"]},
+        "scope": {"const": "exported_fixed_axis_clsf_guard_boxes_mm"},
+        "source_sha256": {"$ref": "#/$defs/hash"},
+        "guard_scope": {"enum": ["VIRTUAL_TEST_PLATE", "VIRTUAL_ARC_CONTROL", "CHECK_BODIES_ONLY"]},
+        "status": {"const": "REVIEW_REQUIRED"},
+        "reasons": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^[A-Z_]+$"},
+          "uniqueItems": true
+        },
+        "segment_coverage": {"$ref": "#/$defs/not_checked"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"physical_fixture_status": {"const": "VIRTUAL_ONLY"}},
+            "required": ["physical_fixture_status"]
+          },
+          "then": {
+            "properties": {"guard_scope": {"enum": ["VIRTUAL_TEST_PLATE", "VIRTUAL_ARC_CONTROL"]}},
+            "required": ["guard_scope"]
+          },
+          "else": {"properties": {"guard_scope": {"const": "CHECK_BODIES_ONLY"}}}
+        }
+      ]
+    },
+    "modeled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixture_verified",
+        "solid_collision_verified",
+        "production_release",
+        "physical_assembly_verified",
+        "physical_fixture_status",
+        "scope",
+        "source_sha256",
+        "guard_scope",
+        "operation_tag",
+        "tool_tag",
+        "geometry_tag",
+        "tool_source_id",
+        "plan_sha256",
+        "status",
+        "reasons",
+        "segment_coverage",
+        "assembly_readback_sha256",
+        "live_stage_readback",
+        "parent_binding",
+        "plate_reference",
+        "operation",
+        "components",
+        "axis",
+        "program_group",
+        "part_tags",
+        "incoming_motion_checked",
+        "motion_counts",
+        "guards",
+        "segment_bounds",
+        "lower_bound_mm"
+      ],
+      "properties": {
+        "fixture_verified": {"const": false},
+        "solid_collision_verified": {"const": false},
+        "production_release": {"const": false},
+        "physical_assembly_verified": {"const": false},
+        "physical_fixture_status": {"enum": ["VIRTUAL_ONLY", "UNVERIFIED"]},
+        "scope": {"const": "exported_fixed_axis_clsf_guard_boxes_mm"},
+        "source_sha256": {"$ref": "#/$defs/hash"},
+        "guard_scope": {"enum": ["VIRTUAL_TEST_PLATE", "VIRTUAL_ARC_CONTROL", "CHECK_BODIES_ONLY"]},
+        "operation_tag": {"$ref": "#/$defs/tag"},
+        "tool_tag": {"$ref": "#/$defs/tag"},
+        "geometry_tag": {"$ref": "#/$defs/tag"},
+        "tool_source_id": {"$ref": "#/$defs/text"},
+        "plan_sha256": {"$ref": "#/$defs/hash"},
+        "status": {"enum": ["CLEAR", "REVIEW_REQUIRED", "ENVELOPE_INTERFERENCE", "INSUFFICIENT_CLEARANCE"]},
+        "reasons": {
+          "type": "array",
+          "minItems": 0,
+          "items": {"type": "string", "pattern": "^[A-Z_]+$"},
+          "uniqueItems": true
+        },
+        "segment_coverage": {"$ref": "#/$defs/coverage"},
+        "assembly_readback_sha256": {"$ref": "#/$defs/hash"},
+        "live_stage_readback": {"const": true},
+        "parent_binding": {"$ref": "#/$defs/parent"},
+        "plate_reference": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/plate"}]},
+        "operation": {"$ref": "#/$defs/text"},
+        "components": {"$ref": "#/$defs/components"},
+        "axis": {"$ref": "#/$defs/vector"},
+        "program_group": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "tag"],
+          "properties": {
+            "name": {"$ref": "#/$defs/text"},
+            "tag": {"$ref": "#/$defs/tag"},
+            "ordinal": {"$ref": "#/$defs/tag"}
+          }
+        },
+        "part_tags": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tag"}, "uniqueItems": true},
+        "incoming_motion_checked": {"const": false},
+        "motion_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["line", "arc", "helix"],
+          "properties": {
+            "line": {"$ref": "#/$defs/count"},
+            "arc": {"$ref": "#/$defs/count"},
+            "helix": {"$ref": "#/$defs/count"}
+          }
+        },
+        "guards": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/guard"}, "uniqueItems": true},
+        "holder_start_mm": {"$ref": "#/$defs/nonnegative"},
+        "drill_return": {"$ref": "#/$defs/drill_return"},
+        "segment_bounds": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/segment"}},
+        "lower_bound_mm": {"type": "number"},
+        "required_clearance_mm": {"$ref": "#/$defs/nonnegative"},
+        "clearance_reference": {"$ref": "#/$defs/text"}
+      },
+      "dependentRequired": {
+        "required_clearance_mm": ["clearance_reference"],
+        "clearance_reference": ["required_clearance_mm"]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"physical_fixture_status": {"const": "VIRTUAL_ONLY"}},
+            "required": ["physical_fixture_status"]
+          },
+          "then": {
+            "properties": {"guard_scope": {"enum": ["VIRTUAL_TEST_PLATE", "VIRTUAL_ARC_CONTROL"]}},
+            "required": ["guard_scope"]
+          },
+          "else": {"properties": {"guard_scope": {"const": "CHECK_BODIES_ONLY"}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "CLEAR"}}, "required": ["status"]},
+          "then": {
+            "required": ["required_clearance_mm", "holder_start_mm"],
+            "properties": {
+              "lower_bound_mm": {"$ref": "#/$defs/length"},
+              "reasons": {"const": []},
+              "segment_coverage": {"properties": {"status": {"const": "ALL_MODELED_COMPONENTS"}}}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"status": {"const": "REVIEW_REQUIRED"}}, "required": ["status"]},
+          "then": {"properties": {"reasons": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "ENVELOPE_INTERFERENCE"}}, "required": ["status"]},
+          "then": {"properties": {"lower_bound_mm": {"maximum": 0}}},
+          "else": {"properties": {"lower_bound_mm": {"exclusiveMinimum": 0}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "INSUFFICIENT_CLEARANCE"}}, "required": ["status"]},
+          "then": {
+            "required": ["required_clearance_mm"],
+            "properties": {"lower_bound_mm": {"$ref": "#/$defs/length"}}
+          }
+        },
+        {
+          "if": {
+            "properties": {"plate_reference": {"$ref": "#/$defs/plate"}},
+            "required": ["plate_reference"]
+          },
+          "then": {"properties": {"guard_scope": {"const": "VIRTUAL_TEST_PLATE"}}}
+        }
+      ]
+    },
+    "missing": {
+      "enum": [
+        "UNBOUND_SOURCE",
+        "NATIVE_CHECK_NOT_CLEAR",
+        "MISSING_ASSEMBLY_RESOURCES",
+        "UNRESOLVED_CUTTER_COMPENSATION",
+        "SUPPORT_MISSING",
+        "SUPPORT_CONFLICT",
+        "SUPPORT_PROGRAM_ONLY",
+        "NO_LIVE_ASSEMBLY_READBACK",
+        "NO_LIVE_GUARD_BOUNDS",
+        "MISSING_CLEARANCE_REQUIREMENT",
+        "UNCONFIRMED_SHANK_SOURCE",
+        "UNCHECKED_SEGMENTS"
+      ]
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source", "support", "fixture_envelope", "missing"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "source": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/source"}]},
+        "support": {"$ref": "#/$defs/support"},
+        "fixture_envelope": {"oneOf": [{"$ref": "#/$defs/pending"}, {"$ref": "#/$defs/modeled"}]},
+        "missing": {"type": "array", "minItems": 0, "items": {"$ref": "#/$defs/missing"}, "uniqueItems": true}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"source": {"const": null}}, "required": ["source"]},
+          "then": {
+            "properties": {
+              "support": {"properties": {"status": {"const": "MISSING"}}},
+              "fixture_envelope": {"$ref": "#/$defs/pending"},
+              "missing": {"contains": {"const": "UNBOUND_SOURCE"}}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"fixture_envelope": {"properties": {"status": {"const": "CLEAR"}}}},
+            "required": ["fixture_envelope"]
+          },
+          "then": {
+            "properties": {
+              "missing": {"const": []},
+              "support": {"properties": {"status": {"const": "REFERENCE_ONLY"}}},
+              "source": {
+                "properties": {
+                  "native_checks_clear": {"const": true},
+                  "assembly_sources_recorded": {"const": true},
+                  "cutter_compensation": {"const": false}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"support": {"properties": {"status": {"const": "MISSING"}}}},
+            "required": ["support"]
+          },
+          "then": {"properties": {"missing": {"contains": {"const": "SUPPORT_MISSING"}}}}
+        },
+        {
+          "if": {
+            "properties": {"support": {"properties": {"status": {"const": "CONFLICT"}}}},
+            "required": ["support"]
+          },
+          "then": {"properties": {"missing": {"contains": {"const": "SUPPORT_CONFLICT"}}}}
+        },
+        {
+          "if": {
+            "properties": {"support": {"properties": {"status": {"const": "PROGRAM_ONLY"}}}},
+            "required": ["support"]
+          },
+          "then": {"properties": {"missing": {"contains": {"const": "SUPPORT_PROGRAM_ONLY"}}}}
+        },
+        {
+          "if": {
+            "properties": {"fixture_envelope": {"$ref": "#/$defs/pending"}},
+            "required": ["fixture_envelope"]
+          },
+          "then": {"properties": {"missing": {"contains": {"const": "UNCHECKED_SEGMENTS"}}}}
+        }
+      ]
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["previous", "current", "status", "reason"],
+      "properties": {
+        "previous": {"$ref": "#/$defs/text"},
+        "current": {"$ref": "#/$defs/text"},
+        "status": {"const": "REVIEW_REQUIRED"},
+        "reason": {
+          "enum": [
+            "UNKNOWN_SETUP",
+            "SETUP_OR_GUARD_CHANGE",
+            "INDEX_OR_FRAME_CHANGE",
+            "TOOL_CHANGE",
+            "NO_LINK_MOTION"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -6,6 +6,8 @@ The temporary non-cutting checkpoint is always removed from the CAM program.
 import copy
 import hashlib
 import json
+import math
+import re
 import shutil
 import sys
 import time
@@ -16,6 +18,21 @@ PROFILE = dict(ipw=dict(needle_count=1500, chordal_tolerance_mm=.001,
                        model_refinement=True, max_polygons=3000000),
                resource_budget=dict(maximum_vertices_per_facet=256,
                                     maximum_accounted_bytes=900000000))
+CACHE_API = 'NXOpen.CAM.CAMSetup.Delete3dWorkpieces'
+
+
+def exterior_initial_profile():
+    """Shared precision for exterior IPW creation and dependent recalculation."""
+    p = copy.deepcopy(PROFILE)
+    p['ipw'].update(needle_count=800, chordal_tolerance_mm=.025, model_refinement=False)
+    return p
+
+
+def multiside_initial_profile():
+    """The upstream in-process stock must use the same precision on every replay."""
+    p = copy.deepcopy(PROFILE)
+    p['ipw'].update(needle_count=2400, chordal_tolerance_mm=.0008, model_refinement=False)
+    return p
 
 
 def relief_profile():
@@ -49,7 +66,90 @@ def valid_path(op):
             op.GetToolpathCuttingLength() > 0)
 
 
-def run(part, setup, ops, nx, session, folder, *, profile=None):
+def require_ipw_preferences(preferences, profile, *, restored):
+    """Verify the actual P08 readback, including all three needle settings."""
+    target = profile['ipw']
+    actual = preferences['native_readback']
+    needles = target['needle_count']
+    tolerance = target['chordal_tolerance_mm']
+    if (type(needles) is not int or needles <= 0 or type(target['model_refinement']) is not bool
+            or type(tolerance) not in (float, int) or not math.isfinite(tolerance) or tolerance <= 0
+            or preferences['profile'] != target or preferences['restored'] is not restored
+            or actual['IpwToleranceMode'] != '1' or actual['VisualizeAnimationAccuracy'] != '0'
+            or float(actual['VisualizeChordalTolerance']) != tolerance
+            or actual['VisualizeIpwModelRefinement'] != str(target['model_refinement'])
+            or any(actual['IpwNeedleCount'+level] != str(needles)
+                   for level in ('Coarse', 'Medium', 'Fine'))):
+        raise ValueError('原生 IPW 精度回读或偏好恢复不一致')
+
+
+def require_replay(record, profile, names):
+    """Only a complete, path-preserving material receipt can be replay evidence."""
+    if (record['schema'] != 'xcwb.material_removal/1.0' or record['status'] != 'MESH_GENERATED'
+            or record['profile'] != profile or record['production_release'] is not False
+            or record['part_saved'] is not False or record['checkpoint_removed'] is not True
+            or record.get('error') or record.get('cleanup_error')):
+        raise ValueError('材料重放回执未完成或配置不一致')
+    cache = record['cache_reset']
+    if cache['api'] != CACHE_API or cache['status'] != 'CLEARED' or cache['paths_unchanged'] is not True:
+        raise ValueError('未核实完整工序的 IPW 缓存清理和刀路保持')
+    require_ipw_preferences(record['preferences'], profile, restored=True)
+    rows = record['operations']
+    if (not names or [op['name'] for op in rows] != names
+            or len({op['tag'] for op in rows}) != len(rows)
+            or any(type(op['tag']) is not int or op['tag'] <= 0 or op['status'] != 'GENERATED'
+                   or op.get('regenerated_after_upstream_ipw', False) is not False
+                   or 'regenerated_gouge' in op for op in rows)):
+        raise ValueError('材料重放的工序、顺序或刀路状态不一致')
+    mesh = record['mesh']
+    if (type(mesh['triangles']) is not int or not 0 < mesh['triangles'] <= profile['ipw']['max_polygons']
+            or type(mesh['serialized_bytes']) is not int
+            or not 0 < mesh['serialized_bytes'] <= profile['resource_budget']['maximum_accounted_bytes']
+            or type(mesh['volume_mm3']) not in (int, float) or not math.isfinite(mesh['volume_mm3'])
+            or mesh['volume_mm3'] <= 0
+            or mesh['hash_scope'] != 'ordered_native_triangle_coordinates_IEEE754_not_quality_acceptance'
+            or not all(re.fullmatch(r'[0-9A-Fa-f]{64}', mesh[k]) for k in ('file_sha256', 'triangle_sha256'))):
+        raise ValueError('原生 IPW 网格计数、体积或摘要无效')
+
+
+def _check_program(setup, ops, nx):
+    """The collection does not encode Program Order. Include nested setup groups."""
+    def walk(group):
+        for item in group.GetMembers():
+            if isinstance(item, nx.CAM.Operation):
+                yield int(item.Tag)
+            elif isinstance(item, nx.CAM.NCGroup):
+                yield from walk(item)
+
+    root = setup.GetRoot(nx.CAM.CAMSetup.View.ProgramOrder)
+    if list(walk(root)) != [int(op.Tag) for op in ops]:
+        raise ValueError('IPW 工序顺序与当前 NX 程序树不一致')
+
+
+def _remove_temporary(session, nx, obj, label):
+    """Delete a caller-owned object, then release this update's own mark."""
+    mark = session.SetUndoMark(nx.Session.MarkVisibility.Invisible, label)
+    try:
+        session.UpdateManager.AddToDeleteList(obj)
+        errors = session.UpdateManager.DoUpdate(mark)
+        if errors:
+            raise RuntimeError('NX update errors: ' + str(errors))
+    finally:
+        session.DeleteUndoMark(mark, None)
+
+
+def _terminal_checkpoint(setup, last, nx, suffix):
+    """The caller owns only a new tag and must remove it even on setup failure."""
+    view = nx.CAM.CAMSetup.View
+    return setup.CAMOperationCollection.Create(
+        last.GetParent(view.ProgramOrder), last.GetParent(view.MachineMethod),
+        last.GetParent(view.MachineTool), last.GetParent(view.Geometry),
+        'hole_making', 'MILL_CONTROL', nx.CAM.OperationCollection.UseDefaultName.FalseValue,
+        'XCWB_IPW_' + suffix[:12])
+
+
+def run(part, setup, ops, nx, session, folder, *, profile=None, replay_only=False,
+        journal_events=None, late_checkpoint=False):
     """Requires exact whole-part ordered operations; does not save the user's PRT."""
     profile = copy.deepcopy(PROFILE if profile is None else profile)
     folder = Path(folder)
@@ -59,10 +159,30 @@ def run(part, setup, ops, nx, session, folder, *, profile=None):
              part=str(part.FullPath), part_tag=int(part.Tag),
              operations=[], profile=profile,
              mesh=None, checkpoint_removed=False, production_release=False,
-             cache_reset=dict(status='NOT_RUN',api='NXOpen.CAM.CAMSetup.Delete3dWorkpieces',paths_unchanged=False),
+             cache_reset=dict(status='NOT_RUN',api=CACHE_API,paths_unchanged=False),
              residual_assessment='NOT_RUN', holder_collision='NOT_RUN',
              machine_collision='NOT_RUN', part_saved=False)
     checkpoint = None
+    # Only the private batch journal requests a disposable read. Interactive
+    # display/package callers must retain their named final faceted body.
+    disposable = journal_events is not None
+    events = journal_events if disposable else []
+    prior_facets = owned_body = None
+
+    def facets():
+        return {int(b.Tag) for b in part.FacetedBodies}
+
+    def create_checkpoint():
+        nonlocal checkpoint
+        candidate = _terminal_checkpoint(setup, ops[-1], nx, folder.name)
+        if int(candidate.Tag) <= 0 or int(candidate.Tag) in tags:
+            raise ValueError('未创建独立的临时 IPW 工序')
+        checkpoint = candidate
+        setup.SetTemplateStatus([checkpoint], False, False)
+        checkpoint.SetUserAttribute('XCWB_ROLE', -1, 'non_cutting_ipw_checkpoint', nx.Update.Option.Now)
+        if replay_only:
+            _check_program(setup, [*ops, checkpoint], nx)
+        events.append('checkpoint_created')
 
     def flush():
         tmp = receipt.with_suffix('.tmp')
@@ -70,16 +190,29 @@ def run(part, setup, ops, nx, session, folder, *, profile=None):
         tmp.replace(receipt)
 
     try:
+        if late_checkpoint and not disposable:
+            raise ValueError('延后创建检查工序仅限独立重放')
+        if disposable:
+            if (not replay_only or not session.IsBatch or events or
+                    not (part.Tag == session.Parts.Work.Tag == session.Parts.Display.Tag
+                         and setup.Tag == part.CAMSetup.Tag)):
+                raise ValueError('临时材料读取仅限独立批处理工作副本')
+            prior_facets = facets()
         tags = [int(o.Tag) for o in ops]
         current = {int(o.Tag) for o in setup.CAMOperationCollection}
         if not tags or len(set(tags)) != len(tags) or set(tags) != current:
             raise ValueError('材料去除要求接入当前完整工序；不能忽略其他上游加工')
         if not all(valid_path(o) for o in ops):
             raise ValueError('存在无效刀路，请先更新刀路并读取工序')
+        if replay_only:
+            _check_program(setup, ops, nx)
         native, preferences = _runtime()
         flush()
         with preferences(dict(execution=dict(numerical_profile=profile))) as used:
             r['preferences'] = used
+            if replay_only:
+                require_ipw_preferences(used, profile, restored=False)
+                events.append('precision_active')
             def path_signature():
                 return [(int(o.Tag),str(o.GetStatus()),bool(o.AskPathExists()),
                          float(o.GetToolpathLength()),float(o.GetToolpathCuttingLength())) for o in ops]
@@ -92,15 +225,9 @@ def run(part, setup, ops, nx, session, folder, *, profile=None):
             flush()
             if not unchanged:
                 raise RuntimeError('清理旧 IPW 后刀路状态或长度变化，已停止材料去除')
-            last = ops[-1]
-            view = nx.CAM.CAMSetup.View
-            checkpoint = setup.CAMOperationCollection.Create(
-                last.GetParent(view.ProgramOrder), last.GetParent(view.MachineMethod),
-                last.GetParent(view.MachineTool), last.GetParent(view.Geometry),
-                'hole_making', 'MILL_CONTROL', nx.CAM.OperationCollection.UseDefaultName.FalseValue,
-                'XCWB_IPW_' + folder.name[:12])
-            setup.SetTemplateStatus([checkpoint], False, False)
-            checkpoint.SetUserAttribute('XCWB_ROLE', -1, 'non_cutting_ipw_checkpoint', nx.Update.Option.Now)
+            events.append('cache_cleared')
+            if not late_checkpoint:
+                create_checkpoint()
             for op in ops:
                 started = time.time()
                 row = dict(name=op.Name, tag=int(op.Tag), status='RUNNING')
@@ -108,6 +235,8 @@ def run(part, setup, ops, nx, session, folder, *, profile=None):
                 flush()
                 can, why = op.CanGenerateIpw()
                 if not can and why == nx.CAM.Operation.GenerateIpwStatus.NoPath:
+                    if replay_only:
+                        raise RuntimeError('原生 IPW 独立重放禁止自动重生成刀路：' + op.Name)
                     from WorkbenchCurrent import require_parametric
                     require_parametric([op],nx)
                     setup.GenerateToolPath([op])
@@ -130,11 +259,24 @@ def run(part, setup, ops, nx, session, folder, *, profile=None):
                 op.GenerateIpw(True, True)
                 row.update(status='GENERATED', seconds=round(time.time()-started, 3))
                 flush()
+            events.append('chain_generated')
+            if late_checkpoint:
+                create_checkpoint()
             r['status'] = 'READING_MESH'
             flush()
+            if disposable:
+                _check_program(setup, [*ops, checkpoint], nx)
+                if facets() != prior_facets or before != path_signature():
+                    raise ValueError('读取临时 IPW 前，原有面片体或刀路发生变化')
             body = checkpoint.GetInputIpw()
-            if body is None or int(body.Tag) == 0:
+            if body is None or int(body.Tag) <= 0:
                 raise RuntimeError('未取得最终 IPW')
+            if disposable:
+                tag = int(body.Tag)
+                if tag in prior_facets or facets() != prior_facets | {tag}:
+                    raise ValueError('无法证明读取的面片体为本次唯一新增对象，保留原对象不操作')
+                owned_body = (tag, body)
+                events.append('body_acquired')
             mesh_path = folder/'final_ipw.json'
             mesh = native(body, profile, mesh_path, use_c_api=True)
             body.SetName('XCWB_FINAL_IPW_' + folder.name[:12])
@@ -145,26 +287,50 @@ def run(part, setup, ops, nx, session, folder, *, profile=None):
                         native_name=body.Name, native_tag=int(body.Tag))
             r['mesh'] = mesh
             r['status'] = 'MESH_GENERATED'
+            events.append('mesh_exported')
+        if replay_only:
+            require_ipw_preferences(used, profile, restored=True)
+            events.append('preferences_restored')
     except Exception as exc:
         r.update(status='FAILED', error=str(exc), traceback=traceback.format_exc())
     finally:
         if checkpoint is not None:
             try:
-                mark = session.SetUndoMark(nx.Session.MarkVisibility.Invisible, 'Remove temporary IPW checkpoint')
-                session.UpdateManager.AddToDeleteList(checkpoint)
-                errors = session.UpdateManager.DoUpdate(mark)
-                if errors:
-                    raise RuntimeError('NX update errors: ' + str(errors))
+                _remove_temporary(session, nx, checkpoint, 'Remove temporary IPW checkpoint')
+                if {int(o.Tag) for o in setup.CAMOperationCollection} != set(tags):
+                    raise RuntimeError('临时工序清理后程序集合不符')
                 r['checkpoint_removed'] = True
+                events.append('checkpoint_removed')
             except Exception as exc:
                 r.update(status='FAILED', cleanup_error=str(exc))
         else:
             r['checkpoint_removed'] = True
+        if owned_body is not None and r['checkpoint_removed']:
+            try:
+                tag, obj = owned_body
+                remaining = facets()
+                if remaining == prior_facets | {tag} and int(obj.Tag) == tag:
+                    _remove_temporary(session, nx, obj, 'Release private IPW capture')
+                elif remaining != prior_facets:
+                    raise RuntimeError('读取后面片体归属变化，停止清理并关闭副本')
+                if facets() != prior_facets:
+                    raise RuntimeError('临时 IPW 面片体释放后集合不符')
+                events.append('body_released')
+            except Exception as exc:
+                r.update(status='FAILED', cleanup_error=str(exc))
         if r['status']=='MESH_GENERATED':
-            if {int(o.Tag) for o in setup.CAMOperationCollection} != set(tags) or not all(valid_path(o) for o in ops):
-                r.update(status='FAILED', error='材料去除后工序集合或有效刀路发生异常变化')
-            elif not any(int(b.Tag)==r['mesh']['native_tag'] for b in part.FacetedBodies):
-                r.update(status='FAILED', error='清理临时工序后最终 IPW 丢失')
+            try:
+                if {int(o.Tag) for o in setup.CAMOperationCollection} != set(tags) or not all(valid_path(o) for o in ops):
+                    raise ValueError('材料去除后工序集合或有效刀路发生异常变化')
+                if not disposable and r['mesh']['native_tag'] not in facets():
+                    raise ValueError('清理临时工序后最终 IPW 丢失')
+                if replay_only:
+                    _check_program(setup, ops, nx)
+                    if before != path_signature():
+                        raise ValueError('IPW 重放期间刀路状态或长度变化')
+                    events.append('paths_verified')
+            except Exception as exc:
+                r.update(status='FAILED', error=str(exc), traceback=traceback.format_exc())
         r['receipt_path'] = str(receipt)
         flush()
     return r

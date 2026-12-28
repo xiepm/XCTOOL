@@ -6,22 +6,42 @@ import hashlib
 class Library:
     def __init__(self,ref):
         import ms_tool_library_reader as reader,xc_hole_tools as holes
-        self.ref=ref
+        self.ref=dict(ref)
         self.path=ref['path']
         self.raw=Path(self.path).read_bytes()
         if hashlib.sha256(self.raw).hexdigest()!=ref['sha256']:raise ValueError('刀库内容已变化')
         self.data=reader.parse_bytes(self.raw,self.path)
         self.named=defaultdict(list)
         for rec in self.data['records']:self.named[rec['name']['value']].append(rec)
-        self.holes={v['index']:v for v in holes.catalog(self.path)['tools']}
+        catalog=holes.catalog(self.path)
+        if catalog['sha256']!=self.ref['sha256']:raise ValueError('孔刀目录与原刀库版本不一致')
+        self.holes={v['index']:v for v in catalog['tools']}
+        if len(self.holes)!=len(catalog['tools']):raise ValueError('孔刀目录原记录索引不唯一')
     def read(self,name):
         records=self.named.get(name,[])
         if len(records)!=1:raise ValueError('刀具名称不唯一' if records else '库内无此刀名')
         return self._read(records[0])
 
+    def check_preview(self,row):
+        """Recheck tool claims made by xc_template_match.qualify."""
+        if 'tool_status' not in row and 'tool_id' not in row:return
+        name=row['tool']
+        records=self.named.get(name,())
+        status=('rule' if not name or name.startswith('{') else
+                'missing' if not records else 'ambiguous' if len(records)>1 else 'named')
+        if row.get('tool_status','named')!=status:
+            raise ValueError('预览刀具与所选刀库的记录状态冲突')
+        identity=None
+        if status=='named':
+            rec=records[0]
+            identity='%s:%d:%d'%(self.ref['sha256'],rec['index'],rec['offset'])
+        if row.get('tool_id')!=identity:
+            raise ValueError('预览刀具的库、索引或偏移不符')
+
     def read_source(self,identity):
         # A name is not a durable key. Equal display names stay ambiguous
         # for the name-only API even if some dimensions happen to match.
+        if not isinstance(identity,str):raise ValueError('缺少原始刀具标识')
         parts=identity.split(':')
         if len(parts)!=3 or parts[0]!=self.ref['sha256'] or not parts[1].isdigit():
             raise ValueError('原始刀具标识不符')

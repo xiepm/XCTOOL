@@ -246,19 +246,31 @@ def _recognition(part,proof):
     return lines
 
 
-def program(session, part, cam):
+def program(session, part, cam, *, group_paths=None):
+    """Optionally collect display paths during the same Program Order traversal."""
     setup = get_setup(session, part)
     if not setup:
         raise ValueError('请先在 NX 加工中打开含 CAM 设置的部件。')
     order = cam.CAMSetup.View.ProgramOrder
-    def walk(group):
+    root = setup.GetRoot(order)
+    def walk(group, path=()):
+        if group_paths is not None:
+            tag = int(group.Tag)
+            if tag in group_paths:
+                raise ValueError('程序组重复或循环，请重新读取')
+            # Skip the NX root for descendants. Do not infer a setup from
+            # prefixes or rewrite manual names, even for nested hole chains.
+            name = group.Name or '未分组'
+            if group is not root:
+                path = path + (name,)
+            group_paths[tag] = ' / '.join(path) or name
         members = list(group.GetMembers())
         for i, obj in enumerate(members):
             if isinstance(obj,cam.Operation):
                 yield group, members, i, obj
             elif isinstance(obj,cam.NCGroup):
-                yield from walk(obj)
-    return setup, list(walk(setup.GetRoot(order)))
+                yield from walk(obj, path)
+    return setup, list(walk(root))
 
 
 def token(part, group, members, op):
@@ -319,27 +331,135 @@ def operations(session, part, cam, c, choice):
     return [row('NX 程序顺序 · %d 道工序 · 长度按部件单位' % len(entries))] + lines
 
 
+def record_name_failure(part,state,callback):
+    if state is not None:
+        callback(state)
+        return
+    # A directly executed journal has no open v4 task object.
+    import WorkbenchActions as actions
+    from types import SimpleNamespace
+    path=actions.task_path(SimpleNamespace(DATA=DATA),part)
+    task=actions.load_task(path)
+    callback(task)
+    actions.m.write_json(path,task)
+
+
+def bind_source_names(dialog,nx,state=None):
+    """Cover the original and the resource-bound dialogs without changing the request."""
+    if not dialog.ready or getattr(dialog,'xc_labels_bound',False):return
+    generator=dialog.control.generator
+    def generate(part,*args,**kwargs):
+        import WorkbenchProcess as process
+        before=process.snapshot_ids(part)
+        try:
+            result=generator(part,*args,**kwargs)
+            if not isinstance(result,dict):raise ValueError('源模板未返回有效工序回执')
+        except Exception as exc:
+            record_name_failure(part,state,lambda task:process.legacy_exception(part,nx,before,task,exc))
+            raise
+        process.finish_legacy(part,nx,before,result,dialog.directory,source=True)
+        if result.get('xc_display_error'):
+            record_name_failure(part,state,lambda task:process.remember_legacy_error(task,part,before,result))
+        return result
+    dialog.control.generator=generate
+    dialog.xc_labels_bound=True
+
+
+def source_preview(plan,rows,part=None):
+    import WorkbenchLabels as labels, WorkbenchProcess as process, WorkbenchStations as stations
+    if not rows:return []
+    ops=[op for batch,key in [('shape_batch','operations'),('frame_batch','groups'),('hole_batch','operations')]
+             for op in plan[batch][key]]
+    if len(rows)!=len(ops):raise ValueError('模板工序预览与原表行数不符')
+    preview=stations.PreviewNames(part)
+    entries={op['name']:op for op in ops}
+    names=[op['name'] for op in ops if not op.get('source_geometry_rejected')]
+    titles=process.titles(names,entries,{},preview.occupied)
+    result=[(preview.station(1),'当前装夹 · 依所选 MCS 核对零点与方向')]
+    for op,(raw,detail) in zip(ops,rows):
+        key=op['name']
+        if detail.partition('；')[0]!=key:raise ValueError('模板工序预览顺序已改变 '+key)
+        label=('略过 · '+labels.operation(key,op,{})) if op.get('source_geometry_rejected') else titles[key]
+        result.append((label,raw+' · '+detail))
+    return result
+
+
+def source_dialog_rows(dialog,rows):
+    """Preview mutable choices, then show only the names committed by this dialog."""
+    if not rows:return []
+    if not dialog.control.attempted:
+        return source_preview(dialog.display_plan,rows,dialog.part)
+    # NX restores the dialog after Apply. Re-running the preview would now
+    # count our own groups and operations as occupied by other batches.
+    result=dialog.control.result or {}
+    display=result.get('xc_display')
+    if not display or result.get('xc_display_error'):
+        return [('命名待核',title+' · '+text) for title,text in rows]
+    remaining={text.partition('；')[0]:title+' · '+text for title,text in rows}
+    actual=[]
+    if display.get('program'):
+        actual.append((display['program']['label'],'加工程序 · 仅仿真复核'))
+    for group in display['stations']:
+        actual.append((group['label'],'已生成 · %d 道 · 仅仿真复核'%len(group['operations'])))
+        for key in group['operations']:
+            actual.append((display['labels'][key],remaining.pop(key,key)))
+    actual.extend(('预览项未保留',text) for text in remaining.values())
+    return actual
+
+
+def direct_source_dialog(base,nx,roles,blocks):
+    """Journal / original XC command. Never translate the enum's binding keys."""
+    import WorkbenchLabels as labels
+    class NamedSource(base):
+        def captions(self):
+            if not self.ready:return
+            previous=self.syncing
+            self.syncing=True
+            try:
+                for role,key in blocks.items():
+                    block=self.blocks[key]
+                    text=roles[role]+' · '+labels.template(block.ValueAsString)
+                    if block.Label!=text:block.Label=text
+            finally:self.syncing=previous
+        def initialize(self):
+            super().initialize()
+            bind_source_names(self,nx)
+            self.captions()
+        def shown(self):
+            super().shown()
+            self.captions()
+        def update(self,block):
+            result=super().update(block)
+            if self.ready and not self.syncing:self.captions()
+            return result
+        def completed_controls(self):
+            super().completed_controls()
+            self.captions()
+        def render(self,rows):
+            return super().render(source_dialog_rows(self,rows))
+    return NamedSource
+
+
 def auto_dialog(nx, part, c, choice):
-    import xc_part_source_ui as ui
-    if not choice:
-        result = json.loads(ui.launch())
-        if result.get('error'):
-            raise ValueError(str(result['error']))
-        if not result.get('attempted'):
-            return [row('XC 原版窗口已关闭 · 未请求生成')]
-        return receipt_rows(ui, ui.LAST_DIALOG)
-    _, _, selected, contract = resources(c,choice,True)
-    root = Path(contract['request']['reference_root'])
+    import xc_part_source_ui as ui,WorkbenchLabels as labels
+    if choice:
+        _, _, selected, contract = resources(c,choice,True)
+        root = Path(contract['request']['reference_root'])
     class LiveDialog(ui.Dialog):
         def initialize(self):
             super().initialize()
-            if self.ready:
+            bind_source_names(self,nx)
+            if self.ready and choice:
                 self.control.reference_root = root
                 for k, key in ui.BLOCKS.items():
+                    self.blocks[key].Label=ui.ROLES[k]+' · '+labels.template(selected[k])
                     self.blocks[key].SetEnumMembers([selected[k]])
                     self.blocks[key].ValueAsString = selected[k]
                 self.initial_values['selections'] = selected.copy()
+        def render(self,rows):
+            return super().render(source_dialog_rows(self,rows))
         def apply(self):
+            if not choice:return super().apply()
             try:
                 changed = not self.control.attempted and resources(c,choice,True)[3]['contract_id'] != contract['contract_id']
             except Exception as e:
@@ -350,7 +470,7 @@ def auto_dialog(nx, part, c, choice):
                 self.blocks['labelStatus'].Label = '模圣配置已变化，请关闭并重新打开。'
                 return 1
             return super().apply()
-    dialog = LiveDialog(nx)
+    dialog = (LiveDialog if choice else direct_source_dialog(ui.Dialog,nx,ui.ROLES,ui.BLOCKS))(nx)
     dialog.run()
     if dialog.last_error:
         raise ValueError(dialog.last_error)
@@ -362,6 +482,15 @@ def receipt_rows(ui, dialog):
         return [row('未请求生成 · 已关闭匹配窗口')]
     result = dialog.control.result or {}
     rows = [row(ui.result_status(result)),row('回执 · ' + str(dialog.directory))]
+    if result.get('xc_display_error') and row(result['xc_display_error'])!=rows[0]:
+        rows.insert(0,row(result['xc_display_error']))
+    display=result.get('xc_display') or {}
+    if display.get('program'):
+        rows.append(row(display['program']['label']+' · 加工程序'))
+    for fixture in display.get('stations',[]):
+        rows.append(row('%s · %d 道工序'%(fixture['label'],len(fixture['operations']))))
+        for op in fixture['operations']:
+            rows.append(row(display['labels'][op]+' · '+op))
     for stage,detail in result.get('stages',{}).items():
         err = detail.get('error') or {}
         rows.append(row('%s · %s · 创建 %d 道工序' % (stage,
@@ -427,7 +556,7 @@ def dispatch(action, choice, selected):
         plan = ui.native.matching_preview(part,contract,blank_distance=0.,name_prefix='XCWB')
         return [row('预览 %d 道 · 缺刀 %d · 限制 %d · 方向距离 0 mm' %
                 (plan['operation_count'],len(plan['missing_tool_operations']),len(plan['generation_gaps'])))] + [
-                row('%s · %s' % pair) for pair in ui.plan_rows(plan)]
+                row('%s · %s' % pair) for pair in source_preview(plan,ui.plan_rows(plan),part)]
     if action in ('auto','ms_auto'):
         if not get_setup(session,part):
             raise ValueError('请先进入加工，建立 CAM 设置和 MCS。')

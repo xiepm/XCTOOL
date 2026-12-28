@@ -116,6 +116,28 @@ def library_notice(h=MAIN_TABLE):
     if h==slot.TABLE:return slot.notice()
     return '原表声明产品加工刀库，单件按已绑定的主刀库 FBSJ自动钻孔刀库 验证，未从其他刀库补刀'
 
+def library_policy(policy,h):
+    """Pin the path-free evidence extract, separately from the selected files.
+
+    Cases 17/18 observed main-library selection for the demo slots only.
+    They do not establish full feature, template or native coverage.
+    """
+    from pathlib import Path
+    import hashlib,json
+    try:raw=Path(__file__).with_name('WorkbenchFramePolicy.json').read_bytes()
+    except OSError:return False
+    if hashlib.sha256(raw).hexdigest()!='62845c8a264544c49c8ae565d73f93c2d111a0c731e765c9cc4fa37034424f12':
+        return False
+    data=json.loads(raw)
+    if not isinstance(policy,dict) or not isinstance(policy.get('evidence'),dict):return False
+    return (policy.get('policy')==data['policy']=='captured_main_library_without_piece_override'
+        and policy['evidence'].get('sha256')==data['source_sha256']=='0081a1d5fea1f21aaaf6757efffa1551a0928f27433ec8829b544892570bcf7f'
+        and policy.get('scope')==data['scope'] and policy.get('native_observed_scope')==data['native_observed_scope']
+        and policy.get('verification')=='saved_instruction_dataflow_and_native_case17_case18'
+        and policy.get('native_verified') is False and policy.get('multi_piece_override_lifecycle_verified') is False
+        and policy.get('empty_main_fallback_verified') is data['empty_main_fallback_verified'] is False
+        and h in data['frame_sha256'])
+
 def confirm_main(plan):
     from pathlib import Path
     import xc_part_process_config as cfg
@@ -123,12 +145,7 @@ def confirm_main(plan):
     bound=plan['workbench_binding']['resources']
     h=bound['frame']['sha256']
     ref=bound['tool_library']
-    policy=cfg.FRAME_LIBRARY_POLICY
-    proof=policy['evidence']
-    require(policy['policy']=='captured_main_library_without_piece_override' and
-        proof['sha256']=='0081a1d5fea1f21aaaf6757efffa1551a0928f27433ec8829b544892570bcf7f' and
-        hashlib.sha256((Path(cfg.__file__).parent/proof['path']).read_bytes()).hexdigest()==proof['sha256'],
-        '单件主刀库规则来源变化')
+    require(library_policy(cfg.FRAME_LIBRARY_POLICY,h),'框槽主刀库规则证据缺失或不匹配，请核对独立版安装')
     require(selected_main(ref,h) and ref==plan['process_lookup']['tool_library']
         and all(hashlib.sha256(Path(v['path']).read_bytes()).hexdigest()==v['sha256'] for v in (ref,bound['frame'])),
         '仅允许已绑定主刀库和指定的框槽表')
@@ -288,8 +305,11 @@ def make(ctx,nx,item,a,ev):
             require(ev['prior']['zoffset']==0.,'非零 Z 偏置不能清除')
             b.ToolChangeSetting.ZoffsetToggle=False
         ev['writes']=dict(ref=key,change=False)
+        import WorkbenchFeedDrive as drive
+        proof=drive.nominal(ctx,nx,b,op,ev['tool'])
         cc._core._commit(b)
     with cc._core._builder(oc.CreateBuilder(op))as b:
+        drive.verify_nominal(b,nx,tool,op,proof)
         mill.check_registers(b,tool,nx)
         require(b.ReferenceTool.Tag==ref.Tag,'原刀具引用变化')
         geometry(b,body,fixture,tags,cc)

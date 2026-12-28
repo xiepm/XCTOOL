@@ -159,6 +159,7 @@ void Panel::buildLive() {
         if(provider_==L"XCTOOL") actions({{L"手动设置编程参数",call(L"v4.manual_create")}});
         line(provider_==L"MOSHENG"?L"核对吸盘组合、对应 V9 刀库、工件与 MCS。":L"首次自动准备毛坯和零点，核对工序后生成到当前工程。",Style::Muted,38);
     } else if(stage==2) {
+        if(provider_==L"XCTOOL") actions({{L"复核工序参数",call(L"v4.audit_parameters")},{L"工序模板参数表",call(L"v4.parameter_catalog")}});
         actions({{L"查看问题",call(L"v4.issues")},{L"修改工序",call(L"v4.edit")}});
         actions({{L"更新刀路",call(L"v4.generate")}});
         if(provider_==L"XCTOOL") actions({{L"刀柄装配",call(L"v4.holder_tools")}});

@@ -162,6 +162,87 @@ def ordered_bores(rows):
     return result
 
 
+def regional_blind_mill(plan,item,faces):
+    """One top-entry flat blind hole. Keep source checks in CSV resolve and append."""
+    import WorkbenchCsvMilling as milling
+    import WorkbenchCsv as csv
+    import WorkbenchCsvTools as tools
+    import WorkbenchMatch as match
+    try:
+        lookup=plan['process_lookup']
+        source=item['source']
+        bound=plan['workbench_binding']['resources']
+        library=lookup['tool_library']
+        if (item['kind']!='blind_bore' or item['level']!='P1' or
+                source['sha256'] not in milling.HOLE_TABLES or not milling.eligible(item)
+                or [s['process_type'] for s in item['stages']]!=['13','29','13']
+                or any(source[k]!=bound['hole'][k] or library[k]!=bound['tool_library'][k]
+                       for k in ('path','sha256')) or library['sha256']!=milling.LIBRARY):
+            return False
+        a=plan['analysis']
+        d=item['dimensions']
+        depth=milling.valid_geometry(item,faces)
+        segment,=d['axial_segments']
+        tag=segment['face_tag']
+        hole,=[h for h in a['holes'] if h['face_tags']==[tag]]
+        bottom,=hole['bottom_face_tags']
+        entry,=hole['entry_face_tags']
+        bore,floor,top=faces[tag],faces[bottom],faces[entry]
+        x,y,z=hole['center']
+        low=segment['bottom_z']
+        radius=segment['diameter']*.5
+        eps=1.e-6
+        if (d['segments']!=1 or d.get('shoulder_face_tags') or d['seed_face_tags']!=[tag]
+                or hole['through'] is not False or hole['kind']!='blind'
+                or hole['termination']!='blind' or hole['exit_face_tags']
+                or hole['segments']!=[segment] or set(item['face_tags'])!={tag,bottom}
+                or any(set(other['face_tags']) & {tag,bottom} for other in lookup['items'] if other is not item)
+                or bore['sense']!=-1 or not math.dist([abs(t)for t in bore['direction']],Z)<eps
+                or not abs(bore['radius']-radius)<eps or len(bore['edge_tags'])!=2 or len(floor['edge_tags'])!=1
+                or any(v['uf_type']!=22 or not math.dist(v['normal'],Z)<eps for v in (floor,top))
+                or not a['bounds'][2]<low<z or not 0.<radius or
+                not math.dist([segment['top_z'],hole['entry_z'],hole['bottom_z'],depth,hole['depth']],
+                              [z,z,low,z-low,z-low])<eps or not abs(z-a['bounds'][5])<eps
+                or not math.dist(bore['point'][:2],[x,y])<eps
+                or not math.dist(bore['bounds'],[x-radius,y-radius,low,x+radius,y+radius,z])<eps
+                or not math.dist(floor['bounds'],[x-radius,y-radius,low,x+radius,y+radius,low])<eps):
+            return False
+        # Require a full circular rim at each end, shared with the correct
+        # plane. Equal diameter alone does not establish coaxiality.
+        for plane,height in ((top,z),(floor,low)):
+            edge_tag,=set(plane['edge_tags']).intersection(bore['edge_tags'])
+            edge,=[e for e in a['edges'] if e['tag']==edge_tag]
+            arc=edge['arc_geometry']
+            if (edge['body_tag']!=a['body_tag'] or not edge['circular']
+                    or sorted(edge['face_tags'])!=sorted([tag,plane['tag']])
+                    or not math.dist(arc['center'],[x,y,height])<eps
+                    or not abs(arc['radius']-radius)<eps or not abs(abs(arc['sweep_radians'])-math.tau)<eps
+                    or not math.dist([abs(t)for t in arc['axis']],Z)<eps):
+                return False
+        table=match.source_table('hole',source)
+        rows=csv.validate_rows(source,table,match.checked(source))
+        templates=csv.native_map()
+        for stage in item['stages']:
+            row=rows[stage['line']]
+            native=csv.native_key(row)
+            if (stage['csv_sha256']!=source['sha256'] or row['source']['block_line']!=source['line']
+                    or stage['row_sha256']!=row['source']['row_sha256'] or stage['parameter_source']!=row['fields']
+                    or row['fields']['tool_name']!=stage['tool'] or row['fields']['process_type']!=stage['process_type']
+                    or 'equivalent' in stage or not stage['unique_tool'] or not stage['nx_subtype']
+                    or native!=(stage['template'],stage['subtype'])
+                    or templates[native]['sha256']!=stage['native_sha256']
+                    or templates[native]['builder']!=stage['nx_builder']):
+                return False
+        name,={stage['tool'] for stage in item['stages']}
+        cutter=tools.Library(library).read(name)
+        dims=cutter['dimensions_mm']
+        stock=plan['config']['stock_top']
+        return (cutter['sourcekind']=='flat' and not cutter['reasons'] and dims['R']==0.
+                and 0.<dims['D']<2*radius and 0.<=stock and dims['FL']>=depth+stock)
+    except (ValueError,TypeError,KeyError,IndexError,OSError,OverflowError):
+        return False
+
+
 def plan(r):
     """Restrict to known executable chains. Keep protected or ambiguous features on review."""
     lookup=r.get('process_lookup') or {}
@@ -171,7 +252,7 @@ def plan(r):
     blank=(c.get('setup_binding') or {}).get('blank',{})
     if (a.get('units')!='mm' or not items or c.get('face_policy') or
             c.get('automatic_hole_method')!='mixed' or c.get('automatic_rough_family')!='mixed'
-            or blank.get('kind')!='auto_block' or r.get('face_review',{}).get('open_profiles')):
+            or blank is None or blank.get('kind')!='auto_block' or r.get('face_review',{}).get('open_profiles')):
         return
     faces={f['tag']:f for f in a['faces']}
     surfaces=[t for t,f in faces.items() if f['uf_type'] in (20,43) and f['normal'][2]>.05 and
@@ -205,6 +286,9 @@ def plan(r):
             if relief:
                 reliefs.append(relief)
                 if relief['axis'] not in axes:axes.append(relief['axis'])
+            continue
+        if k=='blind_bore' and v.get('state')=='csv':
+            if not regional_blind_mill(r,v,faces):return
             continue
         if v['level']!='P4' or k not in BORES|SIDES:return
         if k in ('radial_through_bore','inclined_through_bore'):
@@ -288,6 +372,8 @@ def refresh_relief_paths(ctx,ops,nx,folder,state):
         setup.Delete3dWorkpieces(ops)
         setup.DeleteToolPath(ops)
         require(all(not o.AskPathExists() for o in ops),'侧向工序原刀路未清空')
+        if ctx.get('before_path'):
+            for op in ops:ctx['before_path'](op)
         setup.GenerateToolPath(ops)
         for op in ops:
             ev=entries[op.Name]
@@ -299,14 +385,15 @@ def refresh_relief_paths(ctx,ops,nx,folder,state):
         require(prior==export('relief_rebuilt'),'侧向重算后刀位变化')
 
 
-def execute(part,nx,r,folder,state,job,frames,sources):
+def execute(part,nx,r,folder,state,job,frames,sources,*,mounted=None):
     # Bind before the first toolpath. NX may otherwise cache an upstream IPW
     # made at the previous user's resolution before the final replay starts.
     if job.get('reliefs'):
+        require(mounted is None,'实装排程尚未核实转位夹持')
         import WorkbenchMaterial as mat
         with mat.relief_preferences():
             return _execute(part,nx,r,folder,state,job,frames,sources)
-    return _execute(part,nx,r,folder,state,job,frames,sources)
+    return _execute(part,nx,r,folder,state,job,frames,sources,**({'mounted':mounted} if mounted is not None else {}))
 
 
 def unique_bores(features,tags):
@@ -320,12 +407,17 @@ def unique_bores(features,tags):
     return matched
 
 
+def primary_milling_bore(row):
+    return (row['kind']=='through_bore' and len(row.get('segments',()))==1 and
+            any(a['stage']['subtype']=='HOLE_MILLING' for a in row.get('native',())))
+
+
 def indexed_features(part,body_tag,rows,nx):
     """Limit parametric recognition to the current single-cylinder bores and their axes."""
     targets={}
     directions=[]
     for row in rows:
-        if row['kind']!='inclined_through_bore':continue
+        if row['kind']!='inclined_through_bore' and not primary_milling_bore(row):continue
         seg,=row['segments']
         tag=seg['face_tag']
         require(tag not in targets,'定轴孔面重复')
@@ -348,7 +440,7 @@ def indexed_features(part,body_tag,rows,nx):
         b.IgnoreExistingFeatures=True
         b.IgnoreWarnings=False
         b.SetMachiningAccessDirection([
-            part.Directions.CreateDirection(nx.Point3d(0.,0.,0.),nx.Vector3d(*v),
+            part.Directions.CreateDirection(nx.Point3d(0.,0.,0.),nx.Vector3d(*map(float,v)),
                                             nx.SmartObject.UpdateOption.WithinModeling) for v in directions],.01)
         b.SetFeatureTypes(['STEP1HOLE'])
         matched=unique_bores(b.FindFeatures(),targets)
@@ -360,24 +452,24 @@ def indexed_features(part,body_tag,rows,nx):
     return matched
 
 
-def _execute(part,nx,r,folder,state,job,frames,sources):
+def allocate(r,rows,job,frames,sources):
+    """Resolve all regional cutters once, before opening any NX CAM builder."""
     import WorkbenchOriginal as original
-    import WorkbenchCsvFrame as csv
-    import WorkbenchRecut as rest
-    import WorkbenchP4Recheck as qc
     from WorkbenchBracket import select_mill
     selected=r['process_lookup']['tool_library']
     # Surface recipes are executed once per connected group below.
-    primary=tuple(v for v in state['rows'] if v['kind'] not in SIDES|{'freeform_region','boss_or_top_plane'})
+    primary=tuple(v for v in rows if v['kind'] not in SIDES|{'freeform_region','boss_or_top_plane'})
     if not frames:primary=tuple(primary_bores(primary,r))
-    side=ordered_bores(v for v in state['rows'] if v['kind'] in SIDES)
-    # Keep the first setup independent of later planned features in the shared ledger.
-    state['rows']=list(primary)
+    side=ordered_bores(v for v in rows if v['kind'] in SIDES)
     extra=original.prepare(r,primary)
     deferred={v['feature'] for v in job['reliefs']}
     frames=[v for v in frames if v['feature_id'] not in deferred]
     pool=[job['rough'],job['finish']]+list(sources.values())+[v['tool'] for v in job['reliefs']]
     if job['ball']:pool.append(job['ball'])
+    import WorkbenchSlotCorner as corner
+    for frame in frames:
+        trial=corner.select(r,frame,sources)
+        if trial:pool.append(trial['tool'])
     for row in side:
         d=row['dimensions']
         row.update(segments=p4.cylinders({},row),native=[])
@@ -392,10 +484,104 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
             cutter=select_mill(selected,d['depth_mm']+1.,12.,True)
         row['tools']=[cutter]
         pool.append(cutter)
+    return primary,side,extra,frames,pool
+
+
+def counterbore_target(state,name):
+    """Only a cylindrical pilot wholly inside a checked, coaxial through cut."""
+    import WorkbenchCatalogCutters as catalog
+    import WorkbenchRecut as rest
+    row,=[v for v in state['rows'] if v['kind']=='stepped_through_bore'
+          and any(step['name']==name for step in v['native'])]
+    first,rough,finish=row['native']
+    require([s['stage']['subtype'] for s in row['native']]==['DRILLING','COUNTERBORING','BORING']
+            and catalog.stacked(row['segments']),'沉孔工序或同轴孔段不符')
+    upper,lower=row['segments']
+    step,=[s for s in (rough,finish) if s['name']==name]
+    target,=step['targets']
+    seg=target['segment']
+    expected=dict(upper)
+    spec=catalog.select(row,step['stage']['subtype'],expected,None)
+    # Mitsubishi VAPDSCB, M183–M184. Include the complete approach-to-tip
+    # interval even though only the lower portion is inside the blank.
+    dims=spec['dimensions_mm']
+    usable=min(dims['FL']-2*dims['D'],3*dims['D'])
+    require(target['feature_drill'] and target['tool']==spec and seg['explicit_nx_drill']
+            and all(seg[k]==v for k,v in expected.items())
+            and lower['diameter']>spec['pilot_mm'] and lower['depth']>spec['projection_mm']
+            and 0.<seg['approach_mm']<=usable-seg['depth'],'沉孔切削范围或导向段不符')
+    for prev in row['native'][:row['native'].index(step)]:
+        event,=[e for e in prev['attempts'] if e.get('retained')]
+        prior,=prev['targets']
+        cut=event['segment']
+        move=event['motion_readback']
+        require(prev['status']=='CHECKED' and rest.valid(event) and event['name'] in state['operations']
+                and event['name']==prev['name'] and event['tool']==prior['tool']['selected_id']
+                and cut==prior['segment'] and cut['explicit_nx_drill'] and cut['axis']==upper['axis']==move['axis']
+                and cut['center']==upper['center'] and move['source']=='NX SingleMoves'
+                and move['return_verified'] and abs(move['feedto']+cut['depth'])<1.e-6,'沉孔前序未实测')
+        if prev is first:
+            pilot=prior['tool']
+            require(cut['face_tag']==lower['face_tag'] and cut['rim']==upper['face_tag']
+                    and abs(cut['depth']-upper['depth']-lower['depth'])<1.e-6
+                    and pilot['sourcekind']=='flat' and pilot['sha256']==catalog.V9
+                    and pilot['dimensions_mm']['D']==cut['diameter']==lower['diameter'],'沉孔底孔未贯通')
+    return spec,seg,step
+
+
+def check_counterbore_paths(folder,state):
+    """Verify NX actually exported the catalog shoulder, also on the rough pass."""
+    import hashlib
+    import WorkbenchCatalogCutters as catalog
+    import WorkbenchNativeDrill as native
+    for row in state['rows']:
+        for stage in row.get('native',[]):
+            if not any((t.get('tool') or {}).get('subtype')=='COUNTER_BORE' for t in stage.get('targets',[])):continue
+            spec,seg,step=counterbore_target(state,stage['name'])
+            attempt,=step['attempts']
+            raw=(folder/(step['name']+'_0.cls')).read_bytes()
+            text=raw.decode('gb18030')
+            header,=[v for v in text.splitlines() if v.startswith('TOOL PATH/')]
+            data,=[v for v in text.splitlines() if v.startswith('TLDATA/')]
+            d=spec['dimensions_mm']
+            require(attempt.get('retained') and attempt['tool']==spec['selected_id']
+                    and hashlib.sha256(raw).hexdigest()==attempt['clsf_sha256']
+                    and header=='TOOL PATH/'+step['name']+',TOOL,'+catalog.PREFIX+spec['name']
+                    and data.startswith('TLDATA/DRILL,MILL,') and list(map(float,data.split(',')[2:]))==
+                        [d['D'],d['R'],d['L'],spec['face_deg'],d['L']]
+                    and native.linear_check(text,seg)==attempt['motion_readback'],'沉孔刀肩角、尺寸或实测行程不符')
+
+
+
+def _execute(part,nx,r,folder,state,job,frames,sources,*,mounted=None):
+    import WorkbenchOriginal as original
+    import WorkbenchCsvFrame as csv
+    import WorkbenchRecut as rest
+    import WorkbenchP4Recheck as qc
+    selected=r['process_lookup']['tool_library']
+    import WorkbenchRegionPlan as schedule
+    allocation=allocate(r,state['rows'],job,frames,sources)
+    primary,side,extra,frames,pool=allocation
+    # Keep the first setup independent of later planned features in the shared ledger.
+    state['rows']=list(primary)
+    pre,_=schedule.project(part,r,job,allocation,sources)
+    schedule.seal(pre,folder,state)
     state['stock_targets']=[]
-    bound=indexed_features(part,r['analysis']['body_tag'],side,nx)
-    ctx=p4.context(part,nx,r,list(primary)+extra+[dict(kind='tool',tools=[t])for t in pool],'SRC')
-    ctx.update(region_schedule=True,closed_side=any(len(slot['tags'])==9 for slot in job['reliefs']),
+    # Bind simple primary milling cylinders once. A first CreateFeatures(face)
+    # can fail after preview rollback and should never cause a silent tool swap.
+    primary_mills=[v for v in primary if primary_milling_bore(v)]
+    bound=indexed_features(part,r['analysis']['body_tag'],list(side)+primary_mills,nx)
+    if mounted is None:
+        ctx=p4.context(part,nx,r,list(primary)+extra+[dict(kind='tool',tools=[t])for t in pool],'SRC')
+    else:
+        from WorkbenchMountedContext import MountedContext
+        require(isinstance(mounted,MountedContext) and not primary and not side and not extra
+                and not job.get('reliefs'),'区域实装仅限无附加转位的独立原表排程')
+        ctx=mounted.create(part,nx,r,frames,sources)
+    schedule.bind_guard(ctx,nx,r,state,folder,pre)
+    if mounted is not None:
+        mounted.bind_paths(ctx,state)
+    ctx.update(region_schedule=True,region_bores=bound,closed_side=any(len(slot['tags'])==9 for slot in job['reliefs']),
                side_openings=[d['axis'] for d in job['reliefs']],stock_tool=job['rough'],wall_allowance=min(.25,float(r['config']['finish_allowance'])),
                planar_probe=True,fixtures=[p4.virtual_base(part,nx,ctx['bounds'])])
     state.update(fixture=dict(model='virtual_test_plate',gap_mm=6.),tools=ctx['tool_readback'],
@@ -404,7 +590,10 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
     def flush():
         (folder/'stages.json').write_text(json.dumps(state,ensure_ascii=False),'utf8')
     def keep(op,ev):
-        ev.update(p4.checked_path(ctx,nx,op),retained=True)
+        if ev.get('derived_from') and not ev.get('rest_mode'):
+            ev.update(csv._frame_path(ctx,nx,op,ev,p4.checked_path),retained=True)
+        else:
+            ev.update(p4.checked_path(ctx,nx,op),retained=True)
         ops.append(op)
         state['operations'].append(op.Name)
         state['auxiliary'].append(ev)
@@ -413,6 +602,7 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
     require('stock' in state and not state.get('stock_error'),'整体开粗失败 '+str(state.get('stock_error')))
     for v in primary:
         v['status']='PATH' if all(t['status']=='CHECKED'for t in v['native']) else 'INCOMPLETE'
+    if all(v['status']=='PATH' for v in primary):check_counterbore_paths(folder,state)
     csv.append(ctx,nx,frames,sources,folder,state,ops,flush)
     state['rows'].extend(side)
     for i,row in enumerate(side,1):
@@ -525,6 +715,13 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
         params.SetIntValue(op.Tag,230,0)
         require(params.AskIntValue(op.Tag,230)==0,'精修刀补回读失败')
         keep(op,ev)
+        import WorkbenchSlotCorner as corner
+        trial=corner.select(r,row,sources)
+        if trial:
+            pair=corner.bind(ctx,nx,row,trial,ev,before,i)
+            if pair:
+                keep(*pair)
+                require(rest.valid(pair[1]),'槽端清根刀路或干涉检查未通过')
     groups=surface_groups(job['surfaces'],ctx['info']) if job['surfaces'] else ()
     for i,tags in enumerate(groups,1):
         t=job['ball']
@@ -536,9 +733,11 @@ def _execute(part,nx,r,folder,state,job,frames,sources):
     for axis in job['axes'][1:]:
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='REGION_'+str(len(ops))))
         # Positive tilt, not a remount. The workpiece retains the first plate.
-        common=0.<axis[2]<.999999 and 'machine' in r['process_lookup'].get('context',{})
+        common=support_for(r['process_lookup'],axis)==Z
         guard=ctx['fixtures'][0] if common else qc.direction_guard(part,nx,ctx['body'],axis)
-        local=dict(local,fixtures=[guard],indexed_features=bound)
+        import WorkbenchStations as stations
+        local=dict(local,fixtures=[guard],indexed_features=bound,
+                   program=stations.select(ctx,nx,Z if common else axis))
         for idx,slot in enumerate(job['reliefs'],1):
             if slot['axis']!=axis:continue
             t=slot['tool']
@@ -608,7 +807,13 @@ def cavity_matches(before,after,tags):
 def closes_allowance(state,source):
     """A source row retains its own values. Require a later validated, same-area finish."""
     import WorkbenchRecut as rest
-    if not state.get('regions') or not source.get('retained'):return False
+    if not source.get('retained'):return False
+    if not state.get('regions'):
+        if source.get('source',{}).get('process_type')=='13':
+            from WorkbenchBoreFinish import closes
+            return closes(state,source)
+        from WorkbenchCsvFrame import closes_bound_pocket
+        if not closes_bound_pocket(state,source):return False
     phase=state.get('final_verification')
     data=state.get(phase,{})
     names=state.get('operations',[])
@@ -670,37 +875,72 @@ def stamp(ctx,nx,state,ops):
             op.SetUserAttribute('XC_FINISH_PARENT',-1,spec['derived_from'],nx.Update.Option.Now)
 
 
-def preview(r,job):
+def support_for(lookup,axis):
+    return Z if 0.<axis[2]<.999999 and 'machine' in lookup.get('context',{}) else tuple(axis)
+
+
+def placements(lookup,job):
+    """A return to a previous support after a different mounting is a new setup."""
+    last=None
+    opened=0
+    for axis in job['axes']:
+        plate=support_for(lookup,axis)
+        changed=last is None or math.dist(last,plate)>=1.e-6
+        if changed:
+            opened+=1
+            last=plate
+        yield opened,plate,axis,changed
+
+
+def summary(r,job,pre):
+    layout=list(placements(r['process_lookup'],job))
+    counts=pre['summary']
+    issue=' · 预检拦截' if not pre['allowed'] else ''
+    return '模拟装夹 %d 次 · %d 个方向 · 候选 %d 道（含按余量决定 %d 道） · 仅仿真%s'%(
+        layout[-1][0],len(layout),counts['count'],counts['conditional'],issue)
+
+
+def preview(r,job,expanded=None,*,names=None):
     from WorkbenchFixedReport import setup_label as axis_name
+    import WorkbenchLabels as labels
     model=r['process_lookup'].get('context',{}).get('machine')
     def setup_label(t):return axis_name(t,model)
     items=ordered_bores(r['process_lookup']['items'])
     indexed={slot['feature']:slot for slot in job['reliefs']}
     rows=[v for v in items if v['state']=='csv' and v['feature_id'] not in indexed]
-    shared=bool(model and any(0.<a[2]<.999999 for a in job['axes']))
-    yield '装夹顺序',' → '.join(setup_label(t)for t in job['axes'])+(' · 正向斜孔沿用首装模拟底板' if shared else ' · 各方向采用模拟支承')
-    yield '区域加工',job['rough']['name']+' 开粗，'+job['finish']['name']+' 按材料复查精修外壁和顶面'
+    # Mirror the region generator's guard reuse. Indexing on the first
+    # backing plate changes the tool direction without adding a mounting.
+    for pos,(opened,plate,axis,changed) in enumerate(placements(r['process_lookup'],job)):
+        if changed:
+            station=names.station(opened,plate) if names is not None else labels.station('',opened,plate)
+            yield station,setup_label(axis)+' · 模拟支承'
+        else:
+            yield 'Index（定轴转位）',setup_label(axis)+' · 沿用本装夹支承'
+        if expanded:
+            import WorkbenchPreflight as pf
+            yield from pf.frame_rows(expanded,pos,axis)
+    yield 'AreaMill（区域加工）',job['rough']['name']+' 开粗，'+job['finish']['name']+' 按材料复查精修外壁和顶面'
     yield '工艺来源','原表 %d 组 %d 道 · 其余按 P4 补充规则规划'%(len(rows),sum(len(i['stages'])for i in rows))
     if job['surfaces']:
-        yield '自由曲面 · 区域铣','%d 个面 · %s 球刀 · 陡峭与平缓区域精修'%(len(job['surfaces']),job['ball']['name'])
+        yield 'Surface（自由曲面区域铣）','%d 个面 · %s 球刀 · 陡峭与平缓区域精修'%(len(job['surfaces']),job['ball']['name'])
     for item in items:
         if item['level']=='REF':continue
         if item['kind']=='freeform_region' and set(item['face_tags'])<=set(job['surfaces']):continue
         if item['kind']=='boss_or_top_plane':
-            yield '顶面 · '+item['feature_id'],'结合整体开粗和顶面、外壁余量精修'
+            yield 'FaceTop（顶面） · '+item['feature_id'],'结合整体开粗和顶面、外壁余量精修'
             continue
         if item['feature_id'] in indexed:
             slot=indexed[item['feature_id']]
-            yield '倒扣 · '+item['feature_id'],'%s 侧向型腔铣 · 深 %g mm · %s，替代上方槽工艺'%(
+            yield labels.subtype('UNDERCUT')+' · '+item['feature_id'],'%s 侧向型腔铣 · 深 %g mm · %s，替代上方槽工艺'%(
                 setup_label(slot['axis']),slot['depth'],slot['tool']['name'])
             continue
-        seq=' → '.join(step.get('title') or step['subtype'] for step in item['stages'])
+        seq=' → '.join(labels.stage_title(step) for step in item['stages'])
         if item['kind'] in ('radial_through_bore','inclined_through_bore'):
-            seq=setup_label(item['dimensions']['access_axis'])+(' · 斜孔分层圆铣' if item['kind']=='inclined_through_bore' else ' · 侧孔螺旋铣通')
+            seq=setup_label(item['dimensions']['access_axis'])+(' · MillBore（斜孔分层圆铣）' if item['kind']=='inclined_through_bore' else ' · HelixBore（侧孔螺旋铣通）')
         elif item['kind']=='step_region':
-            seq='按底面及侧壁创建型腔铣，替代分步平面加工'
+            seq='Cavity（型腔铣） · 按底面及侧壁创建，替代分步平面加工'
         yield item['label']+' · '+item['level'],seq
-    yield '补加工与复核','保留原表参数，追加底侧精修 · 原生检查 · 双档全表面采样 · 通孔净径'
+    yield 'RestMill（补加工与复核）','保留原表参数，追加底侧精修 · 原生检查 · 双档全表面采样 · 通孔净径'
 
 
 def primary_chains(rows,enabled):

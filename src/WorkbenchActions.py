@@ -85,6 +85,56 @@ def load_task(path):
     if path.exists():return json.loads(path.read_text(encoding='utf8'))
     return dict(schema='xcwb.task/1.0',preferred_provider='XCTOOL',events=[],pending=None,production_release=False)
 
+
+def save_part(part,nx,state,path):
+    """A readable old PRT does not prove that NX saved the current revision."""
+    m.require(part is not None and part.FullPath,'请先在 NX 另存为，确定工程位置')
+    target=part.FullPath
+    if 'saved_part_sha256' in state:
+        del state['saved_part_sha256']
+        m.write_json(path,state)
+    saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
+    m.require(saved is not None,'未读到 NX 保存结果，请核对工程')
+    try:
+        unsaved=saved.NumberUnsavedParts
+        m.require(type(unsaved) is int and unsaved==0 and part.IsModified is False and part.FullPath==target,
+                  '零件没有保存成功，请在 NX 中另存后重试')
+    finally:saved.Dispose()
+    state['saved_part_sha256']=m.sha(Path(target).read_bytes())
+
+
+def trial_history(state):
+    """The task is keyed by part. A later preview cannot clear a published trial."""
+    executions=[state.get('xc_last_execution')]
+    executions.extend(e.get('result') for e in state.get('events',())
+                      if e.get('action_id')=='create' and e.get('actual_provider')=='XCTOOL')
+    for execution in executions:
+        if not isinstance(execution,dict) or execution.get('mode')=='p4_batch':continue
+        result=execution.get('result') or {}
+        if execution.get('mode')=='current_part' and execution.get('attempted') is True:return True
+        if isinstance(result,dict) and result.get('xc_display_directory'):return True
+    return False
+
+
+def legacy_review(state,part):
+    """An uncertain addition must not be released by renaming or by reloading NX."""
+    pending=[e for e in state.get('events',[]) if e.get('implementation_ref')=='WorkbenchProcess.finish_legacy'
+             and e.get('lifecycle_state')=='UNVERIFIED']
+    if not pending or part is None:return ''
+    try:
+        import WorkbenchProcess as process
+        ops,groups=process.snapshot_ids(part)
+        current=dict(session_identity=[os.getpid(),int(part.Tag)],
+                     operations=sorted([tag,key] for tag,key in ops.items()),groups=sorted(groups))
+    except Exception:return '未能核对上次命名异常的工程范围，禁止输出 NC。'
+    error=''
+    for event in pending:
+        if not ops or current==event.get('before'):
+            event['lifecycle_state']='REVERTED'
+        else:error=event['result']['xc_display_error']
+    return error
+
+
 def number_plan(records,all_tools,minimum=1,maximum=999):
     m.require(isinstance(minimum,int) and isinstance(maximum,int) and 1<=minimum<=maximum<=999,
               '后处理刀号范围无效')
@@ -527,10 +577,25 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
     def done(lines):
         m.write_json(path,state)
         return [row(state['preferred_provider'],'@provider'),library_status()]+[row(s) for s in lines]
+    if provider=='XCTOOL' and action in ('create','manual_create','source_create','post','native_post'):
+        error=legacy_review(state,part)
+        if action in ('post','native_post') and error:
+            raise ValueError('上次新增工序仍未核实，禁止输出 NC。请撤销到生成前或使用干净副本。'+error)
     if action in ('show_current','stock_faces') and provider=='XCTOOL':
         from WorkbenchPaths import XC
         import WorkbenchCurrent as current
         return done(current.inspection_action(action,part,session,state,XC))
+    if action in ('parameter_catalog','audit_parameters') and provider=='XCTOOL':
+        from WorkbenchPaths import XC,ROOT
+        import WorkbenchProcess as process
+        if action=='parameter_catalog':
+            file=ROOT/'docs'/'PARAMETER_CATALOG.html'
+            message='已打开离线工序与字段目录，表值不代表厂家允许范围'
+        else:
+            m.require(part is not None and live.get_setup(session,part),'请先打开加工工程')
+            file,message=process.live(part,nx,state,XC)
+        os.startfile(str(file))
+        return done([message,str(file)])
     if action=='current_report' and provider=='XCTOOL':
         from WorkbenchPaths import XC
         import WorkbenchCurrent as current
@@ -560,15 +625,16 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
     if provider=='XCTOOL' and action in ('library_list','library_apply','methods','method_apply'):
         m.require(part is not None,'请先打开零件')
         m.require(not state.get('pending'),pending_message(state))
+        import WorkbenchLabels as labels
         if action in ('library_list','methods'):
             roles=['tool_library'] if action=='library_list' else ['shape','frame','hole']
             return [library_status()]+([row(line) for line in xc.summary(c,state)] if action=='methods' else [])+[
-                row(xc.ROLES[role]+' · '+item['name']+' · V'+str(item['version'])+(' · %d 把'%item['record_count'] if role=='tool_library' and item.get('record_count') else '') +(' · 专用刀具版' if item['origin']=='dedicated' else ' · 补充底孔钻' if item['origin']=='pilotpack' else ' · 实测校订 '+item['selection_key'][10:18] if item['origin']=='measured' else ' · XC 增补预览' if item['origin']=='supplement' else ' · 本机' if item['origin']=='installed' else ' · XC 参考'),
+                row(xc.ROLES[role]+' · '+labels.resource(item['name'],item['sha256'])+' · V'+str(item['version'])+(' · %d 把'%item['record_count'] if role=='tool_library' and item.get('record_count') else '') +(' · 专用刀具版' if item['origin']=='dedicated' else ' · 补充底孔钻' if item['origin']=='pilotpack' else ' · 实测校订 '+item['selection_key'][10:18] if item['origin']=='measured' else ' · XC 增补预览' if item['origin']=='supplement' else ' · 本机' if item['origin']=='installed' else ' · XC 参考'),
                     item['selection_key'] if role=='tool_library' else json.dumps([role,item['selection_key']],ensure_ascii=False))
                 for role in roles for item in xc.choices(c,role)]
         role,name=('tool_library',selected) if action=='library_apply' else json.loads(selected)
         item=xc.confirm(c,state,role,name)
-        lines=['已确认 XCTOOL '+xc.ROLES[role]+'：'+item['name'],
+        lines=['已确认 XCTOOL '+xc.ROLES[role]+'：'+labels.resource(item['name'],item['sha256']),
                '自动编程将绑定此选择；其余模板保留当前配置，请核对匹配预览']
         if role=='tool_library' and item.get('record_count'):
             if item['origin']=='dedicated':
@@ -759,9 +825,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         return done(['已选中当前目标实体 · '+part.Leaf,
                      '进入加工后，点“设置毛坯（NX）”，在 WORKPIECE 中指定部件和毛坯'])
     if action=='save':
-        m.require(part is not None and part.FullPath,'请先在 NX 另存为，确定工程位置')
-        save=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue);save.Dispose()
-        state['saved_part_sha256']=m.sha(Path(part.FullPath).read_bytes())
+        save_part(part,nx,state,path)
         return done(['已保存 NX 工程与任务记录 · '+str(part.FullPath)])
     if action in ('origin','clearance','resources','requirements'):
         messages={
@@ -796,6 +860,9 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
     if action in ('post','native_post') and provider=='XCTOOL':
         import WorkbenchDatum as datum
         m.require(part is not None and live.get_setup(session,part),'请先打开加工工程')
+        import WorkbenchProcess as process
+        process.check_post_markers(part.CAMSetup.CAMOperationCollection)
+        m.require(not trial_history(state),'本工程有试算记录，当前工序缺少对应标记，禁止输出 NC。请核对原始工程与试算回执。')
         datum.verify_program_tools(part,nx)
     if action=='posts':return [row(state['preferred_provider'],'@provider'),library_status()]+batch_dispatch('posts','',provider,state,live,c,nx,session,part)
     if action=='post':
@@ -807,9 +874,9 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
             state['thread_post_check']=threads.verify_native(part,[e[-1] for e in entries],nx,xc.selected_item(c,state,'tool_library'))
             state['xc_threads']=threads.load(part)
             m.write_json(path,state)
-        if provider=='XCTOOL' and state.get('xc_tool_assemblies'):
+        if provider=='XCTOOL':
             import WorkbenchHolders as holders
-            setup,entries=live.program(session,part,nx.CAM)
+        if provider=='XCTOOL' and holders.requires_review(state,setup,[e[-1] for e in entries],nx):
             checked=holders.verify_bound(state,part,setup,[e[-1] for e in entries],nx)
             state['holder_post_check']=checked
             m.write_json(path,state)
@@ -911,11 +978,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 保存当前零件',nx.NXMessageBox.DialogType.Question,
             '当前零件有修改。是否先保存 '+str(part.Leaf)+'，再开始自动编程？\n选择“否”仍可在当前工程生成，独立副本需先保存。')
         if reply==1:
-            saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
-            try:
-                m.require(saved.NumberUnsavedParts==0 and not part.IsModified,'零件没有保存成功，请在 NX 中另存后重试')
-            finally:saved.Dispose()
-            state['saved_part_sha256']=m.sha(Path(part.FullPath).read_bytes())
+            save_part(part,nx,state,path)
             m.write_json(path,state)
         elif reply!=2:
             return done(['已取消，未保存零件'])
@@ -982,11 +1045,12 @@ def package(action,selected,state,live,c,nx,session,part):
         else:missing.append('材料去除证据：'+mesh_evidence['status']+' · '+mesh_evidence.get('reason','请运行材料去除'))
         m.write_json(folder/'材料去除.json',mesh_evidence);files.append('材料去除.json')
         checks=verification.run(part,setup,[e[-1] for e in entries],nx) if entries else None
-        if state['preferred_provider']=='XCTOOL' and state.get('xc_tool_assemblies'):
+        if state['preferred_provider']=='XCTOOL':
             import WorkbenchHolders as holders
+        if state['preferred_provider']=='XCTOOL' and holders.requires_review(state,setup,[e[-1] for e in entries],nx):
             try:assembly_check=holders.verify_bound(state,part,setup,[e[-1] for e in entries],nx)
             except Exception as exc:assembly_check=dict(status='ERROR',error=str(exc),production_release=False)
-            m.write_json(folder/'刀柄装配.json',dict(bindings=state['xc_tool_assemblies'],verification=assembly_check,
+            m.write_json(folder/'刀柄装配.json',dict(bindings=state.get('xc_tool_assemblies',{}),verification=assembly_check,
                          physical_assembly_verified=False,production_release=False))
             files.append('刀柄装配.json')
             if assembly_check['status']!='CHECKED_NO_GOUGES':missing.append('刀柄装配检查：'+assembly_check['status'])

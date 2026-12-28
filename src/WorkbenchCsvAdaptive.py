@@ -13,6 +13,12 @@ def inputs(a):
     return dict(part_stock=float(f['side_stock']),side_stock=float(f['side_stock']),
                 floor_stock=float(f['floor_stock']),level_step=float(f['depth_per_cut']))
 
+def source_inputs(ev):
+    a=ev['source']
+    require('derived_from' not in ev and 'derived_from' not in a and ch.uid(a)==ev['tool'],
+            '动态铣要求完整原表行和对应刀具，派生工序须另核')
+    return inputs(a)
+
 def read(b,op,nx):
     import complex_cam as cc,WorkbenchCsvFrame as frame
     uf=nx.UF.UFSession.GetUFSession()
@@ -25,8 +31,8 @@ def read(b,op,nx):
     return v
 
 def validate(ev):
-    a=ev['source'];q=ev['actual'];prev=ev['prior'];values=inputs(a)
-    require(ch.uid(a)==ev['tool'] and values==ev['writes'],'动态铣原表刀具或参数不符')
+    q=ev['actual'];prev=ev['prior'];values=source_inputs(ev)
+    require(values==ev['writes'],'动态铣原表刀具或参数不符')
     ch.confirm_feeds(ev)
     for k,v in values.items():
         require(abs(q[k]-v)<1.e-6,'动态铣回读不符 '+k)
@@ -44,7 +50,7 @@ def geometry(b,body,fixture):
 
 def configure(b,op,nx,ctx,ev,fixture,body):
     import complex_cam as cc,WorkbenchCsvMilling as mill
-    p=ctx['part'];values=inputs(ev['source']);cp=b.CutParameters
+    p=ctx['part'];values=source_inputs(ev);cp=b.CutParameters
     require(nx.Session.GetSession().IsBatch and ctx['cfg']['stock_top']==0.,'只验证顶面无余量的试件')
     ev['prior']=read(b,op,nx)
     mill.inherit_registers(b)

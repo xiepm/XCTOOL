@@ -18,14 +18,25 @@ def check(condition):
     if not condition:raise ValueError('inconsistent NX bore evidence')
 
 
-def ring(edge,axis,center,radius,full=True):
+def ring(edge,axis,center,radius,full=True,*,tolerance=EPS):
+    """Check the measured frame as well as the axis supplied by the faces."""
+    def scalar(x):return type(x) in (int,float) and math.isfinite(x)
+    def vector(v):return isinstance(v,(list,tuple)) and len(v)==3 and all(scalar(x) for x in v)
+    check(edge['circular'] is True and 'arc_geometry_error' not in edge)
     arc=edge['arc_geometry']
-    check(edge['circular'] and near(arc['radius'],radius) and same(arc['center'],center)
-          and near(abs(dot(axis,arc['axis'])),1.))
     p,q=edge['vertices']
-    if full:check(same(p,q) and near(abs(arc['sweep_radians']),math.tau))
-    for v in p,q:
-        check(near(math.dist(v,center),radius) and near(dot(sub(v,center),axis),0.))
+    actual=arc['axis']
+    check(all(vector(v) for v in (axis,actual,center,arc['center'],p,q)))
+    check(scalar(radius) and radius>0 and scalar(arc['radius']) and arc['radius']>0
+          and abs(radius-arc['radius'])<tolerance and math.dist(arc['center'],center)<tolerance)
+    check(abs(norm(axis)-1.)<tolerance and abs(norm(actual)-1.)<tolerance
+          and min(math.dist(axis,actual),math.dist(axis,[-x for x in actual]))<tolerance)
+    if full:
+        check(math.dist(p,q)<tolerance and scalar(arc['sweep_radians'])
+              and abs(abs(arc['sweep_radians'])-math.tau)<tolerance)
+    for v in (p,q):
+        for c,u,r in ((center,axis,radius),(arc['center'],actual,arc['radius'])):
+            check(abs(math.dist(v,c)-r)<tolerance and abs(dot(sub(v,c),u))<tolerance)
 
 
 def inspect(b,g,axis):

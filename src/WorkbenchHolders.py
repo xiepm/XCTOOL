@@ -290,20 +290,39 @@ def prepare(c,state,part,values):
     return bound
 
 
-def validate_binding(bound):
+class SourceConflict(ValueError):
+    """A previously selected library does not match its current record."""
+
+
+def validate_binding(bound,*,ident=None):
+    """Recheck a selected approval against this installation before reading any saved path."""
+    import WorkbenchCsvTools as ct
+    import xc_part_process_config as cfg
+    m.require(bound.get('schema')=='xcwb.holder_binding/1.0' and
+              isinstance(bound.get('reference'),str) and bound['reference'].strip(),
+              '刀柄装配缺少确认依据，请重新确认')
+    t=bound['tool']
+    m.require(t.get('id') and (ident is None or t['id']==ident),'装配审批与当前刀具标识不符，请重新确认')
+    m.require(bound['request'].get('directory')==str(SOURCE),'夹持器目录已变化，请在当前安装中重新确认装配')
+    source=t['source']
+    key=source.get('selection_key')
+    m.require(isinstance(key,str) and key,'刀具来源缺少选择记录，请重新确认装配')
+    current=xc.item(cfg,'tool_library',key)
+    if current!=source:raise SourceConflict('刀库来源已变化，请在当前安装中重新确认装配')
+    raw,override,suffix=t['id'].partition(':override:')
+    record=ct.Library(current).read_source(raw)
+    if override:
+        # The effective tap dimensions come from the thread intent. builder_for
+        # independently resolves that intent on the actual native tool.
+        m.require(t['kind']==cutter_type(record)=='tap' and re.fullmatch('[0-9a-f]{64}',suffix)
+                  and (t['index'],t['name'])==(record['index'],record['name']),'丝锥装配与原库记录不符')
+    else:
+        m.require(not record['reasons'] and t==holder_tool(current,record),'装配刀具与原库记录不符，请重新确认')
     if 'prefer_matching_mill'in bound:
-        import WorkbenchCsvTools as ct
-        t=bound['tool']
         m.require(bound['prefer_matching_mill'] in priority_modes(t).values(),'请核对铣刀类型和优先工序')
-        record=ct.Library(t['source']).read_source(t['id'])
-        m.require(not record['reasons'] and t==holder_tool(t['source'],record),'优先铣刀与原库记录不符')
     if 'prefer_for_drilling'in bound:
-        import WorkbenchCsvTools as ct
-        t=bound['tool']
         m.require(bound['prefer_for_drilling'] is True and can_prefer(t),'同径优先只适用于已核对的普通钻头')
-        record=ct.Library(t['source']).read_source(t['id'])
-        m.require(not record['reasons'] and t==holder_tool(t['source'],record),'优先钻头与原库记录不符')
-    plan=assembly.prepare_assembly(tool_dimensions_mm=bound['tool']['dimensions_mm'],**bound['request'])
+    plan=assembly.prepare_assembly(tool_dimensions_mm=t['dimensions_mm'],**bound['request'])
     m.require(plan==bound['plan'],'夹持器来源或装配请求已变化，请重新确认')
     return plan
 
@@ -314,20 +333,34 @@ def native_tools(setup,ops,nx):
     return [t for t in setup.CAMGroupCollection if isinstance(t,nx.CAM.Tool) and int(t.Tag) in used]
 
 
-def check(setup,ops,nx):
-    from WorkbenchMaterial import valid_path
-    rows=[]
-    for op in ops:
-        m.require(valid_path(op),'刀柄检查要求有效刀路：'+op.Name)
-        import WorkbenchGouge
-        rows.append(WorkbenchGouge.checked_operation(setup,op,nx,holder=True))
+def check(setup,ops,nx,*,fixture_checks=None,profiles=None):
+    import WorkbenchGouge
+    from WorkbenchInterference import envelope_status, transitions
     from WorkbenchVerification import verdict
-    return dict(status=verdict(rows),operations=rows,
+    rows=[]
+    missing_profile=False
+    for op in ops:
+        profile=None
+        if profiles is not None:
+            profile=profiles[int(op.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag)]
+            if profile.get('shank_extent_complete') is not True:
+                missing_profile=True
+        row=WorkbenchGouge.review_operation(setup,op,nx,fixture_checks=fixture_checks,profile=profile)
+        m.require(row.get('status')!='SKIPPED_INVALID_PATH','刀柄检查要求有效刀路：'+op.Name)
+        rows.append(row)
+    status=verdict(rows,require_holder=True)
+    finding=envelope_status(rows)
+    if status=='CHECKED_NO_GOUGES':
+        if finding in ('ENVELOPE_INTERFERENCE','INSUFFICIENT_CLEARANCE'):status='ISSUES'
+        elif missing_profile or ((fixture_checks is not None or profiles is None) and finding!='CLEAR'):
+            status='REVIEW_REQUIRED'
+    return dict(status=status,operations=rows,fixture_envelope_status=finding,fixture_transitions=transitions(rows),
                 scope='selected source holders against configured NX part/check geometry',
                 fixture_verified=False,machine_verified=False,physical_assembly_verified=False)
 
 
 def apply(c,state,part,nx,session,live,values):
+    from xc_assembly_binding import profile_readback
     m.require(part.PartUnits==nx.BasePart.Units.Millimeters,'刀柄装配当前要求毫米工程')
     bound=prepare(c,state,part,values)
     setup=live.get_setup(session,part)
@@ -345,7 +378,7 @@ def apply(c,state,part,nx,session,live,values):
                 b.Commit()
             finally:b.Destroy()
             b=builder_for(tool,setup,bound)
-            try:record=assembly.readback_native(b,bound['plan'],part_units='mm',tolerance=.0001)
+            try:record=profile_readback(b,bound['plan'])
             finally:b.Destroy()
             record.update(native_verified=True,committed=True)
             tool.SetUserAttribute(ATTRIBUTE,-1,bound['plan']['plan_sha256'],nx.Update.Option.Now)
@@ -353,7 +386,7 @@ def apply(c,state,part,nx,session,live,values):
         from WorkbenchCurrent import require_parametric
         require_parametric(affected,nx)
         if affected:setup.GenerateToolPath(affected)
-        checked=check(setup,affected,nx)
+        checked=check(setup,affected,nx,profiles={t['tag']:t['readback'] for t in evidence})
     except Exception:
         session.UndoToMark(mark,None)
         raise
@@ -415,25 +448,53 @@ def requests_for_plan(bindings,plan):
         selected.add(key)
     result={}
     for ident in selected & set(bindings):
-        bound=bindings[ident];validate_binding(bound)
+        bound=bindings[ident];validate_binding(bound,ident=ident)
         result[ident]=copy.deepcopy(bound['request'])
         if ident in mills:result[ident]['prefer_matching_mill']=mills[ident]
         if ident in prefer.values():result[ident]['prefer_for_drilling']=True
     return result
 
 
-def verify_bound(state,part,setup,ops,nx):
+def _active_approval(tool,bindings):
+    """An explicit native assembly marker remains an obligation even if its UID was lost."""
+    attrs=[a for a in tool.GetUserAttributes() if a]
+    markers=[a.StringValue for a in attrs if a.Title==ATTRIBUTE]
+    ids=[a.StringValue for a in attrs if a.Title=='XC_TOOL_SOURCE_ID']
+    present=[v for v in ids if v]
+    m.require(len(present)<=1,'刀具来源标记不唯一：'+tool.Name)
+    if not markers and (not present or present[0] not in bindings):return None
+    m.require(len(ids)==1 and ids[0] and ids[0] in bindings,
+              '刀柄装配标记缺少唯一有效的刀具来源或审批，请重新确认：'+tool.Name)
+    bound=bindings[ids[0]]
+    if markers:
+        m.require(len(markers)==1 and markers[0] and markers[0]==bound['plan'].get('plan_sha256'),
+                  '刀柄装配标记与审批不符，请重新确认：'+tool.Name)
+    return bound,validate_binding(bound,ident=ids[0])
+
+
+def requires_review(state,setup,ops,nx):
+    # A native assembly stamp outlives the sidecar after moving the part.
+    return bool(state.get('xc_tool_assemblies')) or any(
+        attr and attr.Title==ATTRIBUTE for tool in native_tools(setup,ops,nx)
+        for attr in tool.GetUserAttributes())
+
+
+def verify_bound(state,part,setup,ops,nx,*,fixture_checks=None):
+    from xc_assembly_binding import profile_readback
+    ops=list(ops)
+    m.require(part.PartUnits==nx.BasePart.Units.Millimeters,'刀柄装配复核要求毫米工程')
     bindings=state.get('xc_tool_assemblies',{})
-    held=[];records=[]
+    held={};records=[]
     for tool in native_tools(setup,ops,nx):
-        ident=source_id(tool)
-        if ident not in bindings:continue
-        plan=validate_binding(bindings[ident])
-        b=builder_for(tool,setup,bindings[ident])
-        try:record=assembly.readback_native(b,plan,part_units='mm',tolerance=.0001)
+        approval=_active_approval(tool,bindings)
+        if approval is None:continue
+        bound,plan=approval
+        b=builder_for(tool,setup,bound)
+        try:record=profile_readback(b,plan)
         finally:b.Destroy()
-        held.append(int(tool.Tag));records.append(dict(name=tool.Name,readback=record))
+        held[int(tool.Tag)]=record
+        records.append(dict(name=tool.Name,readback=record))
     selected=[o for o in ops if int(o.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag) in held]
-    result=check(setup,selected,nx)
+    result=check(setup,selected,nx,fixture_checks=fixture_checks,profiles=held)
     result.update(tools=records,applicable=bool(selected),production_release=False)
     return result

@@ -1,0 +1,78 @@
+{
+  "schema": "xc.coverage/1",
+  "available": true,
+  "summary": "几何 1 项 + 补充分区 0 组 · 工序关联 1/1 项 · 分区 1 面、基准 6 面、未归属 1 面 · 主档采样 8/8 面，原始偏差涉及 1 面 · 关联不证明实际切除 · 追溯待核 1 项",
+  "production_release": false,
+  "part_tag": 100,
+  "body_tag": 200,
+  "counts": {
+    "total_faces": 8,
+    "initial_features": 1,
+    "initial_unassigned": 1,
+    "features": 1,
+    "shell_groups": 0,
+    "linked_regions": 1,
+    "region_faces": 1,
+    "reference_faces": 6,
+    "unassigned_faces": 1,
+    "unlinked_faces": 0,
+    "sampled_faces": 8,
+    "raw_flagged_faces": 1
+  },
+  "regions": [
+    {
+      "feature_id": "H1",
+      "kind": "through_bore",
+      "face_tags": [
+        7
+      ],
+      "operations": [
+        "DRILL"
+      ],
+      "linked": true,
+      "region_confirmed": null
+    }
+  ],
+  "initial_unassigned_face_tags": [
+    8
+  ],
+  "reference_face_tags": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "shared_face_tags": [],
+  "reference_links": [
+    {
+      "tag": 1,
+      "operations": [
+        "FACE"
+      ]
+    }
+  ],
+  "unassigned_face_tags": [
+    8
+  ],
+  "unlinked_face_tags": [],
+  "sampled_face_tags": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "unsampled_face_tags": [],
+  "raw_flagged_face_tags": [
+    8
+  ],
+  "unverified_operations": [],
+  "issues": [
+    "分区后仍有 1 面未归属"
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL predrilled shoulder motion evidence",
+  "description": "The seat_motion object for one verified positive-Z CLSF operation. Native path checks enforce paired drill and mill identity, one closed orbit per layer and matching pitch and angle counts. IPW is always required.",
+  "type": "object",
+  "required": [
+    "pattern", "layers", "closed_orbits", "radial_gap_mm", "annulus_by_orbit",
+    "requires_ipw", "depth_mm", "pitch_mm", "angles_deg"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "pattern": {
+      "enum": ["Helical", "HelicalAndSpiral", "Spiral"]
+    },
+    "layers": {"type": "integer", "minimum": 1},
+    "closed_orbits": {"type": "integer", "minimum": 1},
+    "radial_gap_mm": {"type": "number"},
+    "annulus_by_orbit": {
+      "type": "boolean",
+      "description": "Whether one final circular sweep covers the annulus. Otherwise an expanding cut and separate IPW evidence are required."
+    },
+    "requires_ipw": {"const": true},
+    "depth_mm": {"type": "number", "exclusiveMinimum": 0},
+    "pitch_mm": {
+      "type": "array",
+      "description": "Axial drop per orbital revolution of the tool centre.",
+      "items": {"type": "number", "exclusiveMinimum": 0}
+    },
+    "angles_deg": {
+      "type": "array",
+      "description": "Measured descent angles for the current 1 degree NX helical strategy.",
+      "items": {"type": "number", "minimum": 0.999, "maximum": 1.001}
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"pattern": {"const": "Spiral"}}},
+      "then": {
+        "properties": {
+          "radial_gap_mm": {"exclusiveMinimum": 0.00021},
+          "pitch_mm": {"maxItems": 0},
+          "angles_deg": {"maxItems": 0}
+        }
+      },
+      "else": {
+        "properties": {
+          "pitch_mm": {"minItems": 1},
+          "angles_deg": {"minItems": 1}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"pattern": {"enum": ["Helical", "Spiral"]}}},
+      "then": {"properties": {"annulus_by_orbit": {"const": true}}}
+    }
+  ]
+}

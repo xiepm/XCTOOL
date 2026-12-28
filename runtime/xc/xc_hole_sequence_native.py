@@ -84,7 +84,12 @@ def sources(contract, automatic_sources=None):
 
 
 def match(analysis, index, data):
-    return matching.match_hole(matching.feature_from_analysis(analysis, index), source_profile=dict(
+    feature = matching.feature_from_analysis(analysis, index)
+    from xc_template_match import single_bore_rejection
+    rejection = single_bore_rejection(analysis, index, feature)
+    if rejection is not None:
+        return rejection
+    return matching.match_hole(feature, source_profile=dict(
         path=data['source_path'], sha256=hashlib.sha256(data['source_bytes']).hexdigest(), units='mm'),selection_policy='source_order')
 
 
@@ -176,7 +181,13 @@ def select_rows(matched, data, hole):
 def request(part, analysis, graph, feature, contract, *, scope_id=None):
     data = sources(contract)
     matched = match(analysis, feature['hole_index'], data)
+    # An unsupported selection must not trigger tool selection or a native capture.
+    require(matched.get('ok') is True and matched.get('rows'),
+            'No complete selected hole chain: '+str(matched.get('errors')))
+    require(matched.get('feature', {}).get('id') == feature['id']
+            and feature['id'] == 'H_%03d' % feature['hole_index'], 'Inconsistent hole identity')
     hole = analysis['holes'][feature['hole_index']-1]
+    require(feature.get('seed_face_tags') == hole['face_tags'], 'Inconsistent hole wall selection')
     chosen, decisions = select_rows(matched, data, hole)
     scope_id = scope_id or 'automatic:' + feature['id']
     body = next(x for x in part.Bodies if int(x.Tag) == analysis['body_tag'])

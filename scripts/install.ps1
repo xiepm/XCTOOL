@@ -4,9 +4,9 @@ $ErrorActionPreference='Stop'
 $source=Split-Path -Parent $PSScriptRoot
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
 if (-not $Destination) {
-    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_094'
+    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_097'
     if($Destination -notmatch '^[A-Za-z]:[\\/][A-Za-z0-9_.\\/-]{1,66}$'){
-        $Destination=Join-Path $env:SystemDrive ('XC_NX_094_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
+        $Destination=Join-Path $env:SystemDrive ('XC_NX_097_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
     }
 }
 $Destination=[IO.Path]::GetFullPath($Destination)
@@ -53,6 +53,13 @@ foreach($f in 'NXBIN/ugraf.exe','NXBIN/run_journal.exe','NXBIN/nxpythonldr.dll',
 Write-Host "NX 2412  $NxRoot"
 Write-Host "XCTOOL   $Destination"
 $payload=Join-Path $source 'payload.sha256'
+$start=Join-Path $Destination 'StartNX.cmd'
+$shortcut=$null
+if(!$Isolated){
+    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.9.7.lnk'
+    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    if((Test-Path -LiteralPath $shortcut) -and $link.TargetPath -ne $start){throw "已有同名快捷方式：$shortcut"}
+}
 $python=Join-Path $Destination 'runtime/python/python.exe'
 $old=$null
 if(Test-Path -LiteralPath $Destination){
@@ -78,7 +85,6 @@ if($Isolated -or !$userDir){
 } elseif($old -and $old.OwnVariable -and $old.UserDir -eq $userDir){ $own=$true }
 [void][IO.Directory]::CreateDirectory($userDir)
 & (Join-Path $Destination 'scripts/register.ps1') -NxUserDir $userDir
-$start=Join-Path $Destination 'StartNX.cmd'
 $launcher=@'
 @echo off
 setlocal
@@ -87,12 +93,8 @@ set "UGII_BASE_DIR=@NXBASE@"
 start "" "%UGII_BASE_DIR%\NXBIN\ugraf.exe"
 '@
 [IO.File]::WriteAllText($start,$launcher.Replace('@USERDIR@',$userDir).Replace('@NXBASE@',$NxRoot),[Text.Encoding]::Default)
-$shortcut=$null
 if(!$Isolated){
     if($own){[Environment]::SetEnvironmentVariable('UGII_USER_DIR',$userDir,'User')}
-    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.9.4.lnk'
-    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-    if((Test-Path -LiteralPath $shortcut) -and $link.TargetPath -ne $start){throw "已有同名快捷方式：$shortcut"}
     $link.TargetPath=$start
     $link.WorkingDirectory=$Destination
     $link.IconLocation="$NxRoot\NXBIN\ugraf.exe,0"

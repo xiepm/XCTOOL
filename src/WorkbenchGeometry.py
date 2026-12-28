@@ -1,5 +1,6 @@
 """Snapshot auxiliary XC CAM geometry, never a machining-quality acceptance."""
 import math
+from WorkbenchProcess import identity
 
 ROLE='XC_BLIND_CAP_ROLE'
 OWNER='XC_BLIND_CAP_OPERATION'
@@ -89,7 +90,7 @@ def _solid_bindings(part,ops,nx,uf):
             source=items[0]
         finally:builder.Destroy()
         guard.validate_binding(op,body,source,proof,uf)
-        found[key].append(str(op.Name))
+        found[key].append(identity(op))
         result[int(op.Tag)]=dict(id=key,target_tag=int(body.Tag),source_tag=int(source.Tag),
             geometry_hash=proof['geometry_hash'],source_hash=proof['source_hash'],part_sets=sets)
     for key,(_,proof) in registry.items():
@@ -121,10 +122,10 @@ def collect(part,ops,nx,uf):
     positions={}
     guarded=check_guards(part,ops,nx,uf,positions=positions)
     for op in ops:
-        record=dict(tag=int(op.Tag),name=str(op.Name))
+        record=dict(tag=int(op.Tag),name=identity(op))
         if int(op.Tag) in positions:record['open_step']=positions[int(op.Tag)]
         if int(op.Tag) in guarded:record['pre_drill_solid']=guarded[int(op.Tag)]
-        if str(op.Name) in owners:record['cap_part_sets']=_sets(op,part.CAMSetup)
+        if identity(op) in owners:record['cap_part_sets']=_sets(op,part.CAMSetup)
         tool=op.GetParent(nx.CAM.CAMSetup.View.MachineTool)
         source=_attribute(tool,'XC_TOOL_SOURCE_ID') if tool else None
         if source and type(op).__name__ in ('FaceMilling','PlanarMilling'):

@@ -1,6 +1,29 @@
 """Additional coupons with modelled entry chamfers for verified original drill sequences."""
 from pathlib import Path
 import json,sys,hashlib
+
+# Route existing coupon files before importing any checkout-specific geometry
+# or drilling code. The portable queue imports only its selected release.
+if __name__ == '__main__' and sys.argv[1:2] == ['--archive']:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import template_archive
+    raise SystemExit(template_archive.main(sys.argv[2:]))
+
+if __name__ == '__main__' and sys.argv[1:2] == ['--history']:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import template_history
+    raise SystemExit(template_history.main(sys.argv[2:]))
+
+if __name__ == '__main__' and sys.argv[1:2] == ['--ledger']:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import template_ledger
+    raise SystemExit(template_ledger.main(sys.argv[2:]))
+
+if __name__ == '__main__' and sys.argv[1:2] == ['--portable']:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import template_portable
+    raise SystemExit(template_portable.main(sys.argv[2:]))
+
 import FeatureCoupons as fc
 from CouponSuites import selections
 import WorkbenchCsvDrills as dr

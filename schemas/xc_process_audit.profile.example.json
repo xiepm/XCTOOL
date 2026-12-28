@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "production_release": false,
+  "part": "SYNTHETIC_SAMPLE",
+  "operations": [
+    {
+      "id": "DEMO_PROFILE",
+      "label": "DEMO_PROFILE（合成轮廓示例）",
+      "record": {
+        "name": "DEMO_PROFILE",
+        "kind": "flat",
+        "builder": "VolumeBased25DMillingOperationBuilder",
+        "subtype": "PROFILE",
+        "tool": "DEMO_END_MILL",
+        "tool_id": "virtual:profile",
+        "d": 6,
+        "radius": 0,
+        "stepdown": 0.3,
+        "stepover_mode": "3",
+        "stepover": 3,
+        "stepover_percent": 50,
+        "profile_depth_mode": 1
+      },
+      "native": [
+        {
+          "id": 270,
+          "value": 4
+        },
+        {
+          "id": 272,
+          "value": 70
+        },
+        {
+          "id": 273,
+          "value": 50
+        },
+        {
+          "id": 300,
+          "value": 5
+        },
+        {
+          "id": 336,
+          "value": 0.3
+        },
+        {
+          "id": 7390,
+          "value": 1
+        }
+      ],
+      "unresolved": [],
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": [
+          "合成示例，名义步距与分层设置仅供复核，实刀及工况待核，禁止上机。"
+        ],
+        "sources": [],
+        "ranges": {},
+        "derived": {},
+        "recommendation": null
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "errors": 0,
+    "review": 1,
+    "references": 0,
+    "native": 6,
+    "unread": 0
+  }
+}

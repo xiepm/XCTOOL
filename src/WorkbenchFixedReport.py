@@ -25,6 +25,34 @@ def describe(name):
     return REGIONS.get(key,'定心' if key.endswith('_01') else '钻孔')
 
 
+def checked_axes(names,entries,operations,parametric,model):
+    # Keep the original stop condition and surface the native per-operation reason.
+    axes={}
+    failures=[]
+    for name in names:
+        motion=operations[name]
+        ev=entries[name]
+        target=ev.get('axis') or ev.get('segment',{}).get('axis') or ((0,0,1) if parametric else ())
+        actual=motion.get('axis')
+        issues=[]
+        try:
+            axes[name]=setup_label(target,model)
+            setup_label(actual)
+            if math.dist(target,actual)>=2.e-6:
+                issues.append('装夹方向与刀轴不一致')
+        except (ValueError,TypeError,OverflowError):
+            issues.append('装夹方向或刀轴无效')
+        if type(motion.get('points')) is not int or motion['points']<=0:
+            issues.append('无有效刀位点')
+        if motion.get('clear') is not True:
+            issues.append(str(motion.get('error') or '刀位净空尚未证实'))
+        if issues:
+            failures.append(name+' · '+'、'.join(issues))
+    if failures:
+        raise ValueError('刀路复核未通过（%d 道）'%len(failures)+'；'.join(failures))
+    return axes
+
+
 def summarize(folder,plan,state,info):
     from WorkbenchCurrent import source_entries,require
     model=((plan or {}).get('process_lookup') or {}).get('context',{}).get('machine')
@@ -45,19 +73,15 @@ def summarize(folder,plan,state,info):
     require(min(ids)>0 and len(set(ids))==len(ids),'刀号重复或未绑定')
     virtual=sum(k.startswith('virtual:') or t.get('inventory')=='virtual' for k,t in tools.items())
     custom=sum(t.get('inventory')=='CUSTOM_UNVERIFIED' for t in tools.values())
+    axes=checked_axes(names,entries,raw['motion']['operations'],parametric,model)
     changes=0
     steps=[]
     setups=[]
     for name in names:
         ev=entries[name]
         tool=tools[ev['tool']]
-        motion=raw['motion']['operations'][name]
-        axis=setup_label(motion['axis'])
         number=int(tool['parameters']['TlNumberBuilder'])
-        intended=ev.get('axis') or ev.get('segment',{}).get('axis') or ((0,0,1) if parametric else ())
-        require(motion['clear'] and motion['points']>0 and math.dist(intended,motion['axis'])<2.e-6,
-                '装夹方向或刀位不一致')
-        axis=setup_label(intended,model)
+        axis=axes[name]
         if not setups or setups[-1]!=axis:setups.append(axis)
         if steps and steps[-1]['number']!=number:changes+=1
         region=describe(name)
@@ -110,6 +134,38 @@ def summarize(folder,plan,state,info):
                 blank_mm3=blank,nominal_mm3=nominal,ipw_mm3=measured)
 
 
+def display(c,info):
+    """Present bilingual titles without replacing receipt keys or manufacturing data."""
+    if not c:return c
+    labels=info.get('labels') or {}
+    fixtures={n:g['label'] for g in info.get('stations',[]) for n in g['operations']}
+    rows=[]
+    for q in c.get('steps',()):
+        name=q['name']
+        title=labels[name]+' · '+name if name in labels else name
+        axis=fixtures[name]+' · '+q['axis'] if name in fixtures else q['axis']
+        rows.append(dict(q,name=title,axis=axis))
+    return dict(c,steps=rows)
+
+
+def stock_notice(c):
+    """Keep the raw counts visible even after a local edge check clears a point."""
+    checks=c.get('checks') or []
+    if not checks or not any(q.get('stock') or q.get('missing') or q.get('boundary_or_nonmanifold_edges') for q in checks):
+        return ''
+    result=['%.2f mm 档 %d / %d / %d'%(q['offset_mm'],q['stock'],q['missing'],q['boundary_or_nonmanifold_edges'])
+            for q in checks]
+    return '原始余料 / 疑似缺料 / 异常边 · '+'　'.join(result)
+
+
+def verdict(c):
+    if not c['simulation_clear']:return '待复核'
+    if stock_notice(c):
+        return '局部边界复核通过，保留原始偏差' if c.get('edge_validated') and not any(
+            q['boundary_or_nonmanifold_edges'] for q in c['checks']) else '原始偏差待核'
+    return '仿真检查通过'
+
+
 def lines(c):
     holes=c['passages']
     b=c['initial_stock']
@@ -150,14 +206,14 @@ def html(c):
     checks=table(['采样偏移','采样面','探测点','补前残料','补后残料','疑似缺料','网格异常边'],
         [('%g mm'%q['offset_mm'],q['face_count'],q['sample_count'],n,q['stock'],q['missing'],
           q['boundary_or_nonmanifold_edges']) for n,q in zip(b,c['checks'])])
-    tools=table(['方向','工序','加工区域','刀号','刀具','实际建模直径 mm','切削长度 mm','NX 预计 min'],
+    tools=table(['装夹和方向','工序及原编号','加工区域','刀号','刀具','实际建模直径 mm','切削长度 mm','NX 预计 min'],
         [(v['axis'],v['name'],v['region'],'T%d'%v['number'],v['tool'],'%g'%v['diameter_mm'],'%.2f'%v['length_mm'],'%.2f'%v['nx_minutes'] if v.get('nx_minutes') else '未查') for v in c['steps']])
     bore=table(['孔位','模型直径 mm','网格净通径 mm','径向判据 mm','贯通'],
         [(h['feature_id'],'%g'%h['diameter_mm'],'%.4f'%h['clear_diameter_mm'],h['radial_margin_mm'],
           '通过' if h['passed'] else '待检查')for h in c['passages']])
     if (c.get('edge_review') or {}).get('detail_sha256'):
         checks+='<p>以上为原始偏移探测。临近窄壁时，另核对测线两侧实体、在制品网格与工件最近面的距离。范围限于本批测点。 <a href="cleanup/edge_review.json">逐点复核记录</a></p>'
-    status='当前工程仿真检查通过' if c['simulation_clear'] else '有项目待复核'
+    status=verdict(c)
     preview=''.join('<p>'+escape(s)+'</p>' for s in lines(c))
     mode='NX 原生参数化加工' if c['scope']=='parametric_region_simulation' else '固定轴支架'
     return f"""<section><b>{status}　·　{mode}</b>{preview}

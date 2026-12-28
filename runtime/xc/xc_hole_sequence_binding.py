@@ -101,11 +101,33 @@ def _sealed(value):
     return value
 
 
+def _entry_rows(native,rows):
+    """The independent adapter must account for every physical source row."""
+    steps=native.get('steps') if isinstance(native,dict) else None
+    _require(isinstance(steps,list) and len(steps)==len(rows)==len(ROW_LINES),
+             'INCOMPLETE_NATIVE_CHAIN','one entry step per original source row')
+    for i,(step,row) in enumerate(zip(steps,rows)):
+        _require(isinstance(step,dict) and 'derived_from' not in step,
+                 'INVALID_ENTRY_STEP','original entry step required')
+        _same(step.get('index'),i,'native entry order')
+        _same(step.get('source_row'),row,'native entry source row')
+
+
 def _check(prepared):
     _require(isinstance(prepared,dict) and prepared.get('schema')==SCHEMA,'INVALID_BINDING','schema')
     _same(prepared.get('binding_sha256'),_digest({k:v for k,v in prepared.items() if k!='binding_sha256'}),'binding digest')
     _require(prepared.get('ready') is True and len(prepared.get('specs',[]))==3,'BINDING_BLOCKED','no partial prefix execution')
     entry.assert_plan(prepared['entry_plan'])
+    rows=[s['source_row'] for s in prepared['steps']]
+    _entry_rows(prepared['entry_plan'],rows)
+    ids=[row['id'] for row in rows]
+    _same(prepared['source_row_ids'],ids,'prepared row identities')
+    _same([s['source_row_id'] for s in prepared['specs']],ids,'spec source order')
+    for i,(step,spec) in enumerate(zip(prepared['steps'],prepared['specs'])):
+        _same([step['index'],step['row_id'],step['spec_id'],step['ready']],
+              [i,ids[i],spec['id'],True],'source step binding')
+        _same(spec['entry_index'],i,'adapter step index')
+        _same(spec['depends_on'],[prepared['specs'][i-1]['id']] if i else [],'source row dependencies')
 
 
 def make_scope(analysis,graph,*,scope_id,part_path):
@@ -229,6 +251,7 @@ def plan(matched,*,analysis,graph,feature_id,scope,geometry_capture,source_bytes
         native=entry.plan(source_bytes=source_bytes,source_path=source_path,library_bytes=library_bytes,library_path=library_path,
             row_ids=out['source_row_ids'],tool_ids=[by_id[r['id']]['tool_id'] for r in rows],library_binding=library_binding,
             geometry=qualified,templates=templates,reference_policy=reference_policy)
+        _entry_rows(native,rows)
         specs=[]
         for i,(row,ns) in enumerate(zip(rows,native['steps'])):
             selection=by_id[row['id']]
@@ -365,6 +388,8 @@ def finalize(prepared,*,context,created,readbacks,clsf_texts,native_verification
         _require(check.get('path_unchanged') is True and check.get('native_path_valid_after') is True,
             'NATIVE_PATH_CHANGED','path must remain valid after verification')
     receipt=entry.finalize(prepared['entry_plan'],readbacks=readbacks,clsf_texts=clsf_texts,native_verification=native_verification)
+    _same([s['source_row_id'] for s in receipt['stages']],prepared['source_row_ids'],'receipt source order')
+    _same([s['name'] for s in receipt['stages']],program_order,'receipt operation order')
     return dict(ok=True,binding_sha256=prepared['binding_sha256'],entry=receipt,
         created=copy.deepcopy(created),program_order=copy.deepcopy(program_order),
         source_row_ids=copy.deepcopy(prepared['source_row_ids']),original_equivalence_verified=False,

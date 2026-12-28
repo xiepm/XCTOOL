@@ -53,16 +53,19 @@ def source_table(role,q):
 def catalog(cfg, bound):
     """Index original files once per plan. Do not cache stale lookup results."""
     index, sources, skipped = {}, [], []
+    selected={}
     for role in ('frame','hole','shape'):
+        requested=Path(bound[role]['path']) if role in bound else None
         starts = [(xc.INSTALLED_ROOT,'installed::'),(cfg.REFERENCE_ROOT,'')]
         if role!='shape':starts.append((xc.SUPPLEMENT_ROOT,'supplement::'))
         for root,prefix in starts:
             for p in sorted((root/cfg.FOLDERS[role]).glob('*.csv')):
                 try:
                     q=xc.item(cfg,role,prefix+p.stem)
+                    if requested==Path(q['path']):selected[role]=q
                     ident=role,q['sha256']
                     if ident in index:
-                        index[ident][0]['aliases'].append(str(p))
+                        index[ident][0]['aliases'].append(q['path'])
                         continue
                     table=source_table(role,q)
                     meta=dict(role=role,path=q['path'],sha256=q['sha256'],name=q['name'],
@@ -75,8 +78,24 @@ def catalog(cfg, bound):
                     skipped.append(dict(path=str(p),error=str(ex)[:240]))
     for role,ref in bound.items():
         checked(ref)
-        if role!='tool_library' and (role,ref['sha256']) not in index:
+        if role=='tool_library':continue
+        key=role,ref['sha256']
+        if key not in index:
             raise ValueError('所选模板未成功建索引 '+ref['path'])
+        # An equal digest is not evidence that this path was enumerated in
+        # this role. Preserve the explicitly selected entry all the way to NX.
+        q=selected.get(role)
+        if not q or any(ref[k]!=q[k] for k in ('sha256','selection_key','origin','name','version') if k in ref):
+            raise ValueError('所选模板与目录条目不符 '+ref['path'])
+        meta=index[key][0]
+        if q['path']!=meta['path']:
+            if (q['path'] not in meta['aliases'] or q['name']!=meta['name'] or q['version']!=meta['version']
+                    or checked(q)!=checked(meta)):
+                raise ValueError('所选模板别名与原表不符 '+ref['path'])
+            meta['aliases'].remove(q['path'])
+            meta['aliases'].append(meta['path'])
+            meta.update(path=q['path'],origin=q['origin'])
+            index[key]=(meta,source_table(role,q))
     return index,dict(sources=sources,skipped=skipped,files=sum(1+len(m['aliases']) for m in sources),
                       unique=len(index),rows=sum(m['rows'] for m in sources))
 
@@ -88,9 +107,15 @@ def compatible(meta, bound, context):
     known=fixtures(context.get('fixture') or selected)
     expected=fixtures(meta['name'])
     if expected and (not expected<=known or known-expected-{'胶'}):return '装夹条件不一致'
-    mat=strategy.expected_material(meta) if context.get('material') else family(meta['name'])
-    material=context.get('material') or selected
-    if mat and (mat!=strategy.material(material) or ('钢' in material and '铝' in material)):
+    mat=strategy.expected_material(meta)
+    if context.get('material'):
+        material=context['material']
+        families={strategy.material(material)}
+        if '钢' in material and '铝' in material:families={'钢','铝'}
+    else:
+        families={strategy.expected_material(dict(name=Path(v['path']).stem))
+                  for k,v in bound.items() if k!='tool_library'}-{''}
+    if mat and families!={mat}:
         return '材料组不同或未知'
     if meta['library'] and meta['library']!=Path(bound['tool_library']['path']).stem:return '刀库不同'
     return ''
@@ -184,13 +209,138 @@ def selected_tier(item,table,r):
                and c.get('source',{}).get('line')==item.get('block_line') for c in m.get('candidates',[])):
             return 'P1'
         block=next((b for b in table['blocks'] if b['source']['line']==item.get('block_line')),None)
-        if block and all(seg['diameter_range'][1]>0 for seg in block['segments']):return 'P1'
+        if block and block['segments'] and all(seg['diameter_range'][1]>0 for seg in block['segments']):return 'P1'
         return 'P2'
     block=next((b for b in table['blocks'] if b['source']['line']==item.get('block_line')),None)
     if block:
         cond=block.get('recognition',{})
         if block.get('subtype') or cond.get('color') or cond.get('attribute_title'):return 'P1'
     return 'P2'
+
+
+def _recorded_chain(plan,item,block):
+    """A complete block from a different feature is still the wrong block."""
+    hole=item['role']=='hole'
+    field='original_hole_matches' if hole else 'automatic_strategy_matches'
+    if field not in plan:return False  # Standalone previews can supply only physical rows.
+    key=item['feature_id']
+    witness=plan[field].get(key) or {}
+    if hole:
+        selected=(witness.get('selected_block') or {}).get('id')
+        feature=witness.get('feature') or {}
+        original=witness.get('rows',[])
+        identity=(feature.get('id')==key and feature.get('segments') and witness.get('source_identity_verified') is True
+                  and witness.get('ok') is True and witness.get('original_winner_id')==selected
+                  and all(s.get('face_tag') in item['face_tags'] for s in feature['segments']))
+    else:
+        selected=witness.get('selected_block_id')
+        original=[r for r in witness.get('candidates',[]) if r.get('selected')]
+        identity=witness.get('feature_id')==key
+    if (not identity or witness.get('status')!='matched' or selected!=block['id']
+            or item.get('block') not in (None,block['name'])
+            or witness.get('source',{}).get('sha256')!=block['source']['sha256']
+            or ('path' in witness['source'] and Path(witness['source']['path'])!=Path(block['source']['path']))
+            or len(original)!=len(item['rows']) or any(
+                'derived_from' in row or row.get('block_id')!=selected or row.get('id')!=preview.get('id')
+                or row['source'].get('sha256')!=block['source']['sha256']
+                or ('path' in row['source'] and Path(row['source']['path'])!=Path(block['source']['path']))
+                or row['source']['line']!=preview['line']
+                or row['source'].get('row_sha256')!=preview.get('row_sha256')
+                for row,preview in zip(original,item['rows']))):
+        raise ValueError('原始匹配与工序链不符，第 %d 行'%block['source']['line'])
+    return True
+
+
+def _hole_preview(plan,item,rows,library,*,segment_tag=None):
+    """Do not let rebuilding a row from the source silently heal a damaged preview."""
+    import xc_template_match as tm
+    if len(item['rows'])!=len(rows):raise ValueError('原孔预览工序链不完整')
+    for row,prev in zip(rows,item['rows']):
+        library.check_preview(prev)
+        if ('derived_from' in prev or any(prev.get(k)!=v for k,v in tm._row(row).items())
+                or prev.get('csv_sha256',row['source']['sha256'])!=row['source']['sha256']
+                or prev.get('parameter_source',row['fields'])!=row['fields']):
+            raise ValueError('原孔预览行、工序或参数不符')
+        if segment_tag is not None and (prev.get('segment_face_tag')!=segment_tag or prev.get('tool_status')!='named'):
+            raise ValueError('两段孔上段面或刀具未绑定')
+        if segment_tag is not None or 'template_inventory' in plan:
+            if (prev.get('nx_subtype_verified') is not True or 'tool_status' not in prev
+                    or prev.get('native_template_sha256')!=plan['template_inventory']['templates'][prev['template']]['sha256']):
+                raise ValueError('原孔预览缺少原生模板或刀具证据')
+
+
+def _hole_origin(plan,item,ref,table,line,library):
+    """Replay the original source match before using a dedicated hole adapter."""
+    import xc_hole_matching as hm,xc_template_match as tm
+    key=item['feature_id']
+    bound=plan['workbench_binding']
+    cfg=plan['config']
+    tags=item['face_tags']
+    for v in (cfg,bound):
+        if any(not isinstance(t,dict) or t.get('face_tag') in tags or not t.get('face_tag')
+               for t in v.get('hole_intents',[])):
+            raise ValueError('该孔已有单独工艺意图，禁止用普通孔链替代')
+    if (bound['resources']['hole']!=ref or bound['resources']['tool_library']!=library.ref
+            or cfg.get('automatic_sources',bound['resources'])!=bound['resources']
+            or item.get('threads')!=[] or 'derived_from' in item):
+        raise ValueError('孔表、刀库或加工意图与原始匹配不符')
+    original=plan['original_hole_matches'][key]
+    feature=hm.replay_feature_from_analysis(plan['analysis'],original)
+    fresh=hm.match_hole(feature,source_profile=dict(ref,units='mm'),selection_policy='source_order')
+    if feature['id']!=key or fresh!=original:
+        raise ValueError('原孔段、条件或候选集合已变化，请重新匹配')
+    if item['kind'] in ('through_bore','blind_bore'):
+        if (item['status']!='matched' or fresh['status']!='matched' or item.get('source')!=ref
+                or item.get('block_line')!=line or fresh['selected_block']['source']['line']!=line
+                or not _recorded_chain(plan,item,fresh['selected_block'])):
+            raise ValueError('原孔表选中块或工序链不符')
+        return _hole_preview(plan,item,fresh['rows'],library)
+    if fresh['status']!='unknown' or not any(c['source']['line']==line and c['status']=='unknown' for c in fresh['candidates']):
+        raise ValueError('待核孔没有对应的原始候选')
+    if item['kind']=='stepped_through_bore':
+        params,=[o['parameters'] for g in item['nx_features'] if set(g['face_tags'])==set(tags)
+                 for o in g['observations'] if o['mode']=='Parametric' and o['type']=='STEP2HOLE']
+        if params['errors']:raise ValueError('NX 两段孔原生属性读取不完整')
+        values=params['values']
+        # Do not infer a depth convention from STEP2HOLE. Both depths and
+        # their sums are proved by the source adapter against the annulus.
+        sizes=[values[k] for k in ('DIAMETER_1','DIAMETER_2') if k in values]
+        if sizes and (len(sizes)!=2 or not all(type(x) in (int,float) and math.isfinite(x) for x in sizes)
+                      or math.dist(sorted(sizes),sorted(s['diameter_mm'] for s in feature['segments']))>=1.e-6):
+            raise ValueError('NX 两段孔直径与实测孔段不符')
+    if item['kind']=='stepped_through_bore' and table['version']==4:
+        preview=tm._counterbore_preview(fresh,ref)
+        if not preview:raise ValueError('两段孔缺少逐段及累计深度核对')
+        block,rows,filters=preview
+        if (item['status']!='dimension_candidate' or item.get('execution_ready') is not False
+                or item.get('block_line')!=line or block['source']['line']!=line or item.get('block')!=block['name']
+                or item.get('segment_filters')!=filters):
+            raise ValueError('两段孔预览块、深度或原工序链不符')
+        _hole_preview(plan,item,rows,library,segment_tag=feature['segments'][0]['face_tag'])
+    elif (item['status']!='unknown' or item.get('block_line') is not None or item.get('block') is not None
+          or item['rows'] or 'segment_filters' in item):
+        raise ValueError('待核孔的初筛记录不能包含其他工序')
+
+
+def _frame_overlap(result):
+    """Only the selected file owns the recorded source-order tie break."""
+    for face in result.get('face_matches',()):
+        possible=[c for c in face['evaluations'] if c['status']!='no_match']
+        preferred=[c for c in possible if c['conditional']] or possible
+        if len(preferred)!=1 or preferred[0]['block_id']!=result['selected_block_id']:return True
+    return False
+
+
+def _shape_selector(item,fields,faces):
+    color=fields['face_color']
+    surface=fields['process_type']=='605'
+    if (not color.isdigit() or fields['face_attribute'] or not item['face_tags']
+            or surface!=(item['kind']!='face_selector')):return False
+    for tag in item['face_tags']:
+        face=faces.get(tag,{})
+        if type(face.get('color'))!=int or face['color']!=int(color):return False
+        if surface and (type(face.get('uf_type'))!=int or face['uf_type']==22):return False
+    return True
 
 
 def other_rows(item,meta,table,frame,hole,analysis,faces):
@@ -202,27 +352,33 @@ def other_rows(item,meta,table,frame,hole,analysis,faces):
         f=frame.get(key)
         if not f or f['kind']!=kind or kind not in ('rounded_rectangular_pocket','open_pocket',
                 'closed_pocket','capsule_slot','through_capsule_slot','through_slot'):return None
+        if not f.get('seed_face_tags') or set(f['seed_face_tags']+f['side_face_tags'])!=set(item['face_tags']):return None
         m=tm._frame_match(analysis,f,table)
-        if m['status']!='matched':return None
+        if m['status']!='matched' or _frame_overlap(m):return None
         block=next(b for b in table['blocks'] if b['id']==m['selected_block_id'])
         rows=[tm._row(t) for t in m['candidates'] if t.get('selected')]
     elif item['role']=='hole':
-        if key not in hole or kind not in ('blind_bore','through_bore','cone_bottom_bore'):return None
+        families={'blind_bore':15,'through_bore':11,'cone_bottom_bore':12}
+        if key not in hole or item.get('threads') or kind not in families:return None
+        if kind=='through_bore':
+            from xc_feature_coverage import recorded_axial_issue, axial_diagnostics
+            # A second table cannot turn a rejected shoulder fragment into a bore.
+            if recorded_axial_issue(item) or axial_diagnostics([item],analysis):return None
         f=hm.feature_from_analysis(analysis,hole[key])
+        if (f['id']!=key or f['family']!=families[kind] or f['source'].get('conical_entry')
+                or any(s['face_tag'] not in item['face_tags'] for s in f['segments'])):return None
         m=hm.match_hole(f,source_profile=dict(path=meta['path'],sha256=meta['sha256'],units='mm'),
-                        selection_policy='source_order')
+                        selection_policy='strict')
         if m['status']!='matched':return None
         block=m['selected_block']
         rows=[tm._row(t) for t in m['rows']]
+        # Legacy localized subtype labels include tapping and thread milling.
+        # Their process codes still require intent and a dedicated primary chain.
+        if any(t['process_type'] in ('15','16') for t in rows):return None
     else:
         if kind not in ('freeform_region','surface','face_selector'):return None
-        def qualifies(fields):
-            color=fields['face_color']
-            return color.isdigit() and not fields['face_attribute'] and all(
-                faces[tag].get('color')==int(color) for tag in item['face_tags']) and (
-                fields['process_type']=='605' if kind!='face_selector' else fields['process_type']!='605')
-        rows=[tm._row(t) for t in table['rows'] if qualifies(t['fields'])]
-        if not rows:return None
+        rows=[tm._row(t) for t in table['rows'] if _shape_selector(item,t['fields'],faces)]
+        if len(rows)!=1:return None
         block=dict(source=dict(line=rows[0]['line']),name=rows[0]['name'])
     if rows:return block['name'],block['source']['line'],rows
 
@@ -233,8 +389,10 @@ def filters(item,d,table):
     if kind=='stepped_through_bore':
         import xc_hole_matching as hm
         seg=d.get('axial_segments',[])
+        if (len(seg)<2 or any(type(s.get(k)) not in (int,float) or not math.isfinite(s[k]) or s[k]<=0
+                              for s in seg for k in ('diameter','depth'))):return
         for b in table.get('blocks',[]):
-            if b.get('family')!=13 or len(b.get('segments',[]))!=len(seg):continue
+            if not b.get('row_lines') or b.get('family')!=13 or len(b.get('segments',[]))!=len(seg):continue
             total=0.
             for s,rule in zip(seg,b['segments']):
                 total+=s['depth']
@@ -255,7 +413,7 @@ def filters(item,d,table):
             # No raw slope available. Never substitute degrees for the source scalar.
             return
         for b in table['blocks']:
-            if f['family']!=b['family'] or fm._conditional(b['recognition']):continue
+            if not b.get('row_lines') or f['family']!=b['family'] or fm._conditional(b['recognition']):continue
             if fm._state(fm._dimension_checks(f,b))=='match':yield b
 
 
@@ -288,8 +446,177 @@ def edge_candidates(transitions,faces,rules,native):
                    size_mm=t['size_mm'],trimmed=t['trimmed'],level='P4' if ok else 'P5',
                    stages=stages if ok else [],execution_ready=False)
 
+def _direct_pockets(plan,frame,lib,others):
+    """Check measured wide pockets against both the exact table and the NX face set."""
+    import WorkbenchCsvPocket as pocket
+    try:
+        h=frame['sha256']
+        checked(frame)
+        checked(lib)
+        faces={f['tag']:f for f in plan['analysis']['faces']}
+        if not 1<=len(others)<=8:return False
+        for match in others:
+            k=match['block_line'];rows=match['rows'];d=match['descriptor']
+            if (match['kind']!='rounded_rectangular_pocket' or match['status']!='matched'
+                    or not pocket.wide_line(h,k) or not pocket.wide_steps(h,k,rows,d)
+                    or len(set(match['face_tags']))!=len(match['face_tags']) or len(match['face_tags'])!=9
+                    or tuple(a['process_type'] for a in rows)!=pocket.block_map(h)[k]
+                    or any(a['line']!=k+8+i or not a['tool_id'].startswith(lib['sha256']+':')
+                           or a['nx_subtype_verified'] is not True for i,a in enumerate(rows))):
+                return False
+            floor,=d['seed_face_tags']
+            if set(match['face_tags'])!={floor,*d['side_face_tags']}:return False
+            pocket.wide_native(plan,dict(dimensions=d,face_tags=match['face_tags']),faces[floor])
+        return True
+    except (AttributeError,IndexError,KeyError,OSError,TypeError,ValueError,ArithmeticError):
+        return False
+
+
+def _net_frame_top(plan,bound,item,others):
+    """Only qualify the measured top of a finished-size slot or closed-pocket blank."""
+    import WorkbenchCsvCycles as cycles
+    import WorkbenchCsvPocket as pocket
+    cfg=plan['config'];setup=cfg['setup_binding'];a=plan['analysis']
+    frame=bound.get('frame')
+    if not frame:return False
+    h=frame.get('sha256')
+    if h in (pocket.MAIN_TABLE,pocket.slot.TABLE):
+        if not pocket.selected_main(bound['tool_library'],h):return False
+    else:
+        # A directly bound V6 table uses its own exact library. Never apply the
+        # separate demo/main-library override policy to this case.
+        import WorkbenchCsvFrame as cf
+        lib=bound.get('tool_library',{})
+        if (h not in cf.FRAME6 or lib.get('sha256')!=pocket.TABLES[h]
+                or plan.get('workbench_binding',{}).get('resources')!=bound
+                or cfg.get('automatic_sources')!=bound
+                or plan.get('feature_coverage',{}).get('geometry_review',{}).get('unresolved_ids')
+                or not _direct_pockets(plan,frame,lib,others)):return False
+    if (cfg.get('automatic_sources',bound)!=bound or
+        any(v.get('source')!=frame or v.get('role')!='frame' for v in [item,*others]) or
+        item.get('descriptor',{}).get('seed_face_tags')!=item['face_tags'] or
+        cfg.get('mcs_origin')!=[0.,0.,0.] or setup.get('mcs_origin')!=cfg['mcs_origin'] or
+        not a.get('part_tag') or setup.get('part_tag')!=a['part_tag'] or
+        not a.get('body_tag') or setup.get('body',{}).get('tag')!=a['body_tag'] or
+        not all(type(cfg.get(k)) in (int,float) and cfg[k]==0. for k in ('stock_top','stock_side','stock_bottom')) or
+        not all(type(v) in (int,float) for v in setup['blank']['offsets'].values()) or
+        not cycles.net_block(plan)):return False
+    if frame['sha256']==pocket.slot.TABLE:
+        return len(others)==1 and others[0]['kind']=='through_capsule_slot'
+    return all(q['kind']=='rounded_rectangular_pocket' for q in others)
+
+def _plate_binding(plan,rows):
+    """Reconcile the selected target, datum and captured stock on one independent setup."""
+    import WorkbenchCsvBores as bores
+    if not rows or any(r['kind'] not in ('countersunk_through_bore','stepped_through_bore') for r in rows):
+        return
+    binding=plan['workbench_binding'];a=plan['analysis'];setup=plan['config']['setup_binding']
+    h=binding['resources']['hole']['sha256']
+    bodies=a['bodies']
+    active,=[v for v in bodies if v['solid'] and not v['blanked']]
+    if (len({v['tag'] for v in bodies})!=len(bodies) or setup['part_tag']!=a['part_tag']
+            or not active['tag']==a['body_tag']==setup['body']['tag']):
+        raise ValueError('孔板与装夹的工件实体不一致')
+    rear=h in bores.pilot.REAR
+    if rear:
+        stock=binding.get('prebore') or {}
+        common={'name','bounds'}
+        if (setup['blank'] is not None or len(bodies)!=2
+                or sum(v['solid'] and v['blanked'] for v in bodies)!=1
+                or stock.get('name')!=bores.pilot.MARKER or not bores.pilot.same(stock['bounds'],a['bounds'])
+                or set(stock)!=(common|({'holes'} if len(rows)>1 else {'diameter','center_xy'}))):
+            raise ValueError('反面加工需要唯一隐藏预钻实体，不能叠加自动块或混用单孔与多孔毛坯')
+        openings=bores.pilot.openings(stock)
+        if len(openings)!=len(rows) or any(set(q)!={'diameter','center_xy'} for q in openings):
+            raise ValueError('预钻毛坯与工件孔数或孔位数据不符')
+    elif binding.get('prebore') is not None:
+        raise ValueError('正面净板不能替用反面预钻毛坯')
+    if any(r['kind']!='countersunk_through_bore' for r in rows):return
+    top,=[q for q in plan['process_lookup']['items'] if q['kind']=='exterior']
+    datum,=[m for m in plan['template_matches'] if m['feature_id']==top['feature_id']]
+    if (top.get('source') or top['stages'] or top.get('level')!='REF' or top.get('state')!='reference'
+            or 'derived_from' in datum or len(top['face_tags'])!=1 or datum['face_tags']!=top['face_tags']):
+        raise ValueError('孔板基准面不唯一或已变化')
+    if rear:unbound=set(range(len(openings)))
+    for row in rows:
+        feature=plan['original_hole_matches'][row['feature_id']]['feature']
+        mouth=feature['source']['conical_entry']
+        if [mouth['top_face_tag']]!=top['face_tags']:
+            raise ValueError('各孔的入口面必须是本次工件的同一顶面')
+        if rear:
+            center=mouth['large_center'][:2]
+            matches=[i for i,q in enumerate(openings) if bores.pilot.same(q['center_xy'],center)
+                     and bores.pilot.close(q['diameter'],row['dimensions']['diameter_mm'])]
+            if len(matches)!=1 or matches[0] not in unbound:
+                raise ValueError('反面逐孔缺少唯一同轴、同径的预钻通孔')
+            unbound.remove(matches[0])
+
+
+def _plate_lookup(plan,bound,results):
+    """Keep the diagnostic per-feature reasons but never offer half a standalone plate."""
+    import WorkbenchCsvBores as bores
+    if not any(q['kind'] in ('stepped_through_bore','countersunk_through_bore') and q['state']=='csv'
+               for q in results):return results
+    lookup=dict(items=results,tool_library=bound['tool_library'])
+    rows=bores.sequence(lookup)
+    if not rows:return results
+    proposal=dict(plan,process_lookup=lookup)
+    try:
+        _plate_binding(proposal,rows)
+        bores.check_plate(proposal,rows)
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError) as exc:
+        issue='整板孔位、预钻毛坯或装夹待核。'+str(exc)[:120]
+        return [dict(q,level='P5',state='suggestion',stages=[],source=None,execution_ready=False,
+                     name='整板孔工艺待核',suggestions=defaults(q['kind'],'hole'),limits=[issue]+q['limits'])
+                if q in rows else q for q in results]
+    return results
+
+
+def _check_net_hole_top(plan,bound,items):
+    """Only the finished top of the isolated NX12 cone-entry plate is a datum."""
+    import WorkbenchCsvBores as bores
+    cycles=bores.cycles
+    a=plan['analysis'];cfg=plan['config'];setup=cfg['setup_binding']
+    binding=plan['workbench_binding']
+    top,=[r for r in items if r['kind']=='exterior']
+    hole,=[r for r in items if r['kind']=='countersunk_through_bore']
+    raw,=[m for m in plan['template_matches'] if m['feature_id']==top['feature_id']]
+    face=plan['original_hole_matches'][hole['feature_id']]['feature']['source']['conical_entry']['top_face_tag']
+    d=raw['descriptor']
+    if ('shape' in bound or bound['hole']['sha256']!=cycles.TABLE or binding['resources']!=bound
+            or cfg['automatic_sources']!=bound or binding.get('hole_intents') or cfg.get('hole_intents')
+            or len(items)!=2 or len(plan['template_matches'])!=2 or not setup['blank']
+            or setup['part_tag']!=a['part_tag'] or setup['body']['tag']!=a['body_tag']
+            or any(type(v) not in (float,int) for v in setup['blank']['offsets'].values())
+            or any(type(cfg[k]) not in (float,int) for k in ('stock_top','stock_side','stock_bottom'))
+            or raw['role']!='frame' or raw['kind']!='top_region' or raw['source']!=bound['frame']
+            or raw['status']!='unsupported' or raw['rows'] or raw.get('block') or 'derived_from' in raw
+            or top['level']!='REF' or top['state']!='reference' or top['source'] or top['stages'] or top['thread_data']
+            or not [face]==raw['face_tags']==top['face_tags']==d['seed_face_tags']
+            or d['side_face_tags'] or not cycles.close(d['level_z_mm'],a['bounds'][5])
+            or plan.get('feature_coverage',{}).get('geometry_review',{}).get('unresolved_ids')):
+        raise ValueError('通孔净顶面、配置或工件身份未核实')
+    q=dict(items=items,tool_library=bound['tool_library'])
+    bores.check_plate(dict(plan,process_lookup=q),[hole])
+
+
+def _net_hole_top(plan,bound,results):
+    import WorkbenchCsvCycles as cycles
+    if 'shape' in bound or bound.get('hole',{}).get('sha256')!=cycles.TABLE:return results
+    try:
+        top,=[r for r in results if r['kind']=='top_region']
+        if top['level']!='P5' or top['state']!='suggestion':return results
+        datum=dict(top,kind='exterior',level='REF',state='reference',name='净尺寸顶面，仅作通孔原表基准')
+        datum.pop('suggestions',None)
+        proposed=[datum if r is top else r for r in results]
+        _check_net_hole_top(plan,bound,proposed)
+        return proposed
+    except (KeyError,TypeError,ValueError,IndexError,AttributeError):
+        return results
+
+
 def stock_reference(plan,bound,item):
-    """A bare top of a rectangular billet surrounding only pocket floors is covered by SRC_STOCK."""
+    """Distinguish a proven net top from a top covered by an actual stock pass."""
     if ('shape' in bound or item.get('status')!='unsupported' or item.get('rows')
         or item.get('kind')!='top_region' or len(item.get('face_tags',[]))!=1):return False
     others=[q for q in plan['template_matches'] if q is not item]
@@ -297,21 +624,73 @@ def stock_reference(plan,bound,item):
                          or q['status']!='matched' or not q.get('rows') for q in others):return False
     a=plan['analysis']
     blank=(plan.get('config',{}).get('setup_binding')or {}).get('blank') or {}
-    if blank.get('kind')!='auto_block' or not blank['offsets']['PositiveZ']>0:return False
-    import math,xc_template_match as tm
+    zstock=(blank.get('offsets') or {}).get('PositiveZ')
+    if (blank.get('kind')!='auto_block' or type(zstock) not in (int,float) or
+            not math.isfinite(zstock) or zstock<0):return False
+    if zstock>0 and not plan['config'].get('stock_top',zstock)>0:return False
+    if zstock==0 and not _net_frame_top(plan,bound,item,others):return False
+    import xc_template_match as tm
     base=tm.base_wall_evidence(a)
     walls=set(base.get('base_wall_tags',[]))
     if len(walls)!=4:return False
     faces={t['tag']:t for t in a['faces']}
-    top=faces[item['face_tags'][0]]
+    top=faces.get(item['face_tags'][0])
+    if not top:return False
     x,y,z,X,Y,Z=a['bounds']
-    if top['uf_type']!=22 or top['normal'][2]<.999999 or math.dist(top['bounds'],[x,y,Z,X,Y,Z])>1.e-6:return False
+    if not all(math.isfinite(v) for v in a['bounds']) or min(X-x,Y-y,Z-z)<=0:return False
+    if not (top['uf_type']==22 and top['normal'][2]>=.999999 and
+            math.dist(top['bounds'],[x,y,Z,X,Y,Z])<=1.e-6):return False
     if not all(set(faces[t]['edge_tags'])&set(top['edge_tags']) for t in walls):return False
+    if zstock==0:
+        rims=[set(faces[t]['edge_tags'])&set(top['edge_tags']) for t in walls]
+        if any(len(edge)!=1 for edge in rims) or len(set.union(*rims))!=4:return False
+        if not all(len(set(faces[t]['edge_tags']))==4 and abs(faces[t]['bounds'][5]-Z)<=1.e-6
+                   for t in walls):return False
     occupied=walls|{top['tag'],base['base_face_tag']}
     for q in others:
-        if occupied.intersection(q['face_tags']):return False
+        if (not q['face_tags'] or len(set(q['face_tags']))!=len(q['face_tags']) or
+                occupied.intersection(q['face_tags'])):return False
         occupied.update(q['face_tags'])
     return occupied==set(faces)
+
+def _rank_bound_pockets(plan,bound,results,deferred,context):
+    """Reconsider only complete, selected net-stock chains with their real exterior."""
+    if not deferred or len(results)!=len(deferred)+1:return results
+    import WorkbenchCsvFrame as cf
+    import WorkbenchCsvPocket as pocket
+    import WorkbenchStrategy as strategy
+    ids=[row['feature_id'] for row in results]
+    if len(set(ids))!=len(ids) or not set(deferred).issubset(ids):return results
+    exterior,=[row for row in results if row['feature_id'] not in deferred]
+    if exterior['kind']!='exterior' or exterior['state']!='reference' or exterior['stages']:return results
+    proposed=[deferred[k][0] if k in deferred else row for k,row in zip(ids,results)]
+    rows=[row for row in proposed if row is not exterior]
+    query=dict(items=proposed,tool_library=bound['tool_library'])
+    trial=dict(plan,process_lookup=query)
+    try:
+        # Reuse the execution guards. The original feature faces, template matches,
+        # MCS, blank and library policy must all agree before changing any winner.
+        if (list(map(id,cf.selection(query)))!=list(map(id,rows)) or
+                not pocket.validate_volume(trial,rows) or not pocket.confirm_main(trial)):
+            return results
+    except (KeyError,ValueError,TypeError,IndexError,StopIteration,OSError):
+        return results
+    previous=None
+    revised=[]
+    for key,current in zip(ids,results):
+        if key not in deferred:
+            revised.append(current)
+            continue
+        candidate,options=deferred[key]
+        ready=[(v,meta,True,'已核对原表、独立区域及净尺寸毛坯，待 NX 验证')
+               if v is candidate else (v,meta,ok,reason) for v,meta,ok,reason in options]
+        winner,ranked=strategy.choose(ready,context,previous)
+        if winner is not candidate:return results
+        revised.append(dict(winner,ranked_plans=ranked,alternatives=current['alternatives']))
+        final=winner['stages'][-1]
+        previous=final.get('equivalent',{}).get('target_name',final['tool'])
+    return revised
+
 
 def search(cfg,r,bound,context=None,*,recipes=()):
     import xc_template_match as tm
@@ -321,7 +700,8 @@ def search(cfg,r,bound,context=None,*,recipes=()):
     a=r['analysis']
     if a['units']!='mm':raise ValueError('只接受毫米分析')
     index,inv=catalog(cfg,bound)
-    drill_libraries={}
+    if r.get('template_inventory',{}).get('library_sha256',bound['tool_library']['sha256'])!=bound['tool_library']['sha256']:
+        raise ValueError('模板预览与所选刀库摘要不符')
     profile=checked(bound['tool_library'])
     tools=read_catalog(profile)
     names=Counter(t[0] for t in tools)
@@ -355,6 +735,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
     from WorkbenchCsvFrame import V9,FRAME6
     mapping=strategy.CutterMap(cfg,bound['tool_library'])
     last=[None]
+    deferred={}
     for (role,digest),(meta,table) in index.items():
         current=bound.get(role,{}).get('sha256')==digest
         why=compatible(meta,bound,context)
@@ -447,19 +828,29 @@ def search(cfg,r,bound,context=None,*,recipes=()):
         if prev.get('thread_faces'):
             flags.append('螺纹需验证牙深、螺距、旋向及退刀空间')
         def from_csv(level,ref,title,line,rows):
+            table=index[role,ref['sha256']][1]
+            block=csv_binding.validate_chain(role,table,line,rows,kind=kind)
+            if block:
+                title=block['name']
+            elif kind!='exterior':
+                fields=csv_rows[role,ref['sha256']][line]['fields']
+                if not _shape_selector(item,fields,faces):
+                    raise ValueError('原表第 %d 行选面条件与当前面不符'%line)
+                title=fields['name']
             stages=[dict(title=t['name'],template=t['template'],subtype=t['subtype'],tool=t['tool'],
                          line=t['line'],nx_subtype=t['subtype'] in native.get(t['template'],{}).get('subtypes',[]),
                          unique_tool=names[t['tool']]==1) for t in rows]
-            if role=='hole' and ref==bound['hole']:
+            if role=='hole' and ref==bound.get('hole'):
                 import WorkbenchCsvBores as bores
                 if (ref['sha256']==bores.OVERRIDE or ref['sha256'] in bores.pilot.TABLES) and bores.selected(bound['tool_library'],ref['sha256']):
                     flags.append(bores.notice())
-            if role=='frame' and ref==bound['frame']:
+            if role=='frame' and ref==bound.get('frame'):
                 import WorkbenchCsvPocket as pocket
                 if pocket.selected_main(bound['tool_library'],ref['sha256']):flags.append(pocket.library_notice(ref['sha256']))
             selected_rows=csv_rows[role,ref['sha256']]
             for stage,t in zip(stages,rows):
-                if role=='hole' and ref==bound['hole']:
+                tool_index.lib.check_preview(t)
+                if role=='hole' and ref==bound.get('hole'):
                     import WorkbenchCsvDrills as drill_kit
                     if (drill_kit.al.selected(bound['tool_library'],ref['sha256']) and
                             line in drill_kit.GROUPS[ref['sha256']] and kind in ('countersunk_through_bore',drill_kit.blind.KIND)):
@@ -477,14 +868,31 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                     if ref['sha256'] in cycles.PAIRS and cycles.exact(stage):
                         stage['unique_tool']=True
                         if ref['sha256']==cycles.DEMO:flags.append(cycles.WARNING)
+            if block and level!='P3' and item['status']=='matched':
+                if not _recorded_chain(r,item,block):
+                    flags.append('缺少独立匹配快照，仅核对原表行，特征归属待核')
+                elif role=='frame' and _frame_overlap(r['automatic_strategy_matches'][key]):
+                    flags.append('所选框槽表有重叠或条件未决的候选，保留原表顺序，需复核加工范围')
             if not all(t['nx_subtype'] for t in stages):flags.append('NX 子类型未全部验证')
             if not all(t['unique_tool'] for t in stages):flags.append('原表刀具规则尚未唯一绑定')
             return dict(rec,level=level,state='csv',name=title,stages=stages,
                         source=dict(path=ref['path'],sha256=ref['sha256'],line=line))
         ref=bound.get(role)
+        if 'derived_from' in item:return fallback('派生工序仅追溯父工序，不作为原表工序')
+        if item['status']=='matched' and (not item['rows'] or not ref or
+                (item.get('source') or {}).get('sha256')!=ref['sha256'] or
+                Path(item['source'].get('path',ref['path']))!=Path(ref['path']) or
+                (role in ('frame','hole') and type(item.get('block_line'))!=int)):
+            return fallback('原表来源、配置块或工序链缺失，需重新匹配')
         if role=='hole':
             import WorkbenchCsvDrills as dk
             import WorkbenchTapFit as tf
+            original_hole=r.get('original_hole_matches',{}).get(key,{})
+            if original_hole.get('status')=='matched' and len(original_hole.get('preferred_block_ids',()))>1:
+                flags.append('所选孔表同优先级有多个候选，保留原表顺序，需复核孔用途')
+            if any(t.get('process_type')=='16' for t in item['rows']) and (
+                    len(annotations)!=1 or annotations!=item.get('threads')):
+                return fallback('原表铣螺纹需核对同一孔面的唯一螺纹标注，不能仅按颜色或尺寸选用')
             try:flags.extend(tf.inspect(r,item,annotations,ref,tool_index,faces,csv_rows))
             except (KeyError,TypeError,IndexError,ValueError,OverflowError) as e:
                 return fallback('攻丝核对 · '+str(e)[:150])
@@ -514,6 +922,8 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                 elif not bores.selected(bound['tool_library'],h):return fallback('当前刀库与所选孔表不一致')
                 try:
                     title,line,rows=drills.choose(r,item,ref,index[role,h][1])
+                    if kind=='countersunk_through_bore':
+                        _hole_origin(r,item,ref,index[role,h][1],line,tool_index.lib)
                     flags.append(drills.prep.NOTICE if drills.prep.sequence(h,line) else
                         drills.blind.NOTICE if kind==drills.blind.KIND else drills.RIM_NOTICE if h in drills.rim.REAR else drills.NOTICE)
                     if drills.back.sequence(h,line):flags.append(drills.back.NOTICE)
@@ -521,10 +931,8 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                     chosen=from_csv('P1',ref,title,line,rows)
                     if bores.eligible(chosen):
                         if kind==drills.blind.KIND:drills.blind.check_tip(r,chosen)
-                        import WorkbenchCsvTools as source_tools
-                        if h not in drill_libraries:drill_libraries[h]=source_tools.Library(bound['tool_library'])
                         for step in chosen['stages']:
-                            drills.source(step,drill_libraries[h].read_source(drills.uid(step)))
+                            drills.source(step,tool_index.lib.read_source(drills.uid(step)))
                         return chosen
                     return fallback('原表刀具型号、直径、切削长度或孔口几何尚未核实')
                 except (KeyError,TypeError,ValueError,IndexError) as ex:
@@ -536,6 +944,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                 return fallback('NX12 通孔配置要求原表指定的铝-自动钻孔刀库')
             try:
                 title,line,rows=bores.cycles.choose(r,item,ref,index[role,ref['sha256']][1])
+                _hole_origin(r,item,ref,index[role,ref['sha256']][1],line,tool_index.lib)
                 flags.append(bores.cycles.NOTICE)
                 chosen=from_csv('P1',ref,title,line,rows)
                 if bores.eligible(chosen):return chosen
@@ -550,6 +959,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                     if not bores.selected(bound['tool_library'],h):
                         return fallback('反面孔表需要已确认的 FBSJ自动钻孔刀库，禁止跨库取刀')
                     title,line,rows=bores.pilot.choose(r,item,ref,index[role,h][1])
+                    _hole_origin(r,item,ref,index[role,h][1],line,tool_index.lib)
                     bores.pilot.geometry(r,rec)
                     flags.append('原表初筛未决，已复核 NX STEP2HOLE、逐段深度、累计深度及底孔毛坯。只加工上段。')
                     chosen=from_csv('P1',ref,title,line,rows)
@@ -559,7 +969,10 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                     return fallback('反面两段孔未通过复核，需单孔板件和隐藏底孔毛坯 XC_PREBORE_BLANK。'+str(ex))
         if kind=='top_region':
             if stock_reference(r,bound,item):
-                return dict(rec,kind='exterior',level='REF',state='reference',name='矩形顶面由整件毛坯工序覆盖')
+                net=r['config']['setup_binding']['blank']['offsets']['PositiveZ']==0.
+                if net:d.update(tm.base_wall_evidence(a))
+                return dict(rec,kind='exterior',level='REF',state='reference',
+                            name='净尺寸矩形顶面，仅作框槽基准' if net else '矩形顶面由整件毛坯工序覆盖')
             import WorkbenchCsvDrills as drill_table
             if drill_table.rear_top(r,item) and drill_table.plate_scope(r):
                 return dict(rec,kind='exterior',level='REF',state='reference',name='已加工顶面，仅作反面倒角基准')
@@ -626,7 +1039,14 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                 except (KeyError,OSError,TypeError,ValueError,IndexError) as exc:
                     why='异库刀具待核 · '+str(exc)[:65]
             if role=='frame' and valid:
-                valid=bool(cf.selection(dict(items=[v],tool_library=bound['tool_library'])))
+                import WorkbenchCsvPocket as pocket
+                query=dict(items=[v],tool_library=bound['tool_library'])
+                valid=bool(cf.selection(query))
+                if (not valid and level in ('P1','P2') and resource==bound.get('frame')
+                        and pocket.selected_main(query['tool_library'],resource['sha256'])
+                        and pocket.eligible(query,v)):
+                    # The single-row probe cannot see the surrounding plate yet.
+                    deferred[key]=(v,offers)
                 if not valid:why='需专用加工区域或原生构造器'
             if level=='P3' and role!='frame' and valid:
                 valid=False
@@ -639,7 +1059,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
             table=index[role,ref['sha256']][1]
             level=selected_tier(item,table,r)
             consider(level,ref,item.get('block') or Path(ref['path']).stem,
-                     item.get('block_line') or item['rows'][0]['line'],item['rows'])
+                     item['rows'][0]['line'] if role=='shape' else item['block_line'],item['rows'])
         if rule and not prev.get('thread_faces'):
             rec['alternatives']=alternatives(item,d,available[role])
         if (key not in recipes and not d.get('rim_face_tags') and not prev.get('thread_faces') and prev.get('reason')!='pilot_only'
@@ -734,8 +1154,16 @@ def search(cfg,r,bound,context=None,*,recipes=()):
     import WorkbenchCsvExterior as exterior
     matches,top=exterior.plate_matches(r.get('template_matches',[]),details,a,bound)
     results=[route(t) for t in matches if t.get('face_tags')]
+    if not review.get('unresolved_ids'):
+        results=_rank_bound_pockets(r,bound,results,deferred,context)
+        import WorkbenchCsvDrills as drill_table
+        results=drill_table.net_demo_top(r,bound,results)
+        results=_net_hole_top(r,bound,results)
     import WorkbenchCsvChamfer as chamfer
     import WorkbenchCsvSlope as slope
+    if not review.get('unresolved_ids'):
+        import WorkbenchCsvNotch as notch
+        results=notch.combine(r,bound,results)
     if bound.get('shape',{}).get('sha256') in slope.COLORS and len(results)==2 and not review.get('unresolved_ids'):
         try:
             combined=route(slope.join(r,bound))
@@ -766,6 +1194,7 @@ def search(cfg,r,bound,context=None,*,recipes=()):
                 q['limits'].append('六面平板无独立凸台，保留原表候选记录，不重复加工')
     import WorkbenchIslands
     WorkbenchIslands.combine(r,results)
+    results=_plate_lookup(r,bound,results)
     counts=Counter(t['level'] for t in results)
     return dict(version=1,inventory=inv,counts={k:counts[k] for k in (*LEVELS,'REF')},
                 items=results,transitions=list(edge_candidates(coverage.get('transitions',[]),faces,rules,native)),units='mm',tool_library=bound['tool_library'],rules_sha256=sha(raw),

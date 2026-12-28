@@ -185,22 +185,155 @@ def _frame(b,tags,axis,v,kind):
     return d
 
 def _active(report,key):
+    if report.get('status')!='ok' or report.get('restored') is not True:return False
     scan=report if key=='+Z' else report.get('other_directions',{}).get(key,{})
-    return (scan.get('status')=='ok' and scan.get('restored') is True and
-            same(scan.get('direction',[]),AXES[key]))
+    direction=scan.get('direction')
+    return (key in AXES and scan.get('status')=='ok' and scan.get('restored') is True and
+            isinstance(direction,(tuple,list)) and all(type(x) in (int,float) for x in direction)
+            and same(direction,AXES[key]))
+
+
+def missing_views(report):
+    """An empty successful query is distinct from a missing or unrestored view."""
+    return [key for key in AXES if not _active(report,key) or not isinstance(
+        (report if key=='+Z' else report['other_directions'][key]).get('features'),list)]
+
+
+def inclined_axis(scan):
+    axis=scan.get('direction')
+    if (isinstance(axis,(list,tuple)) and len(axis)==3
+            and all(type(x) in (int,float) and math.isfinite(x) for x in axis)
+            and near(math.hypot(*axis),1.)):
+        return tuple(axis)
+
+
+def conflicting_views(report):
+    """Keep a flattened region from hiding parameter failures or last-write wins.
+
+    A single NX group can contain repeated Parametric results. Different
+    families may have different attributes; repeated records of the same
+    family must agree within the same view. Keep the raw observations intact.
+    """
+    seen={};conflicts=set()
+    scans=[('+Z',report),*report.get('other_directions',{}).items()]
+    scans.extend((run['axis'],run) for run in report.get('additional_queries',[]))
+    scans.extend((inclined_axis(run),run) for run in report.get('inclined_queries',[]))
+    for view,scan in scans:
+        for g in scan.get('features',[]):
+            tags=g.get('face_tags',())
+            key=view,frozenset(tags)
+            if (view is None or not tags or len(key[1])!=len(tags)
+                    or any(type(t) is not int or t<=0 for t in tags)
+                    or scan.get('status')!='ok' or scan.get('restored') is not True):
+                conflicts.add(key)
+                continue
+            for obs in g.get('observations',[]):
+                if obs.get('mode')!='Parametric':continue
+                params=obs.get('parameters') or {}
+                values=params.get('values')
+                if (params.get('errors')!=[] or not isinstance(values,dict)
+                        or seen.setdefault((key,obs.get('type')),values)!=values):
+                    conflicts.add(key)
+    return conflicts
+
+
+def review_views(body,report,records,unassigned):
+    """Project provenance, not access axes. One row per physical face set.
+
+    A slot can be seen both from its floor normal and through either end.
+    A split bore can also produce several smaller Legacy/Generic results.
+    Neither situation justifies an extra owner or a new tool direction.
+    """
+    owners=defaultdict(set)
+    members={r['id']:frozenset(r['face_tags']) for r in records}
+    for key,tags in members.items():
+        for t in tags:owners[t].add(key)
+    residual=set(unassigned)-owners.keys()
+    conflicts=conflicting_views(report)
+    scans=[('+Z',report),*report.get('other_directions',{}).items()]
+    scans.extend((r['axis'],r) for r in report.get('additional_queries',[]))
+    raw=defaultdict(set)
+    for view,run in scans:
+        if not _active(report,view) or run.get('status')!='ok' or run.get('restored') is not True:continue
+        for group in run.get('features',[]):
+            tags=frozenset(group['face_tags'])
+            if (view,tags) in conflicts:continue
+            for obs in group.get('observations',[]):
+                if obs.get('mode') in ('Parametric','Generic','Legacy') and obs.get('type'):
+                    raw[view,tags].add(obs['type'])
+    merged=defaultdict(set)
+    for group in report.get('regions',[]):
+        tags=frozenset(group['face_tags'])
+        view=group['axis']
+        if (not tags or len(tags)!=len(group['face_tags']) or not tags<=body.faces.keys()
+                or any(type(t) is not int or t<=0 for t in tags) or tags&body.invalid
+                or group.get('link')=='conflict'):continue
+        names=raw.get((view,tags),set()) & set(group['types'])
+        if not names:continue
+        ids=group.get('feature_ids',[])
+        if tags<=residual and not ids:
+            if not body.connected(tags):continue
+            key,role='','residual'
+        else:
+            possible=set().union(*(owners.get(t,()) for t in tags))
+            if len(possible)!=1:continue
+            key,=possible
+            if (ids and ids!=[key]) or not tags<=members[key]:continue
+            role='exact' if tags==members[key] else 'fragment'
+            if role=='fragment' and not body.connected(tags):continue
+        # Preserve the type and axis together. A union of the two lists
+        # would wrongly associate a type with every direction in the group.
+        merged[key,role,tuple(sorted(tags))].update((view,name) for name in names)
+    for (key,role,tags),sources in sorted(merged.items()):
+        yield key,role,tags,sorted(sources)
+
+
+def _compatible(a,b):
+    """Dimensions and the projected origin must agree across repeated views."""
+    kind,d,v=a
+    other,e,w=b
+    if kind!=other:return False
+    axis=d['access_axis']
+    reverse=axis!=e['access_axis']
+    if reverse and (kind!='mv_notch' or 'width_mm' not in d or
+                    any(x+y for x,y in zip(axis,e['access_axis']))):return False
+    for key in ('depth_mm','length_mm','width_mm','diameter_mm','second_diameter_mm'):
+        if key in d or key in e:
+            if key not in d or key not in e or not near(d[key],e[key]):return False
+    for key in ('RADIUS','BOTTOM_RADIUS','ANGLE'):
+        if key in v or key in w:
+            if key not in v or key not in w or not near(v[key],w[key]):return False
+    distance=d['depth_mm'] if reverse else 0.
+    return all(near(v[k+'_POSITION']-distance*x,w[k+'_POSITION']) for k,x in zip('XYZ',axis))
 
 
 def observations(b,report):
     """Require both an NX observation and geometric evidence on this solid."""
     sinks={frozenset(ts):(kind,d) for kind,ts,d in sink_groups(b)}
     by_set=defaultdict(list)
+    rejected=set()
+    conflicts=conflicting_views(report)
     for g in report['regions']:
         key=g['axis'];tags=frozenset(g['face_tags']);types=set(g['types'])
         if (not tags or key not in AXES or not _active(report,key) or
-            len(tags)!=len(g['face_tags']) or not tags<=b.faces.keys() or not b.connected(tags)):continue
+            any(type(t) is not int or t<=0 for t in tags) or len(tags)!=len(g['face_tags'])
+            or not tags<=b.faces.keys() or not b.connected(tags)):continue
         v=g.get('native_values') or {}
         axis=AXES[key]
+        # The exit of a countersink is a different observation, not a
+        # conflicting second entrance. Unrelated label families stay separate.
+        if tags in sinks:
+            if not same(axis,sinks[tags][1]['access_axis']):continue
+        elif not types.intersection(FRAME) and 'BOSS_ROUND_STRAIGHT' not in types:continue
+        if (key,tags) in conflicts:
+            rejected.add(tags)
+            continue
         try:
+            check(all(type(v[k]) in (int,float) and math.isfinite(v[k]) for k in
+                      ('DEPTH','X_POSITION','Y_POSITION','Z_POSITION',
+                       'X_ORIENTATION_D','Y_ORIENTATION_D','Z_ORIENTATION_D')))
+            check(all(type(v[k]) in (int,float) and math.isfinite(v[k]) for k in
+                      ('RADIUS','BOTTOM_RADIUS','ANGLE','LENGTH','WIDTH') if k in v))
             check(same([v[k+'_ORIENTATION_D'] for k in 'XYZ'],[-s for s in axis]))
             if tags in sinks:
                 kind,d=sinks[tags]
@@ -214,12 +347,17 @@ def observations(b,report):
                 typ,=types.intersection(FRAME)
                 kind=FRAME[typ]
                 d=_frame(b,tags,axis,v,kind)
-        except REJECT:continue
-        by_set[tags].append((kind,dict(d,native_types=sorted(types))))
+        except REJECT:
+            rejected.add(tags)
+            continue
+        by_set[tags].append((kind,dict(d,native_types=sorted(types)),v))
     for tags,records in by_set.items():
-        kind,d=records[0]
-        if not all(k==kind and near(e['depth_mm'],d['depth_mm']) for k,e in records):continue
-        axes=sorted({tuple(e['access_axis']) for _,e in records},reverse=True)
+        if tags in rejected:continue
+        records.sort(key=lambda r:tuple(r[1]['access_axis']),reverse=True)
+        if not all(_compatible(records[0],option) for option in records[1:]):continue
+        kind,d,_=records[0]
+        d['native_types']=sorted({name for _,e,_ in records for name in e['native_types']})
+        axes=sorted({tuple(e['access_axis']) for _,e,_ in records},reverse=True)
         if len(axes)>1:
             if kind!='mv_notch' or len(axes)!=2 or any(x+y for x,y in zip(*axes)):continue
             d.update(observed_axes=list(map(list,axes)),access_axis=list(axes[0]))
@@ -274,8 +412,10 @@ def _profile(b,axis):
 def _lands(b,axis,report,used):
     i=next(j for j,x in enumerate(axis) if x)
     end=b.a['bounds'][i+(3 if axis[i]>0 else 0)]
+    conflicts=conflicting_views(report)
     for g in report['regions']:
         if (AXES.get(g['axis'])!=axis or len(g['face_tags'])!=1 or
+            (g['axis'],frozenset(g['face_tags'])) in conflicts or
             not any(k.startswith('SURFACE_PLANAR') for k in g['types'])):continue
         t,=g['face_tags']
         if t not in b.faces or t in b.invalid or t in used:continue
@@ -397,10 +537,15 @@ def enclosed_side_shape(item,faces,bounds):
     if floor['uf_type']!=22 or floor['normal'][2]<.999999:return
     def same(x,y):return abs(x-y)<1.e-5
     def edges(f):return set(f['edge_tags'])
-    def links(f):return [v for v in faces.values() if v!=f and edges(f)&edges(v)]
+    owners=defaultdict(set)
+    for tag,face in faces.items():
+        if face.get('tag')!=tag:return
+        for e in face.get('edge_tags',()):owners[e].add(tag)
+    def links(f):
+        return [faces[t] for t in sorted(set().union(*(owners[e] for e in edges(f)))-{f['tag']})]
     matches=[]
     for back in links(floor):
-        if back['uf_type']!=22 or len(edges(back))!=8:continue
+        if back['uf_type']!=22 or len(back['edge_tags'])!=8 or len(edges(back))!=8:continue
         i=max((0,1),key=lambda j:abs(back['normal'][j]))
         sign=1 if back['normal'][i]>0 else -1
         if abs(back['normal'][i])<.999999:continue
@@ -411,13 +556,15 @@ def enclosed_side_shape(item,faces,bounds):
         if depth<=0 or not same(b[i],b[i+3]):continue
         if not all(bounds[h]+1.e-5<b[h]<b[h+3]<bounds[h+3]-1.e-5 for h in (j,2)):continue
         ring=links(back)
-        if len(ring)!=8 or any(len(edges(v))!=4 for v in ring):continue
+        if len(ring)!=8 or any(len(v['edge_tags'])!=4 or len(edges(v))!=4
+                              or any(len(owners[e])!=2 for e in edges(v)) for v in ring):continue
         straight=[v for v in ring if v['uf_type']==22]
         arcs=[v for v in ring if v['uf_type']==16]
         if len(straight)!=4 or len(arcs)!=4:continue
         radius=arcs[0]['radius']
-        if radius<=0 or 2*radius>=min(b[j+3]-b[j],b[5]-b[2]):continue
-        if any(abs(v['direction'][i])<.999999 or not same(v['radius'],radius) for v in arcs):continue
+        if not math.isfinite(radius) or radius<=0 or 2*radius>=min(b[j+3]-b[j],b[5]-b[2]):continue
+        if any(('sense' in v and v['sense']!=-1) or not same(abs(v['direction'][i]),1.)
+               or not same(v['radius'],radius) for v in arcs):continue
         if any(not any(v['normal'][h]*s>.999999 and same(v['bounds'][h],b[h if s>0 else h+3])
                        for v in straight) for h in (j,2) for s in (1,-1)):continue
         if any(not (same(v['bounds'][i],min(b[i],entry)) and same(v['bounds'][i+3],max(b[i],entry)))
@@ -426,11 +573,24 @@ def enclosed_side_shape(item,faces,bounds):
                 and same(v['bounds'][i],entry) and all(len(edges(v)&edges(w))==1 for w in ring)]
         if len(mouths)!=1:continue
         mouth,=mouths
-        def closed(v):
-            neighbours=arcs if v in straight else straight
-            segments=[edges(v)&edges(w) for w in [back,mouth]+neighbours]
-            return sum(map(len,segments))==4 and len(set().union(*segments))==4
-        if not all(closed(v) for v in ring):continue
+        # Local valence alone also accepts two disconnected four-face loops.
+        # Trace one alternating cycle and require both rims on every wall.
+        neighbours={}
+        for v in ring:
+            if len(edges(v)&edges(back))!=1:break
+            side=edges(v)-edges(back)-edges(mouth)
+            adjacent=set().union(*(owners[e] for e in side))-{v['tag']}
+            opposite=arcs if v in straight else straight
+            if len(adjacent)!=2 or not adjacent<={w['tag'] for w in opposite}:break
+            neighbours[v['tag']]=adjacent
+        if len(neighbours)!=8:continue
+        todo=[floor['tag']];seen=set()
+        while todo:
+            t=todo.pop()
+            if t in seen:continue
+            seen.add(t)
+            todo.extend(neighbours[t]-seen)
+        if seen!=neighbours.keys():continue
         axis=tuple(sign if k==i else 0 for k in range(3))
         matches.append(dict(feature=item['feature_id'],axis=axis,radius=radius,depth=depth,
                             height=b[5]-b[2],back=back['tag'],tags=sorted(v['tag'] for v in ring+[back])))
@@ -438,10 +598,21 @@ def enclosed_side_shape(item,faces,bounds):
 
 
 def supplement(b,report,items,refs,insert):
-    if (b.invalid or report.get('status')!='ok' or not report.get('restored') or b.a.get('units')!='mm'
+    # Recheck linked observations and rows after the graph/body preflight.
+    previews=[it for it in items if it.get('role')=='hole' and 'dimension_options' in it]
+    if previews:
+        from xc_feature_coverage import axial_diagnostics,hold_axial_preview
+        invalid=axial_diagnostics(items,b,report)
+        for it in previews:
+            issue=invalid.get(it['feature_id'])
+            if issue:hold_axial_preview(it,issue)
+            elif 'AXIAL_BODY_PENDING' in it.get('errors',[]):
+                it['errors']=[e for e in it['errors'] if e!='AXIAL_BODY_PENDING']
+    if (b.invalid or not _active(report,'+Z') or b.a.get('units')!='mm'
         or not report.get('face_inventory') or not report.get('regions')):return
     inv=report['face_inventory']
     claimed=set()
+    conflicts=conflicting_views(report)
     for kind,tags,d in candidates(b,report):
         if not b.connected(tags):continue
         hole=kind.startswith('mv_sink')
@@ -483,7 +654,16 @@ def supplement(b,report,items,refs,insert):
             for g in report['regions']:
                 group=set(g['face_tags'])
                 if group==tags or (group<tags and retired.intersection(g.get('feature_ids',[]))):
+                    if (not _active(report,g['axis']) or (g['axis'],frozenset(group)) in conflicts
+                            or len(group)!=len(g['face_tags'])
+                            or not group):continue
                     if set(g.get('feature_ids',[]))-retired-{key}:continue
+                    observed=d.get('observed_axes') or [d['access_axis']]
+                    # The only permitted reverse-only link is the exit of
+                    # the same verified through countersink, never a blind end.
+                    axis=list(AXES[g['axis']])
+                    if axis not in observed and not (kind=='mv_sink_through' and group==tags and
+                        axis==[-x for x in d['access_axis']]):continue
                     g['feature_ids']=[key]
                     if g['axis']=='+Z':
                         g.setdefault('initial_link',g['link'])

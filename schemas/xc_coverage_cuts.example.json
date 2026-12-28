@@ -1,0 +1,401 @@
+{
+  "schema": "xc.coverage/1",
+  "available": true,
+  "summary": "几何 9 项 + 补充分区 10 组 · 工序关联 19/19 项 · 分区 21 面、基准 6 面、未归属 0 面 · 主档采样 27/27 面，原始偏差涉及 0 面 · 关联不证明实际切除",
+  "production_release": false,
+  "part_tag": 38506,
+  "body_tag": 38591,
+  "counts": {
+    "total_faces": 27,
+    "initial_features": 9,
+    "initial_unassigned": 10,
+    "features": 9,
+    "shell_groups": 10,
+    "linked_regions": 19,
+    "region_faces": 21,
+    "reference_faces": 6,
+    "unassigned_faces": 0,
+    "unlinked_faces": 0,
+    "sampled_faces": 27,
+    "raw_flagged_faces": 0
+  },
+  "regions": [
+    {
+      "feature_id": "H_001",
+      "kind": "through_bore",
+      "face_tags": [
+        38756
+      ],
+      "operations": [
+        "SRC_001_01",
+        "SRC_001_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "H_002",
+      "kind": "through_bore",
+      "face_tags": [
+        38789
+      ],
+      "operations": [
+        "SRC_002_01",
+        "SRC_002_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "H_003",
+      "kind": "cone_bottom_bore",
+      "face_tags": [
+        38763,
+        38769
+      ],
+      "operations": [
+        "SRC_003_01",
+        "SRC_003_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "H_004",
+      "kind": "cone_bottom_bore",
+      "face_tags": [
+        38773,
+        38776
+      ],
+      "operations": [
+        "SRC_004_01",
+        "SRC_004_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_38755",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        38755
+      ],
+      "operations": [
+        "SRC_005_01",
+        "SRC_005_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_38759",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        38759
+      ],
+      "operations": [
+        "SRC_006_01",
+        "SRC_006_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_38770",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        38770
+      ],
+      "operations": [
+        "SRC_BORE_R1"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_38783",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        38783
+      ],
+      "operations": [
+        "SRC_008_01",
+        "SRC_008_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_38791",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        38791
+      ],
+      "operations": [
+        "SRC_009_01",
+        "SRC_009_02"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "BEVEL_LB（左后倒角）",
+      "kind": "shell",
+      "face_tags": [
+        38778
+      ],
+      "operations": [
+        "SRC_TOP"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225
+        }
+      ]
+    },
+    {
+      "feature_id": "BEVEL_LF（左前倒角）",
+      "kind": "shell",
+      "face_tags": [
+        38771
+      ],
+      "operations": [
+        "SRC_TOP"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225
+        }
+      ]
+    },
+    {
+      "feature_id": "BEVEL_RB（右后倒角）",
+      "kind": "shell",
+      "face_tags": [
+        38777
+      ],
+      "operations": [
+        "SRC_TOP"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225
+        }
+      ]
+    },
+    {
+      "feature_id": "BEVEL_RF（右前倒角）",
+      "kind": "shell",
+      "face_tags": [
+        38768
+      ],
+      "operations": [
+        "SRC_TOP"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225
+        }
+      ]
+    },
+    {
+      "feature_id": "LEDGE（台肩底面）",
+      "kind": "shell",
+      "face_tags": [
+        38760
+      ],
+      "operations": [
+        "SRC_WEB"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_WEB",
+          "primary": 127,
+          "fine": 127
+        }
+      ]
+    },
+    {
+      "feature_id": "LEFT_FILLET（左脚圆角）",
+      "kind": "shell",
+      "face_tags": [
+        38779
+      ],
+      "operations": [
+        "SRC_WEB"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_WEB",
+          "primary": 180,
+          "fine": 210
+        }
+      ]
+    },
+    {
+      "feature_id": "LEFT_WALL（左侧壁）",
+      "kind": "shell",
+      "face_tags": [
+        38764
+      ],
+      "operations": [
+        "SRC_WEB",
+        "SRC_REST_LEFT"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_WEB",
+          "primary": 210,
+          "fine": 210
+        },
+        {
+          "operation": "SRC_REST_LEFT",
+          "primary": 15,
+          "fine": 15
+        }
+      ]
+    },
+    {
+      "feature_id": "RIGHT_FILLET（右脚圆角）",
+      "kind": "shell",
+      "face_tags": [
+        38784
+      ],
+      "operations": [
+        "SRC_WEB"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_WEB",
+          "primary": 180,
+          "fine": 210
+        }
+      ]
+    },
+    {
+      "feature_id": "RIGHT_WALL（右侧壁）",
+      "kind": "shell",
+      "face_tags": [
+        38792
+      ],
+      "operations": [
+        "SRC_WEB",
+        "SRC_REST_RIGHT"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_WEB",
+          "primary": 210,
+          "fine": 210
+        },
+        {
+          "operation": "SRC_REST_RIGHT",
+          "primary": 15,
+          "fine": 15
+        }
+      ]
+    },
+    {
+      "feature_id": "WEB（腹板面）",
+      "kind": "shell",
+      "face_tags": [
+        38772
+      ],
+      "operations": [
+        "SRC_WEB"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_WEB",
+          "primary": 156,
+          "fine": 156
+        }
+      ]
+    }
+  ],
+  "initial_unassigned_face_tags": [
+    38760,
+    38764,
+    38768,
+    38771,
+    38772,
+    38777,
+    38778,
+    38779,
+    38784,
+    38792
+  ],
+  "reference_face_tags": [
+    38757,
+    38762,
+    38767,
+    38774,
+    38781,
+    38788
+  ],
+  "shared_face_tags": [],
+  "reference_links": [],
+  "unassigned_face_tags": [],
+  "unlinked_face_tags": [],
+  "sampled_face_tags": [
+    38755,
+    38756,
+    38757,
+    38759,
+    38760,
+    38762,
+    38763,
+    38764,
+    38767,
+    38768,
+    38769,
+    38770,
+    38771,
+    38772,
+    38773,
+    38774,
+    38776,
+    38777,
+    38778,
+    38779,
+    38781,
+    38783,
+    38784,
+    38788,
+    38789,
+    38791,
+    38792
+  ],
+  "unsampled_face_tags": [],
+  "raw_flagged_face_tags": [],
+  "unverified_operations": [],
+  "issues": []
+}

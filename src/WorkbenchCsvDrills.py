@@ -17,6 +17,40 @@ RIM_NOTICE='反面倒角仅加工已贯通孔口，要求预钻实体毛坯逐�
 NOTICE='孔口 C0.3，NX 原生特征与柱段、通孔总深同时复核。按各孔独立选刀，包含钻尖和穿透量，限副本试算。'
 # The first stage of a plate check is per opening. No operations are created
 # until every opening has passed the complete plate and source-row checks.
+def net_demo_top(p,bound,results):
+    """Treat the net top as a datum only after the original through-hole route passes."""
+    import WorkbenchCsvBores as bores
+    cycles=bores.cycles
+    if ('shape' in bound or bound.get('hole',{}).get('sha256')!=cycles.DEMO or
+            len(results)!=2 or len(p.get('template_matches',[]))!=2):return results
+    try:
+        binding=p['workbench_binding'];cfg=p['config'];setup=cfg['setup_binding'];a=p['analysis']
+        if (binding['resources']!=bound or cfg['automatic_sources']!=bound or binding.get('hole_intents')
+            or bound['tool_library']['sha256']!=cycles.EXAMPLE or a['part_tag']!=setup['part_tag']
+            or a['body_tag']!=setup['body']['tag'] or not setup['blank'] or not cycles.net_block(p)
+            or any(type(v) not in (int,float) for v in setup['blank']['offsets'].values())
+            or any(type(cfg[k]) not in (int,float) for k in ('stock_top','stock_side','stock_bottom'))):return results
+        top,=[r for r in results if r['kind']=='top_region']
+        hole,=[r for r in results if r['kind']=='through_bore']
+        m,=[v for v in p['template_matches'] if v['feature_id']==top['feature_id']]
+        h,=[v for v in p['template_matches'] if v['feature_id']==hole['feature_id']]
+        if (m['role']!='frame' or m['kind']!='top_region' or m['source']!=bound['frame'] or m['rows']
+            or m['status']!='unsupported' or top['level']!='P5' or top['state']!='suggestion'
+            or top['source'] or top['stages'] or top['thread_data'] or len(m['face_tags'])!=1
+            or not m['face_tags']==top['face_tags']==m['descriptor']['seed_face_tags']
+            or m['descriptor']['side_face_tags'] or not close(m['descriptor']['level_z_mm'],a['bounds'][5])
+            or h['role']!='hole' or h['kind']!='through_bore' or h['threads'] or h['errors']
+            or h['descriptor']!=hole['dimensions'] or hole['source']['sha256']!=cycles.DEMO):return results
+        ref=dict(top,kind='exterior',level='REF',state='reference',name='净尺寸顶面，仅作通孔原表基准')
+        ref.pop('suggestions',None)
+        proposed=[ref if r is top else r for r in results]
+        query=dict(items=proposed,tool_library=bound['tool_library'])
+        # Reuse the full six-plane, cylinder, STEP1HOLE, row and tool validation.
+        # No reference or partial route survives a failed check.
+        if bores.independent(dict(p,process_lookup=query)):return proposed
+    except (KeyError,IndexError,TypeError,ValueError,AttributeError,ImportError):pass
+    return results
+
 def rear_top(p,m):
     # Without a shape table NX returns the already-finished top as a planar
     # reference. Require one full top face on this specific rear plate.
@@ -153,6 +187,10 @@ def candidate(p,item,ref):
         require(candidates,'已标注铰孔，当前孔径或孔表没有核实过的完整铰孔工序')
     else:require(not any(ream.sequence(h,c['source']['line'])for c in candidates) or len(candidates)>1,
         '原表要求铰孔，需要在圆柱面指定 XC_HOLE_FINISH=REAM')
+    if (len(candidates)>1 and h==rim.STEEL and
+            any(c['source']['line'] in rim.CONTOURS for c in candidates) and
+            any(c['source']['line'] not in rim.CONTOURS for c in candidates)):
+        raise ValueError('普通孔与专用孔同时命中。仅图纸明确普通孔且只做背面倒角时，在孔圆柱面设置 XC_HOLE_FINISH=PLAIN_RIM_ONLY，专用孔按图纸另核')
     require(len(candidates)==1,'需要唯一工艺块，当前候选为 '+('、'.join(c['name']for c in candidates)or'无'))
     c=candidates[0];line=c['source']['line']
     require(not back.sequence(h,line) or ream.requested(p,item),

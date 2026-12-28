@@ -97,8 +97,12 @@ def load_fields(bound,a,depth,tag):
     evidence=dict(strategy=c['source'],library_sha256=tool['sha256'],tool_id=tool['id'],record_sha256=tool['record_sha256'])
     child=v4.source_child.resolve_frame_child(c,tool['original_record'],policy=v4.source_child.SOURCE_POLICY,source=evidence)
     require(child['ok'] and child['selection_ready'] and child['effective_label']==c['fields']['tool_parameters'],'未命中命名刀具参数')
+    # Preflight uses the pinned template identity. During generation make()
+    # checks the actual NX class and resolves the child again with its tag.
+    mode_source=(dict(tag=tag) if tag is not None else
+                 dict(expected_builder=a['nx_builder'],template_sha256=a['native_sha256'],phase='candidate'))
     sol=v4.source_fields.resolve(c['fields'],child['selected'],process_type=303,native_mode=dict(operation_type=0x107,
-        source=dict(tag=tag)),source=evidence,tool_dimensions=tool['dimensions_mm'])
+        source=mode_source),source=evidence,tool_dimensions=tool['dimensions_mm'])
     require(sol['ok'] and sol['fields']['stepover']['action']=='preserve','未匹配原工序参数')
     vals={v['field']:v['value']for v in sol['writes']}
     require(set(vals)=={'depth_per_cut','cut_feed','spindle_rpm','floor_stock','side_stock'} and

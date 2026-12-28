@@ -1,0 +1,98 @@
+{
+  "allowed": true,
+  "simulation_only": true,
+  "production_release": false,
+  "errors": [],
+  "review": [
+    "DEMO_SPOT · 单次点钻，不设啄钻步距。材料、实刀与切削参数待核，禁止上机。",
+    "DEMO_PILOT · 啄钻步距与钻尖终点须分开核对。材料、实刀与切削参数待核，禁止上机。",
+    "DEMO_ROUGH · 螺旋进刀能力待核。材料、实刀与切削参数待核，禁止上机。",
+    "DEMO_FINISH · 8 mm 为分层上限，实际层位待核。材料、实刀与切削参数待核，禁止上机。",
+    "DEMO_RIM · 倒角刃宽与孔口倒角尺寸须分开核对。材料、实刀与切削参数待核，禁止上机。"
+  ],
+  "items": [
+    {
+      "record": {
+        "name": "DEMO_SPOT",
+        "hole_diameter": 12,
+        "kind": "spot",
+        "subtype": "G81",
+        "d": 3,
+        "point_angle": 90,
+        "depth": 1.5
+      },
+      "conditional": false,
+      "assessment": { "production_release": false, "errors": [], "review": [ "单次点钻，不设啄钻步距。材料、实刀与切削参数待核，禁止上机。" ], "sources": [], "ranges": {}, "derived": {}, "recommendation": null }
+    },
+    {
+      "record": {
+        "name": "DEMO_PILOT",
+        "hole_diameter": 12,
+        "kind": "drill",
+        "subtype": "G83",
+        "d": 10,
+        "point_angle": 120,
+        "depth": 15,
+        "peck_mm": 1.5
+      },
+      "conditional": false,
+      "assessment": { "production_release": false, "errors": [], "review": [ "啄钻步距与钻尖终点须分开核对。材料、实刀与切削参数待核，禁止上机。" ], "sources": [], "ranges": {}, "derived": {}, "recommendation": null }
+    },
+    {
+      "record": {
+        "name": "DEMO_ROUGH",
+        "hole_diameter": 12,
+        "kind": "flat",
+        "subtype": "孔铣",
+        "d": 6,
+        "depth": 15,
+        "wall_stock": 0.1,
+        "floor_stock": 0,
+        "stepdown": 0.5,
+        "axial_mode": "AxialDistance",
+        "helix_diameter": 5.8,
+        "ramp_deg": 1.5718308227856688,
+        "ramp_source": "由刀心轨道直径和每转下降量计算"
+      },
+      "conditional": false,
+      "assessment": { "production_release": false, "errors": [], "review": [ "螺旋进刀能力待核。材料、实刀与切削参数待核，禁止上机。" ], "sources": [], "ranges": {}, "derived": { "helix_pitch_mm": 0.5 }, "recommendation": null }
+    },
+    {
+      "record": {
+        "name": "DEMO_FINISH",
+        "hole_diameter": 12,
+        "kind": "flat",
+        "subtype": "孔铣-精",
+        "d": 6,
+        "depth": 15,
+        "wall_stock": 0,
+        "floor_stock": 0,
+        "stepdown": 8,
+        "axial_mode": "AxialStepover"
+      },
+      "conditional": false,
+      "assessment": { "production_release": false, "errors": [], "review": [ "8 mm 为分层上限，实际层位待核。材料、实刀与切削参数待核，禁止上机。" ], "sources": [], "ranges": {}, "derived": {}, "recommendation": null }
+    },
+    {
+      "record": {
+        "name": "DEMO_RIM",
+        "hole_diameter": 12,
+        "kind": "chamfer",
+        "subtype": "PLANAR_CHAMFER",
+        "d": 6,
+        "depth": 2,
+        "wall_stock": -0.3,
+        "floor_stock": 0
+      },
+      "conditional": false,
+      "assessment": { "production_release": false, "errors": [], "review": [ "倒角刃宽与孔口倒角尺寸须分开核对。材料、实刀与切削参数待核，禁止上机。" ], "sources": [], "ranges": {}, "derived": {}, "recommendation": null }
+    }
+  ],
+  "summary": {
+    "count": 5,
+    "conditional": 0,
+    "errors": 0,
+    "review": 5,
+    "references": 0
+  }
+}

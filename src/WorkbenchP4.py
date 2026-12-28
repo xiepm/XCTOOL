@@ -292,6 +292,13 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
     spec=dict(hole=dict(center=seg['center'],diameter=seg['diameter'],depth=seg['depth']),auto_tool=tool,
               cycle_type='Drill,Deep',cycle_max_step_mm=c['depth_per_cut'])
     face=ctx['faces'][seg['face_tag']]
+    if (source_op is not None and not drill and row['kind']=='through_bore' and
+            face.Tag in ctx.get('region_bores',{})):
+        feature=ctx['region_bores'][face.Tag]
+        if (face.GetBody().Tag!=ctx['body'].Tag or str(feature.Type)!='STEP1HOLE' or
+                [f.Tag for f in feature.GetFaces()]!=[face.Tag]):
+            raise ValueError('主装夹通孔特征已变化，禁止切换备用刀')
+        spec['bound_bore']=feature
     if ctx.get('target_edges') and not drill and source_op is None:
         if ctx['info'][face.Tag]['uf_type']!=16 or face.GetBody().Tag!=ctx['body'].Tag:
             raise ValueError('反面铣孔需要当前实体的已核实孔壁')
@@ -304,6 +311,19 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
         if str(feature.Type)!='STEP1HOLE' or [f.Tag for f in feature.GetFaces()]!=[face.Tag]:
             raise ValueError('定轴孔与原始特征不符')
         spec['indexed_cylinder']=True
+    radial=None
+    if ctx.get('radial_trial'):
+        import WorkbenchRadialEntry as controlled
+        if (source_op is not None or drill or row['kind']!='radial_through_bore' or
+                row.get('thread_data') or seg.get('projected_rim') or
+                seg['diameter']<=tool['dimensions_mm']['D']*1.89):
+            raise ValueError('不符合独立大通孔分层铣削条件')
+        feature=ctx['bound_bores'][face.Tag]
+        if (face.GetBody().Tag!=ctx['body'].Tag or str(feature.Type)!='STEP1HOLE'
+                or [f.Tag for f in feature.GetFaces()]!=[face.Tag]):
+            raise ValueError('支架大孔的加工特征未绑定至唯一孔壁')
+        spec['bound_bore']=feature
+        radial=controlled.trial(c,tool['dimensions_mm']['D'],seg['diameter'],tool['dimensions_mm']['FL'])
     factory=oc.CreateHoleDrillingBuilder if drill else oc.CreateBuilder
     with cc._core._builder(factory(op)) as b:
         if drill:cycle.configure(b,spec,face,part,nx,c,plane,op,{op.Tag},cc)
@@ -320,6 +340,7 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
             b.DiameterForHelix=cam.CylinderMillingBuilder.DiameterForHelixTypes.Diameter
             b.HelixDiameter.Intent=cam.ParamValueIntent.PartUnits
             cc._core._value(b,'HelixDiameter',tool['dimensions_mm']['D']*1.65)
+            if radial:controlled.apply(b,nx,cc._core,radial)
         fg=b.GetFeatureGeometry()
         feature=fg.GeometryList.GetContents()[0].GetFeature()
         feature.SetCoordinateSystem(origin,nx.Vector3d(*u),nx.Vector3d(*v))
@@ -350,6 +371,7 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
             cc._core._commit(b)
     with cc._core._builder(factory(op)) as b:
         hs=b.Geometry.HoleBossGeom.HoleList.GetContents()[0]
+        if radial:controlled.read(b,nx,radial)
         if not drill and name.startswith('REST_FLAT_') and (not abs(b.RampAngle.Value-1.)<1.e-6 or
                 b.DepthPerRevolution!=cam.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle):
             raise ValueError('平底孔螺旋切入角未生效')
@@ -407,16 +429,107 @@ def context(part,nx,r,rows,prefix):
             session.UndoToMark(flag,None)
             ctx.setdefault('unavailable',{})[spec['auto_tool']['selected_id']]=str(ex)
         finally:session.DeleteUndoMark(flag,None)
-    return ctx
+    import WorkbenchStations as stations
+    return stations.start(ctx,nx)
+
+def check_indexed_links(row):
+    """Check the saved NX 2412 evidence for new indexed rough and finish passes."""
+    fields=row.get('ncm',{}).get('fields',{})
+    expected={'Root.InitialType':0,'Root.FinalType':0,'Root.TransferWithinLevelsType':3,
+              'TransferBetweenRegionsBuilder.Type':0}
+    modes=[v.get('value') for v in row['native'] if v['id']==304]
+    if (fields.get('Root.CollisionCheck') is not True or modes!=[1] or type(modes[0]) is not int
+            or any(type(fields.get(k)) is not int or fields[k]!=v for k,v in expected.items())):
+        raise ValueError('首末、层内、区域间安全平面或碰撞检查记录已变化 '+row['id'])
+
+
+def _indexed_links(b,cam,rest,expected=None):
+    """Keep first/last clearance, existing transfer distances and cutting data.
+    Retain the clearance plane between passes and regions."""
+    n=b.NonCuttingBuilder
+    region=n.TransferBetweenRegionsBuilder
+    limits=(n.TransferWithinLevelsSafeDistanceBuilder.Value,region.SafeDistanceBuilder.Value)
+    if (not n.CollisionCheck or n.InitialType!=cam.NcmPlanarBuilder.InitialTypes.Clearance
+            or n.FinalType!=cam.NcmPlanarBuilder.FinalTypes.Clearance
+            or not all(math.isfinite(x) and x>0 for x in limits)):
+        raise ValueError('原始首末安全平面、转移距离或碰撞检查未确认')
+    # NX 2412 can persist a LowestSafeZ request as DirectPreviousPlaneBackup.
+    # A between-region change also overrides the within-level selector.
+    within=cam.NcmPlanarBuilder.TransferWithinLevelsTypes.Clearance
+    between=cam.NcmTransfer.TransferTypes.Clearance
+    order=cam.CutParametersCutOrderTypes.DepthFirst
+    if expected is None:
+        n.TransferWithinLevelsType=within
+        region.Type=between
+        n.CollisionCheck=True
+        if rest:b.CutParameters.CutOrder=order
+    elif (limits!=expected or n.TransferWithinLevelsType!=within or region.Type!=between
+          or (rest and b.CutParameters.CutOrder!=order)):
+        raise ValueError('定轴区域转移方式、安全距离或清根顺序回读不一致')
+    return limits
+
+
+def mill_template(mode):
+    """NX library identifiers shared by candidate presentation and native creation."""
+    return 'mill_contour',{'undercut':'ZLEVEL_UNDERCUT','rough':'CAVITY_MILL',
+                           'steep_finish':'ZLEVEL_PROFILE_STEEP','shallow_finish':'AREA_MILL'}[mode]
+
+
+def _read_web_pattern(b,cam,cc,uf,op,pattern,c,spec,limits,*,root=False):
+    """Explicit web candidates only. Root rest cuts require a 3D IPW."""
+    import WorkbenchWeb as web
+    cp=b.CutParameters
+    levels=b.CutLevel
+    fixed=cam.StepoverBuilder.StepoverTypes.Constant
+    if (b.CutPattern.CutPattern!=getattr(cam.CutPatternBuilder.Types,pattern)
+            or not cp.CheckIpwCollisions or not cp.MinimizeNumberOfEngages
+            or cp.CutOrder!=cam.CutParametersCutOrderTypes.DepthFirst
+            or cp.FloorSameAsPartStock or cp.MinMaterialThickness.Value!=0.
+            or limits!=(3.,3.) or not 0<c['tolerance']<=.001
+            or cp.Tolerances.Value0!=c['tolerance'] or cp.Tolerances.Value1!=c['tolerance']
+            or b.BndStepover.StepoverType!=fixed or levels.GlobalDepthPerCut.StepoverType!=fixed
+            or levels.RangeType!=cam.CutLevel.RangeTypes.Automatic
+            or levels.CutLevelType!=cam.CutLevel.Types.Constant or levels.TopOffCriticalDepths):
+        raise ValueError('腹板走刀、转移、余量或分层回读异常')
+    expected_values=web.pattern_values(pattern)
+    if root:expected_values[351]=1
+    for key,expected in expected_values.items():
+        actual=uf.Param.AskIntValue(op.Tag,key)
+        if type(actual) is not int or actual!=expected:
+            raise ValueError('腹板走刀模式或保护参数回读不符 UF'+str(key))
+    if uf.Param.AskDoubleValue(op.Tag,355)!=0.:
+        raise ValueError('腹板最小材料厚度回读异常')
+    for key in ('PartStock','WallStock','FloorStock'):
+        cc._core._length_readback(cp,key,spec['stock'],cam)
+    cc._core._length_readback(b.BndStepover,'DistanceBuilder',c['stepover'],cam,True)
+    cc._core._length_readback(levels.GlobalDepthPerCut,'DistanceBuilder',spec['stepdown'],cam,True)
+    fb=b.FeedsBuilder
+    if fb.SpindleRpmToggle!=1 or fb.SpindleRpmBuilder.Value!=c['spindle_rpm']:
+        raise ValueError('腹板走刀试算转速不符')
+    for key,value in cc._feeds(c).items():
+        current=getattr(fb,key)
+        if current.Unit!=cam.FeedRateUnit.PerMinute or current.Value!=value:
+            raise ValueError('腹板走刀试算进给不符 '+key)
+
 
 def bind(ctx,nx,row,tool,name,mode):
     import complex_cam as cc
+    web_pattern=None
+    watch=None
+    if '_web_pattern' in row:
+        import WorkbenchWeb as web
+        web_pattern=web.pattern_binding(ctx,row,tool,name,mode)
+    web_lead=None
+    if '_web_lead' in row:
+        import WorkbenchWeb as web
+        import WorkbenchWebLead as lead
+        web_lead=lead.binding(ctx,row,tool,name,mode)
     part=ctx['part'];setup=ctx['setup'];c=dict(ctx['cfg'])
     cam=nx.CAM;uf=nx.UF.UFSession.GetUFSession()
     oc=setup.CAMOperationCollection
-    sub={'undercut':'ZLEVEL_UNDERCUT','rough':'CAVITY_MILL','steep_finish':'ZLEVEL_PROFILE_STEEP','shallow_finish':'AREA_MILL'}[mode]
+    family,sub=mill_template(mode)
     op=oc.Create(ctx['program'],ctx['method'],ctx['tools'][tool['selected_id']],ctx['wp'],
-                 'mill_contour',sub,cam.OperationCollection.UseDefaultName.FalseValue,name)
+                 family,sub,cam.OperationCollection.UseDefaultName.FalseValue,name)
     setup.SetTemplateStatus([op],False,False)
     tags=row['face_tags']
     selected=[ctx['faces'][t] for t in tags]
@@ -439,7 +552,12 @@ def bind(ctx,nx,row,tool,name,mode):
     opposed=row.get('local_links') and mode=='rough'
     bulk=opposed and name in ('SRC_FRONT','SRC_BACK','REST_LANDS','FINISH_FRONT','FINISH_BACK')
     axial_limit=(.75 if name=='REST_LANDS' else .68) if bulk else .4
-    c['stepover']=min(c['stepover'],dia*(.5 if bulk else .4))
+    if row.get('micro_trial') and mode=='rough' and name in ('REST_MARK','REST_SHARP'):
+        import WorkbenchMicroTrial as micro
+        if c['stepover']!=micro.marking_step(name,tool,c['stepover']):
+            raise ValueError('微刀步距超过模板上限 '+name)
+    else:
+        c['stepover']=min(c['stepover'],dia*(.5 if bulk else .4))
     c['surface_stepover']=min(c['surface_stepover'],dia*.2)
     spec=dict(kind=mode,stock=row.get('allowance',0.),stepdown=min(c['depth_per_cut'],dia*axial_limit),auxiliary_geometry={},
               finish_region=dict(area_containment='all',overlap_angle_degrees=2.))
@@ -467,18 +585,25 @@ def bind(ctx,nx,row,tool,name,mode):
         if row.get('local_links') and mode=='rough':
             b.CutParameters.MinimizeNumberOfEngages=True
             b.CutParameters.CutOrder=cam.CutParametersCutOrderTypes.DepthFirst
+            if row.get('follow_ledge'):
+                if not row.get('ipw_rest') or name!='FINISH_BACK':raise ValueError('仅在已开粗的反面开放台阶使用沿零件轮廓精修')
+                b.CutPattern.CutPattern=cam.CutPatternBuilder.Types.FollowPart
         if row.get('ipw_rest'):
             b.CutParameters.IpwType=cam.CutParametersIpwTypes.ThreeDimension
             b.CutParameters.CheckIpwCollisions=True
             b.CutParameters.MinimizeNumberOfEngages=True
             if row.get('rest_min'):cc._core._value(b.CutParameters,'MinMaterialThickness',row['rest_min'])
-        if row.get('local_links'):
+        if row.get('local_links') and not row.get('micro_trial'):
             cc._core._value(b.FeedsBuilder,'FeedApproachBuilder',max(c['approach_feed'],c['cut_feed']))
         if mode=='steep_finish' and tool['sourcekind']=='slot':b.CutParameters.AllowUndercutting=True
         check=fixture(ctx,nx,axis) if mode!='undercut' else []
         if check:
             cc._core._geometry_binding(b,'CheckGeometry',check)
             b.CutParameters.CheckStock.InheritanceStatus=False;b.CutParameters.CheckStock.Value=0.
+        proof=None
+        if mode in ('rough','steep_finish') and tool.get('sourcekind')=='flat':
+            import WorkbenchFeedDrive as drive
+            proof=drive.nominal(ctx,nx,b,op,tool['selected_id'])
         cc._core._commit(b)
     if 'rest_top' in row:
         # The Automatic range ignores SetTopGeometry on these tapered walls.
@@ -492,6 +617,38 @@ def bind(ctx,nx,row,tool,name,mode):
             cc._core._commit(b)
     if mode=='shallow_finish':cc._shallow_native_controls(op,uf,True)
     elif mode!='undercut':cc._contour_transfer(op,spec,uf,True)
+    if mode=='rough' and ctx.get('region_schedule'):
+        row=dict(row,closed_helix_deg=1.)
+    if 'closed_helix_deg' in row and not opposed:
+        if mode!='rough' or row['closed_helix_deg']!=1.:raise ValueError('区域螺旋角设置不符')
+        with cc._core._builder(factory(op)) as b:
+            cc._core._value(b.NonCuttingBuilder.EngageClosedAreaBuilder,'HelicalRampAngleBuilder',row['closed_helix_deg'])
+            cc._core._commit(b)
+    if row.get('index_links'):
+        if mode!='rough' or row.get('local_links') or not check or not ctx.get('oriented_guard'):
+            raise ValueError('局部转移需要按刀轴绑定的型腔铣检查体')
+        with cc._core._builder(factory(op)) as b:
+            limits=_indexed_links(b,cam,row.get('ipw_rest'))
+            if web_pattern is not None:
+                patterns=cam.CutPatternBuilder.Types
+                if b.CutPattern.CutPattern!=patterns.FollowPeriphery:
+                    raise ValueError('腹板试算初始模板不是沿周边走刀')
+                b.CutPattern.CutPattern=getattr(patterns,web_pattern)
+            import WorkbenchIndexedEntry as entry
+            entry.apply(b,cam,cc._core,name)
+            if web_lead is not None:
+                import WorkbenchWebObserve as observe
+                watch=observe.begin(row['_web_lead'],web_lead,part,op,nx,limits)
+                if watch:watch.sample('before_write',b)
+                try:lead.configure(web_lead,part,nx,cc._core,b,limits)
+                except Exception:
+                    if watch:watch.emit('write_raised')
+                    raise
+            if watch:
+                watch.sample('after_write',b)
+                watch.commit(cc._core,b)
+            else:cc._core._commit(b)
+        if watch:watch.emit('destroy_returned')
     if row.get('local_links'):
         with cc._core._builder(factory(op)) as b:
             nc=b.NonCuttingBuilder
@@ -524,6 +681,28 @@ def bind(ctx,nx,row,tool,name,mode):
                 raise ValueError('倒角层间斜坡角回读不符')
         if uf.Param.AskIntValue(op.Tag,350)!=transition:raise ValueError('斜面层间连接回读不一致')
     with cc._core._builder(factory(op)) as b:
+        if watch:watch.sample('rebuilt_first',b)
+        if proof is not None:
+            drive.verify_nominal(b,nx,ctx['tools'][tool['selected_id']],op,proof)
+        if 'closed_helix_deg' in row:
+            if not abs(b.NonCuttingBuilder.EngageClosedAreaBuilder.HelicalRampAngleBuilder.Value-row['closed_helix_deg'])<1.e-6:
+                raise ValueError('区域螺旋角回读不符 '+name)
+        if row.get('micro_trial'):
+            import WorkbenchMicroTrial as micro
+            micro.verify(b,cam,cc,c,mode)
+        if row.get('index_links'):
+            _indexed_links(b,cam,row.get('ipw_rest'),limits)
+            entry.apply(b,cam,cc._core,name,read=True)
+            if web_pattern is not None:
+                _read_web_pattern(b,cam,cc,uf,op,web_pattern,c,spec,limits)
+            if web_lead is not None:
+                _read_web_pattern(b,cam,cc,uf,op,web.PERIPHERY,c,spec,limits,root=True)
+                if watch:watch.sample('before_readback',b)
+                lead.configure(web_lead,part,nx,cc._core,b,limits,read=True)
+                if watch:watch.emit('readback_ok')
+            if uf.Param.AskIntValue(op.Tag,304)!=1:raise ValueError('转移高度模式未保存')
+            for v in (b.CutParameters.WallStock.Value,b.CutParameters.FloorStock.Value):
+                if not abs(v-spec['stock'])<1.e-6:raise ValueError('定轴铣削余量回读不符')
         if row.get('local_links'):
             nc=b.NonCuttingBuilder
             if name=='REST_BEVEL' and mode=='steep_finish':
@@ -545,8 +724,13 @@ def bind(ctx,nx,row,tool,name,mode):
                     or nc.FinalType!=cam.NcmPlanarBuilder.FinalTypes.Clearance
                     or nc.TransferBetweenRegionsBuilder.Type!=cam.NcmTransfer.TransferTypes.LowestSafeZ):
                 raise ValueError('连接安全距离或首末安全平面未生效')
+        if row.get('follow_ledge') and b.CutPattern.CutPattern!=cam.CutPatternBuilder.Types.FollowPart:
+            raise ValueError('开放台阶沿零件轮廓精修未生效')
         if row.get('ipw_rest') and (str(b.CutParameters.IpwType)!='2' or not b.CutParameters.CheckIpwCollisions):
             raise ValueError('前序在制品或碰撞检查未生效')
+        if (row.get('ipw_rest') and row.get('rest_min') and
+                not abs(b.CutParameters.MinMaterialThickness.Value-row['rest_min']) < 1.e-8):
+            raise ValueError('前序在制品最小厚度回读不一致 '+name)
         if check and set(cc._core._tags(b.CheckGeometry))!=set(v.Tag for v in check):
             raise ValueError('检查体回读不一致')
         actual=cc._core._tags(b.CutAreaGeometry) if hasattr(b,'CutAreaGeometry') else []
@@ -601,8 +785,15 @@ def sample(part,nx,ctx):
                     if uf.Modeling.AskPointContainment([x-scale*y for x,y in zip(point,norm)],ctx['body'].Tag)!=1:continue
                     if ctx.get('planar_probe'):
                         from WorkbenchRecut import FINE
-                        if uf.Modeling.AskPointContainment([x+FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)!=2:continue
-                        if uf.Modeling.AskPointContainment([x-FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)!=1:continue
+                        try:
+                            ok=(uf.Modeling.AskPointContainment([x+FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)==2
+                                and uf.Modeling.AskPointContainment([x-FINE*y for x,y in zip(point,norm)],ctx['body'].Tag)==1)
+                        except nx.NXException as exc:
+                            if ctx.get('rim_probe'):raise ValueError('预钻孔口细档测点未能复核 '+str(tag)) from exc
+                            raise
+                        if not ok:
+                            if ctx.get('rim_probe'):raise ValueError('预钻孔口细档测点不能区分实体内外 '+str(tag))
+                            continue
                     pts.append([*point,*norm])
                 except nx.NXException:continue
         if not pts and ctx.get('marking_faces') and tag in ctx['marking_faces']:
@@ -635,6 +826,10 @@ def sample(part,nx,ctx):
                 uf.Modeling.AskPointContainment([x,y,z-scale],ctx['body'].Tag)!=1):
                 raise ValueError('内角测点不在型腔底面或无法区分材料内外')
             points[str(tag)].append([x,y,z,0.,0.,1.])
+    if ctx.get('shoulder_roots'):
+        from WorkbenchRecut import FINE
+        import WorkbenchWeb as web
+        web.sample(ctx['shoulder_roots'],points,uf,ctx['body'].Tag,(scale,FINE))
     return points
 
 def verify(ctx,ops,nx,folder,stage,state):
@@ -668,7 +863,8 @@ def verify(ctx,ops,nx,folder,stage,state):
             # tolerance below 1 micron and reject any open seam before review.
             profile['ipw'].update(needle_count=3400,chordal_tolerance_mm=.00095,model_refinement=False)
         elif state.get('multiside'):
-            profile['ipw'].update(needle_count=4000 if stage=='cleanup' else 2400,chordal_tolerance_mm=.0008,model_refinement=False)
+            profile=mat.multiside_initial_profile()
+            if stage=='cleanup':profile['ipw']['needle_count']=4000
         elif state.get('regions',{}).get('reliefs'):
             profile=mat.relief_profile()
         elif len(state.get('regions',{}).get('surfaces',[]))>1:
@@ -677,7 +873,12 @@ def verify(ctx,ops,nx,folder,stage,state):
             profile['ipw'].update(needle_count=1600,chordal_tolerance_mm=.002,model_refinement=False)
         elif ctx.get('dense_stock'):
             profile['ipw'].update(needle_count=4000,chordal_tolerance_mm=.0008,model_refinement=False)
-        else:profile['ipw'].update(needle_count=800,chordal_tolerance_mm=.025,model_refinement=False)
+        elif state.get('regions',{}).get('slots'):
+            # Through-slot lips can be closer to a trimmed top-face probe than
+            # a coarse stock facet. Resolve both replays at the same precision.
+            # Keep every original probe and both offset thresholds unchanged.
+            profile['ipw'].update(needle_count=3200,chordal_tolerance_mm=.0008,model_refinement=False)
+        else:profile=mat.exterior_initial_profile()
         if ctx.get('large_conical_ipw') and stage.startswith('refine_'):
             profile['resource_budget']['maximum_accounted_bytes']=1450000000
             profile['ipw']['max_polygons']=8000000
@@ -709,6 +910,9 @@ def inspect_stock(folder,ctx,stage,result):
     summary=json.loads(mesh.with_name('comparison.json').read_bytes())
     if summary['mesh_sha256']!=result['mesh']['file_sha256']:raise ValueError('IPW 哈希异常')
     result['residual']=summary
+    if ctx.get('rim_probe'):
+        import WorkbenchP4Audit as audit
+        audit.rim_scan(folder,stage,summary,json.loads((folder/'samples.json').read_bytes()))
 
 def counts(row,scan):
     keys={str(t) for t in row['face_tags']}
@@ -716,9 +920,14 @@ def counts(row,scan):
     return dict(stock=sum(len(q['stock']) for q in evidence),missing=sum(len(q['missing']) for q in evidence),
                 samples=sum(q['count'] for q in evidence),unsampled=sum(not q['count'] for q in evidence))
 
+def calculate(ctx,op):
+    if ctx.get('before_path'):ctx['before_path'](op)
+    ctx['setup'].GenerateToolPath([op])
+
+
 def checked_path(ctx,nx,op):
     import WorkbenchMaterial as mat,WorkbenchGouge as gouge
-    ctx['setup'].GenerateToolPath([op])
+    calculate(ctx,op)
     if not mat.valid_path(op):raise ValueError('NX 未生成有效运动')
     check=gouge.checked_operation(ctx['setup'],op,nx,holder=True,legacy_user_stock=False)
     return dict(name=op.Name,length=op.GetToolpathCuttingLength(),gouge=check)

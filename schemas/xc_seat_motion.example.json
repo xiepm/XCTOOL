@@ -1,0 +1,11 @@
+{
+  "pattern": "Spiral",
+  "layers": 2,
+  "closed_orbits": 2,
+  "radial_gap_mm": 1.0,
+  "annulus_by_orbit": true,
+  "requires_ipw": true,
+  "depth_mm": 3.0,
+  "pitch_mm": [],
+  "angles_deg": []
+}

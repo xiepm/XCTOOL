@@ -46,11 +46,17 @@ def net_block(plan):
     return (blank.get('kind')=='auto_block' and blank.get('offsets')==dict.fromkeys(axes,0.)
             and len(blank.get('bounds',[]))==6 and math.dist(blank['bounds'],plan['analysis']['bounds'])<1.e-6)
 
+from contextvars import ContextVar
+_reopened_net=ContextVar('verified_net_stock',default=None)
+
+
 def net_bodies(plan):
     """Ignore only NX-generated, hidden net-size Tooling Boxes bound to the active setup."""
     a=plan['analysis']
     bodies=a['bodies']
     binding=plan['config']['setup_binding']
+    verified=_reopened_net.get()
+    if verified is not None and verified[0] is plan:return [verified[1]]
     if len(bodies)==1 or not binding.get('blank') or not net_block(plan):return bodies
     if binding.get('body',{}).get('tag')!=a['body_tag']:return bodies
     import NXOpen as nx,NXOpen.UF,xc_setup_binding as sb
@@ -304,6 +310,14 @@ def prepare(ctx,nx,p,rows,sources,folder):
         if not mill_pass:ctx['solid_kits'][ident]=solid.materialize(ctx,nx,solid.paths(folder,nx),ident,meta)
         require(part==s.Parts.Work,'工具组件导出后工作部件变化')
 
+    if any(drills.bm.enabled(r) for r in rows):
+        # Implicit face recognition can reuse a temporary feature destroyed by
+        # the planning undo. Commit one feature per proven rim, wall and bottom.
+        from WorkbenchIndexed import _commit_bores
+        require(drills.bm.plate(p,rows),'铣孔特征区域验证失败')
+        targets={frozenset(r['face_tags']):'STEP1POCKET' for r in rows}
+        ctx['bore_features']=_commit_bores(part,ctx['body'],nx,targets,((0.,0.,1.),))
+
 def template_cycle(a):
     if a['process_type']=='14':return 9
     if a['process_type']=='12':return 6
@@ -362,6 +376,10 @@ def create(ctx,nx,seg,a,ev):
             b.TopSurface.Surface=plane
             for suffix,k in [('thru_hole','bottom_offset'),('blind_hole','floor_stock')]:
                 if ptp.offsets[suffix](int(b.Tag),float(f[k]))!=0:raise ValueError('depth offset')
+        proof=None
+        if kind==12 and a['subtype']=='G83':
+            import WorkbenchFeedDrive as drive
+            proof=drive.nominal(ctx,nx,b,op,ev['tool'],drill=True)
         cc._core._commit(b)
     ev['clearance']=dict(parent=uf.Param.AskTagValue(ctx['wp'].Tag,1200),original=uf.Param.AskTagValue(op.Tag,1200))
     uf.Param.InheritValue(op.Tag,1200)
@@ -379,13 +397,20 @@ def create(ctx,nx,seg,a,ev):
     if kind==12 and float(f['depth_per_cut'])>0:
         rec['ints'][30]=1;rec['doubles'][33]=float(f['depth_per_cut'])
     ptp.write(rec);ptp.bind_edges(op,[edge],p,nx,uf)
+    if proof is not None:
+        with cc._core._builder(oc.CreatePointToPointBuilder(op))as b:
+            drive.verify_nominal(b,nx,ctx['tools'][ev['tool']],op,proof)
     ev['geom_tags']=[edge.Tag]
     return op
 
 def nominal_rim(p,nx,op,seg):
+    # The curve is recorded before applying the bilingual display name.
+    # Later comparisons must use the same immutable operation identifier.
+    from WorkbenchProcess import identity
     tag='XC_CSV_NOMINAL_RIM'
+    owner=identity(op)
     found=[c for c in p.Curves if isinstance(c,nx.Arc) and
-        c.HasUserAttribute(tag,nx.NXObject.AttributeType.String,-1) and c.GetStringUserAttribute(tag,-1)==op.Name]
+        c.HasUserAttribute(tag,nx.NXObject.AttributeType.String,-1) and c.GetStringUserAttribute(tag,-1)==owner]
     require(len(found)==1,'名义孔口边界不唯一')
     c,=found
     center=[c.CenterPoint.X,c.CenterPoint.Y,c.CenterPoint.Z]
@@ -532,7 +557,8 @@ def make(ctx,nx,r,a,ev):
 def generate(ctx,nx,op,ev,folder):
     import WorkbenchP4Solid as solid,WorkbenchP4Recheck as qc,WorkbenchMaterial as mat,WorkbenchGouge as gx
     setup=ctx['setup']
-    setup.GenerateToolPath([op])
+    import WorkbenchP4 as p4
+    p4.calculate(ctx,op)
     require(mat.valid_path(op),'孔循环无有效刀路')
     path=folder/(op.Name+'.cls')
     setup.OutputClsf([op],'CLSF_STANDARD',str(path),nx.CAM.CAMSetup.OutputUnits.Metric)
@@ -613,7 +639,63 @@ def path(lines,tool,ev,bounds):
             '原平面倒角刀位、半径、深度或进给改变')
     return {}
 
+def hide_new_net_boxes(plan,part,nx,existing):
+    """Before saving the isolated worker copy, hide only verified NX auxiliary blanks."""
+    if not plan['config']['setup_binding'].get('blank') or not net_block(plan):return
+    import xc_setup_binding as sb
+    uf=nx.UF.UFSession.GetUFSession()
+    for b in part.Bodies:
+        if int(b.Tag) in existing or b.IsBlanked:continue
+        if [f.FeatureType for f in b.GetFeatures()]!=['Tooling Box']:continue
+        require(b.IsSolidBody and math.dist(sb.body_record(b,uf,True)['bounds'],plan['analysis']['bounds'])<1.e-6,
+                '副本中新增包容体与净料不符，未隐藏或保存')
+        b.Blank()
+        require(b.IsBlanked,'无法隐藏新增净料包容体')
+
+
+def replay_net_plan(plan,part,body,fixture,nx):
+    """Reopen: never use saved NX object tags as live pointers to stock."""
+    a=plan['analysis']
+    binding=plan['config']['setup_binding']
+    if len(a['bodies'])==1 or not binding.get('blank') or not net_block(plan):return None
+    import xc_setup_binding as sb
+    uf=nx.UF.UFSession.GetUFSession()
+    originals=a['bodies']
+    target,=[t for t in originals if t['tag']==a['body_tag']]
+    require(binding['part_tag']==a['part_tag'] and binding['body']['tag']==target['tag']
+            and target['solid'] and not target['blanked'] and len({v['tag'] for v in originals})==len(originals)
+            and all(t['solid'] and t['blanked'] for t in originals if t!=target),'原目标或净坯绑定异常')
+    bounds=a['bounds']
+    x,y,z,X,Y,Z=bounds
+    require(body.Tag!=fixture.Tag and body.IsSolidBody and not body.IsBlanked
+            and math.dist(sb.exact_bounds(body,uf),bounds)<1.e-6,'重开后目标实体不符')
+    boxes=0
+    for b in part.Bodies:
+        if b.Tag==body.Tag:continue
+        kinds=[g.FeatureType for g in b.GetFeatures()]
+        if b.Tag==fixture.Tag:
+            require(b.IsSolidBody and b.Name=='XC_VIRTUAL_TEST_PLATE' and b.IsBlanked and kinds==['BLOCK']
+                    and math.dist(sb.body_record(b,uf,True)['bounds'],[x-10,y-10,z-16,X+10,Y+10,z-6])<1.e-6,
+                    '重开后检查体与模拟底板不符')
+            continue
+        require(b.IsSolidBody and b.IsBlanked and kinds==['Tooling Box'] and
+                math.dist(sb.body_record(b,uf,True)['bounds'],bounds)<1.e-6,'重开后存在未知实体或非净尺寸包容体')
+        boxes+=1
+    require(boxes>=len(originals)-1,'重开后原净尺寸包容体不完整')
+    # Reuse the original feature/edge identities only for checking original
+    # plan consistency. The actual CAM groups are bound below to live tags.
+    return (plan,target)
+
+
 def verify(op,tool,nx,plan,ev,body,fixture):
+    # Keep the original analysis byte-for-byte intact for signed cone/edge
+    # evidence. Only the view of net blank bodies is local to this check.
+    token=_reopened_net.set(replay_net_plan(plan,op.OwningPart,body,fixture,nx))
+    try:return _verify_bound(op,tool,nx,plan,ev,body,fixture)
+    finally:_reopened_net.reset(token)
+
+
+def _verify_bound(op,tool,nx,plan,ev,body,fixture):
     import complex_cam as cc,WorkbenchCsvTools as ct,WorkbenchToolAudit as audit
     import WorkbenchCsvBores as bores,xc_hole_source_native as hole
     rows=bores.sequence(plan['process_lookup'])

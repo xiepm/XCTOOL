@@ -12,12 +12,22 @@ def numbers(text):
     if not all(map(math.isfinite,a)):raise ValueError('CLSF non-finite coordinate')
     return a
 
-def bevel_links(lines):
+def bevel_links(lines, *, ramp_deg=None, ramp_max=None):
     """Check NX Z-level interpolation in local XYZ (linear CLSF colour 36).
 
     This checks the programmed chord, not actual contact or a cutter rating.
     An arc's chord is no longer than its projection and bounds slope above.
     """
+    # Legacy opposed-bevel trial retained its own 1° chord ceiling. A
+    # recorded transition setting or cutter limit can only tighten it.
+    ceiling=1.
+    if ramp_max is not None:
+        if type(ramp_max) not in (float,int) or not 0.<ramp_max<=90.:
+            raise ValueError('倒角刀具允许坡角无效')
+        ceiling=min(ceiling,ramp_max)
+    if ramp_deg is not None and (type(ramp_deg) not in (float,int) or not 0.<ramp_deg<90.
+                                 or ramp_max is not None and ramp_deg>ramp_max):
+        raise ValueError('倒角层间坡角无效或超过刀具上限')
     level=False
     last=None
     count=0
@@ -29,8 +39,12 @@ def bevel_links(lines):
         point=numbers(line[5:])[:3]
         if len(point)!=3:raise ValueError('缺少倒角刀位坐标')
         if level and last and point[2]<last[2]:
-            slope=math.degrees(math.atan2(last[2]-point[2],math.dist(last[:2],point[:2])))
-            if slope>1.:raise ValueError('倒角层间下降过陡 %.3f°'%slope)
+            dz=last[2]-point[2]
+            run=math.dist(last[:2],point[:2])
+            slope=math.degrees(math.atan2(dz,run))
+            if (slope>ceiling or ramp_deg is not None
+                    and dz>(run+math.sqrt(2)*.0001)*math.tan(math.radians(ramp_deg))+.00010001):
+                raise ValueError('倒角层间下降过陡 %.3f°'%slope)
             maximum=max(slope,maximum)
             count+=1
         last=point
@@ -97,7 +111,7 @@ def nominal_bore(lines,seg,tool,modal_load=None):
     start,end=lines.index(seq[0]),lines.index('CUTCOM/OFF')
     dia=tool['parameters']['TlDiameterBuilder']
     loaded,=[float(s.split(',')[1])for s in lines if s.startswith('TLDATA/MILL,')]
-    if abs(dia-loaded)>.0001 or not (0<dia<seg['diameter']):raise ValueError('cutter diameter mismatch')
+    if not math.isfinite(loaded) or abs(dia-loaded)>.0001 or not (0<dia<seg['diameter']):raise ValueError('cutter diameter mismatch')
     center=seg['center']
     if list(seg['axis'])!=[0.,0.,1.]:raise ValueError('unsupported compensation axis')
     ms,=[numbers(s[5:]) for s in lines if s.startswith('MSYS/')]
@@ -110,16 +124,41 @@ def nominal_bore(lines,seg,tool,modal_load=None):
     def offset(p):return math.hypot(p[0]-center[0],p[1]-center[1])
     helices=0
     leads=[[],[]]
+    last=arc=None
+    rapid=False
     for i,line in enumerate(lines):
+        if line=='RAPID':
+            if rapid or arc:raise ValueError('ambiguous bore rapid')
+            rapid=True
         if line.startswith('GOTO/'):
             pt=numbers(line[5:])
+            if len(pt) not in (3,6) or len(pt)==6 and pt[3:]!=[0.,0.,1.]:
+                raise ValueError('invalid compensated tool axis')
             if offset(pt)>r+.0002 or pt[2]<center[2]-seg['depth']-.0002:raise ValueError('compensated point outside bore')
             if i<start or i>end:leads[int(i>end)].append(pt)
+            if arc:
+                c,descending=arc
+                if (i>=end or abs(c[2]-pt[2])>.00021
+                        or any(abs(math.dist(q[:2],c[:2])-c[6])>.00021 for q in (last,pt))):
+                    raise ValueError('compensated arc endpoints')
+                if descending:
+                    if last[2]<center[2]-.00021 or last[2]<=pt[2]:
+                        raise ValueError('helix must start at or above the bore rim')
+                elif last[2]!=pt[2]:
+                    raise ValueError('extra axial change on a bore arc')
+            elif last:
+                if pt[2]<last[2] and (pt[2]<center[2] or i>=start):
+                    raise ValueError('unverified plunge or linear descent in compensated bore')
+                if rapid and min(last[2],pt[2])<=center[2] and last[:2]!=pt[:2]:
+                    raise ValueError('lateral bore rapid below rim')
+            last,arc,rapid=pt,None,False
         if not line.startswith('CIRCLE/'):continue
-        if not start<i<end:raise ValueError('compensation arc sequence')
-        data,_,repeat=line[7:].partition(',TIMES,')
+        if not start<i<end or arc or rapid or not last:raise ValueError('compensation arc sequence')
+        data,sep,repeat=line[7:].partition(',TIMES,')
+        if sep and not repeat.isdecimal():raise ValueError('helix repetition missing')
         c=numbers(data)
-        if len(c)<7 or c[3:6]!=[0,0,-1] or c[6]<=0 or offset(c)+c[6]>r+.0002:raise ValueError('compensated arc outside bore')
+        if len(c) not in (7,11) or c[3:6]!=[0,0,-1] or c[6]<=0 or offset(c)+c[6]>r+.0002:raise ValueError('compensated arc outside bore')
+        arc=c,bool(repeat)
         if repeat:
             if abs(c[6]-r)>.0001:spiral_finish(lines,start,end,center,r,seg['depth'])
             if int(repeat)<1 or offset(c)>.0001 or abs(c[2]-(center[2]-seg['depth']))>.0002:
@@ -128,7 +167,7 @@ def nominal_bore(lines,seg,tool,modal_load=None):
     for line in leads:
         if len(line)<2 or any(math.dist(p[:2],line[0][:2])>.0001 for p in line):raise ValueError('nonaxial bore lead')
     if leads[0][-1][2]<center[2] or leads[1][-1][2]<center[2]:raise ValueError('short lead')
-    if helices!=1:raise ValueError('helix count')
+    if helices!=1 or rapid or arc:raise ValueError('helix count or incomplete motion')
     return dict(nominal_centerline=True,controller_compensation_verified=False,virtual_wear_mm=0.)
 
 def frame_centerline(lines,tool,src,bounds=None,modal_load=None,archived=False):
@@ -271,6 +310,12 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
     tap_matches=False
     low=tip_min=float('inf')
     arc_radius=0.
+    # Only an invariant, exactly axial path gives a bound from its GOTO
+    # endpoints. Neither the virtual backing plane nor a drilling cycle
+    # supplies a milling depth. Older receipts lack this optional evidence.
+    # CSV template rows use the original, exact motion contract. They have
+    # separate depth origins and are not part of the indexed block measurement.
+    axial_endpoints=frame is None and not seg and not comp
     count=0
     origin=None
     for line in lines:
@@ -290,6 +335,8 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
             c=numbers(value)
             if not axis or len(c)<7 or abs(abs(dot(world(c[3:6]),axis))-1.)>2.e-5:
                 raise ValueError('non-axial arc requires full sweep')
+            normal=world(c[3:6])
+            if normal!=axis and normal!=[-v for v in axis]:axial_endpoints=False
             if not math.isfinite(c[6]) or c[6]<=0:raise ValueError('invalid arc radius')
             arc_radius=max(arc_radius,c[6])
         elif key=='SPINDL' and frame:
@@ -297,6 +344,7 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
         elif key=='CUTCOM' and comp:
             continue
         elif key=='CYCLE':
+            axial_endpoints=False
             if value=='OFF':cycle=None
             else:
                 fields=value.split(',')
@@ -335,6 +383,7 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
             if len(p)==6:
                 nxt=world(p[3:])
                 if abs(dot(nxt,nxt)-1.)>.00001 or (axis and dot(nxt,axis)<.999999):raise ValueError('rotating axis')
+                if axis and axis!=nxt:axial_endpoints=False
                 axis=nxt
             if not axis:raise ValueError('unknown tool axis')
             position=[v+o for v,o in zip(world(p[:3]),origin)]
@@ -356,6 +405,8 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
     flute=tool['parameters']['TlFluteLnBuilder']
     ev=dict(axis=axis,points=count,plate_clearance_mm=gap_min,holder_clearance_lower_bound_mm=gap_min+flute,
             support_projection_mm=datum,refixture=axis[2]<.999999,clear=gap_min>.001)
+    if axial_endpoints and sorted(map(abs,axis))==[0.,0.,1.] and math.isfinite(low):
+        ev['clsf_tip_min_mm']=low
     if seg and seg.get('backing') and seg.get('helical_bore'):
         if (not seg.get('projected_rim') or tuple(seg['backing'])!=(0,0,1) or
                 abs(gap-6.)>1.e-6 or feeds):raise ValueError('invalid oblique mill support')
@@ -395,24 +446,229 @@ def inspect_block(lines,tool,bounds,seg,gap,frame=None,modal_load=None,archived=
             if not ev['tap_matches']:ev['clear']=False
     return ev
 
+def _geometry(lines):
+    """Canonical fixed-axis path. Never discard a changed axis, level or arc."""
+    # Normalise signed zero as well as decimal spelling for the cross-op digest.
+    def coords(values):
+        return [x or 0. for x in numbers(values)]
+    axis=None
+    for line in lines:
+        if line.startswith('GOTO/'):
+            point=coords(line[5:])
+            if len(point)==6:
+                axis=tuple(point[3:])
+            elif len(point)!=3:
+                raise ValueError('补加工刀位不完整')
+            yield ('GOTO',*point[:3],axis)
+        elif line.startswith('CIRCLE/'):
+            values,sep,repeat=line[7:].partition(',TIMES,')
+            if sep and (not repeat.isdecimal() or int(repeat)<1):
+                raise ValueError('补加工圆弧圈数无效')
+            yield ('CIRCLE',*coords(values),int(repeat) if sep else 1)
+
+
 def repeated_rest_path(lines):
-    """Detect a complete second copy, including entry and exit, in a fixed-axis IPW pass."""
-    motion=[','.join(s.split(',')[:3]) if s.startswith('GOTO/') else s
-            for s in lines if s.startswith(('GOTO/','CIRCLE/'))]
-    n=len(motion)
-    return n>=24 and n%2==0 and motion[:n//2]==motion[n//2:]
+    """Find complete repeated copies, including approach and retract, in linear time."""
+    path=list(_geometry(lines))
+    n=len(path)
+    if n<6:
+        return False
+    borders=[0]*n
+    for i in range(1,n):
+        j=borders[i-1]
+        while j and path[i]!=path[j]:
+            j=borders[j-1]
+        if path[i]==path[j]:
+            borders[i]=j+1
+    period=n-borders[-1]
+    if period==n or n%period:
+        return False
+    # Preserve the original long double-copy guard. Short repeated level
+    # contours alone can be deliberate finish or spring passes.
+    if n>=24 and (n//period)%2==0:
+        return True
+    heights=[v[3] for v in path[:period] if v[0]=='GOTO']
+    return len(heights)>=3 and min(heights)<min(heights[0],heights[-1])
 
 
-def inspect(path,state,bounds):
+def seat_motion(lines,route,*,ramp_deg=None,ramp_max=None):
+    """Bounded NX 2412 flat-end seat proof. MSYS may translate but not rotate.
+    The caller must also bind the actual preceding SingleMoves drill and cutter.
+    """
+    eps=.00021  # Four-place CLSF coordinates, not a stock allowance.
+    plan=route['seat_plan']
+    style=plan['pattern']
+    spiral=style=='Spiral'
+    # The historical indexed seat fixture had a single declared trial value.
+    # New generated helices supply the retained builder's actual driver.
+    if not spiral:
+        if ramp_deg is None:
+            ramp_deg=1.
+        if (type(ramp_deg) not in (float,int) or not 0.<ramp_deg<90.
+                or ramp_max is not None and (type(ramp_max) not in (float,int) or not ramp_deg<=ramp_max<=90.)):
+            raise ValueError('台肩螺旋设置或刀具坡角上限无效')
+    pilot,seat=route['pilot'],route['shoulder']
+    d=plan['tool_diameter_mm']
+    gap=(pilot['diameter']-d)/2
+    r=(seat['diameter']-d)/2
+    limit=plan['layer_limit_mm']
+    if not (style in ('Helical','HelicalAndSpiral','Spiral') and
+            all(math.isfinite(v) for v in (d,limit,seat['depth'],seat['diameter'],
+                                            pilot['depth'],pilot['diameter'],route['tip_mm'])) and
+            list(pilot['axis'])==list(seat['axis'])==[0,0,1] and
+            len(seat['center'])==3 and math.dist(pilot['center'],seat['center'])<1.e-6 and
+            0<d<seat['diameter'] and 0<pilot['diameter']<seat['diameter'] and
+            0<route['tip_mm']<pilot['depth'] and
+            0<seat['depth']+eps<pilot['depth']-route['tip_mm'] and
+            abs(plan['radial_gap_mm']-gap)<1.e-6 and
+            (not spiral or (gap>eps and 0<limit<=d/2+1.e-6))):
+        raise ValueError('台肩与前置钻孔几何不符')
+    # One closed orbit sweeps [max(0,r-d/2), r+d/2]. Wider seats require
+    # an expanding path and the separately verified IPW, not a guessed overlap.
+    covered=r-d/2<=pilot['diameter']/2+1.e-6
+    if not covered and style!='HelicalAndSpiral':
+        raise ValueError('台肩底圈无法覆盖预钻孔外的环带')
+    ms,=[numbers(l[5:]) for l in lines if l.startswith('MSYS/')]
+    mill,=[l for l in lines if l.startswith('TLDATA/')]
+    if (ms[3:]!=[1.,0.,0.,0.,1.,0.] or not mill.startswith('TLDATA/MILL,') or
+            '$$ centerline data' not in lines):
+        raise ValueError('台肩仅支持 +Z 刀心轨迹')
+    dims=numbers(mill.split(',',1)[1])
+    if len(dims)!=5 or abs(dims[0]-d)>.0001 or dims[1]!=0. or dims[2]<=seat['depth']:
+        raise ValueError('台肩平底刀规格不符')
+    x,y,top=[a-b for a,b in zip(seat['center'],ms)]
+    if top>eps:raise ValueError('台肩入口高于预期毛坯平面')
+    floor=top-seat['depth']
+    def dist(p):return math.hypot(p[0]-x,p[1]-y)
+    last=arc=None
+    moves=[]
+    rapid=False
+    for line in lines:
+        if line=='RAPID':
+            rapid=True
+        elif line.startswith('CIRCLE/'):
+            if last is None or arc or rapid:raise ValueError('台肩圆弧起点异常')
+            body,_,repeat=line[7:].partition(',TIMES,')
+            c=numbers(body)
+            if (len(c)!=11 or c[3:6]!=[0.,0.,-1.] or c[6]<=eps or
+                    dist(c)+c[6]>r+eps or abs(c[9]-d)>.0001 or c[10]!=0.):
+                raise ValueError('台肩圆弧超界或法向异常')
+            arc=(c,int(repeat) if repeat else None)
+        elif line.startswith('GOTO/'):
+            q=numbers(line[5:])
+            if (len(q) not in (3,6) or (len(q)==6 or last is None) and q[3:]!=[0.,0.,1.]
+                    or dist(q)>r+eps or q[2]<floor-eps):
+                raise ValueError('台肩刀位越界')
+            if last is not None:
+                moves.append((last,q,arc))
+            last=q
+            rapid=False
+            arc=None
+        elif not line.startswith(('MSYS/','TLDATA/','LOAD/','FEDRAT/','PAINT/','$$ centerline data',
+                                  'TOOL PATH/','END-OF-PATH')) and line.strip():
+            raise ValueError('台肩含不支持的刀位指令')
+    if (rapid or arc or not moves or moves[-1][2] or dist(last)>eps or dist(moves[0][0])>eps or
+            min(last[2],moves[0][0][2])<=max(top,0.) or abs(last[2]-moves[0][0][2])>eps):
+        raise ValueError('台肩进退刀不完整')
+    levels=[]
+    pitches=[]
+    angles=[]
+    orbit=[]
+    complete=0
+    expanding=False
+    for i,(p,q,arc) in enumerate(moves[:-1]):
+        dz=p[2]-q[2]
+        if not arc:
+            if dist(p)>eps or dist(q)>eps or dz<=0:
+                raise ValueError('台肩直线进刀偏离预钻孔')
+            if not spiral:
+                if i or abs(q[2])>eps:raise ValueError('台肩切入平面不符')
+                continue
+            # The first plunge includes travel above the stock plane at CL Z0.
+            step=(max(0.,top) if not levels else levels[-1])-q[2]
+            if not (0<step<=limit+eps and max(dist(p),dist(q))+eps<gap):
+                raise ValueError('台肩层深超限或直降刀盘超出底孔')
+        else:
+            c,n=arc
+            if (abs(c[2]-q[2])>eps or
+                    any(abs(math.dist(t[:2],c[:2])-c[6])>eps for t in (p,q))):
+                raise ValueError('台肩圆弧与端点不符')
+            if n is None:
+                if abs(dz)>1.e-7:raise ValueError('台肩含未验证的斜降弧')
+                if not levels:continue
+                if dist(c)>eps or abs(c[6]-r)>eps:
+                    if 0<len(orbit)<4:raise ValueError('台肩底圈不连续')
+                    if not orbit:expanding=True
+                    continue
+                # In NX CLSF the -Z normal on these XY arcs denotes CCW.
+                if (abs(math.dist(p[:2],q[:2])-math.sqrt(2)*r)>.0003 or
+                        (p[0]-x)*(q[1]-y)<=(p[1]-y)*(q[0]-x) or
+                        (orbit and math.dist(p[:3],orbit[-1][1][:3])>eps)):
+                    raise ValueError('台肩底圈方向或弧段错误')
+                orbit.append((p,q))
+                if len(orbit)==4 and math.dist(orbit[0][0][:3],q[:3])<=eps:complete+=1
+                if len(orbit)>4:raise ValueError('台肩底圈重复')
+                continue
+            if (spiral or n<1 or dz<=0 or dist(c)>eps or
+                    (style=='Helical' and abs(c[6]-r)>eps) or
+                    (style=='HelicalAndSpiral' and c[6]>=r-eps)):
+                raise ValueError('台肩螺旋轨道不符')
+            # TIMES includes the terminal fractional revolution. Identical
+            # endpoints represent a complete final revolution.
+            a=math.atan2(p[1]-c[1],p[0]-c[0])
+            b=math.atan2(q[1]-c[1],q[0]-c[0])
+            turns=n-1+((b-a)%(2*math.pi)/(2*math.pi) if p[:2]!=q[:2] else 1.)
+            if turns<=0:raise ValueError('台肩螺旋圈数异常')
+            pitch=dz/turns
+            angle=math.degrees(math.atan2(pitch,2*math.pi*c[6]))
+            if abs(angle-ramp_deg)>.001 or (ramp_max is not None and angle>ramp_max):
+                raise ValueError('台肩实际螺旋坡角不符')
+            pitches.append(pitch)
+            angles.append(angle)
+        if complete!=len(levels) or (levels and style=='HelicalAndSpiral' and not expanding):
+            raise ValueError('台肩上一层未闭合或缺少外展')
+        levels.append(q[2])
+        orbit=[]
+        expanding=False
+    if (not levels or complete!=len(levels) or abs(levels[-1]-floor)>eps or
+            dist(moves[-1][0])>eps or (style=='HelicalAndSpiral' and not expanding)):
+        raise ValueError('台肩层数、底面或终圈异常')
+    return dict(pattern=style,layers=len(levels),closed_orbits=complete,radial_gap_mm=gap,
+                annulus_by_orbit=covered,requires_ipw=True,depth_mm=top-levels[-1],
+                pitch_mm=pitches,angles_deg=angles)
+
+
+def _check_seat_pair(route,checks,segments,drills,mill):
+    name=route['drill_op']
+    proof=checks[name]
+    bit,header=drills[name]
+    pilot=route['pilot']
+    d=pilot['diameter']
+    if not header.startswith('TLDATA/DRILL,MILL,'):raise ValueError('台肩底孔无钻头')
+    actual=numbers(header.split(',',2)[2])
+    if not (proof.get('ptp_match') and proof['clear'] and
+            proof['reach_mm']-route['tip_mm']>route['shoulder']['depth']+.00021 and
+            len(actual)==5 and abs(actual[0]-d)<.0001 and 0<actual[3]<180 and
+            abs(d/2/math.tan(math.radians(actual[3]/2))-route['tip_mm'])<.00021 and
+            bit['source_id']==route['tool'] and mill['source_id']==route['mill'] and
+            abs(bit['parameters']['TlDiameterBuilder']-d)<.0001 and
+            abs(mill['parameters']['TlDiameterBuilder']-route['seat_plan']['tool_diameter_mm'])<.0001 and
+            all(segments[op][k]==seg[k] for op,seg in ((name,pilot),(route['shoulder_op'],route['shoulder']))
+                for k in ('axis','center','diameter','depth','face_tag'))):
+        raise ValueError('台肩前置钻孔、刀具或几何回读异常')
+
+
+def inspect(path,state,bounds,*,input_ipw=True,ncm_readback=None,project_shoulders=False):
     import hashlib
     raw=Path(path).read_bytes()
+    clsf_sha256=hashlib.sha256(raw).hexdigest()
     blocks=raw.decode('gb18030').split('TOOL PATH/')[1:]
     # During generation there is no completed motion proof. Archived records
     # can only describe the exact saved CLSF, never a changed/new operation.
     proof=state.get('original') or {}
     archive={}
     if (state.get('final_verification')=='original' and state.get('production_release') is False
-        and proof.get('clsf_sha256')==hashlib.sha256(raw).hexdigest()
+        and proof.get('clsf_sha256')==clsf_sha256
         and proof.get('motion',{}).get('unresolved')==[]):
         archive=proof['motion']['operations']
     library={}
@@ -436,7 +692,24 @@ def inspect(path,state,bounds):
     csv={e['name']:e for e in state.get('csv_frame',{}).get('steps',[]) if e.get('retained')}
     import WorkbenchCsvBoreMill as bm
     bm.order(blocks,csv)
+    aux=[v for v in state.get('auxiliary',[]) if v.get('retained') is True and v['name'] not in csv]
+    aux_names={v['name'] for v in aux}
+    cavity={v['name'] for v in aux if v.get('native_builder')=='CavityMillingBuilder'}
+    scoped=bool(state.get('multiside') or state.get('profile'))
+    records={}
+    binding_error=None
+    if scoped and (aux or state.get('prepath_sha256')):
+        import WorkbenchEntryAudit as entry
+        try:
+            names=[b.partition(',TOOL,')[0] for b in blocks]
+            records,ncm_stamps=entry.bound_records(Path(path),state,names,clsf_sha256)
+            # During generation the native stamp follows the IPW. At that
+            # point prepath.json is the already committed builder readback.
+            cavity.update(n for n in aux_names if records[n]['builder']=='CavityMillingBuilder')
+        except (OSError,KeyError,ValueError,TypeError,IndexError,ArithmeticError) as exc:
+            binding_error='进退刀算前依据待核 '+str(exc)
     checks={}
+    drills={}
     previous=None
     saved_load=[]
     modal_load=[]
@@ -470,13 +743,41 @@ def inspect(path,state,bounds):
             archived_hole=(archived and name in csv and csv[name]['source'].get('process_type')=='13'
                            and 'CUTCOM/LEFT,0,XYPLAN'in lines)
             load=saved_load if archived_hole else modal_load
-            if (state.get('multiside',{}).get('strategy')=='opposed'
-                    and name in ('SRC_FRONT','FINISH_FRONT','REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK','FINISH_BACK')
-                    and repeated_rest_path(lines)):
+            if binding_error and name in aux_names:
+                raise ValueError(binding_error)
+            opposed=(state.get('multiside',{}).get('strategy')=='opposed'
+                     and name in ('SRC_FRONT','FINISH_FRONT','REST_LANDS','REST_MARK','REST_SHARP','SRC_BACK','FINISH_BACK'))
+            if (name in cavity or opposed) and repeated_rest_path(lines):
                 raise ValueError('整段刀路重复输出，需重新计算 '+name)
             checks[name]=inspect_block(lines,library[tool.upper()],bounds,segments.get(name),state['fixture']['gap_mm'],csv.get(name),load,archived)
+            seats=[r for r in state.get('multiside',{}).get('port_routes',{}).values()
+                   if r.get('shoulder_op') and 'seat_plan' in r]
+            if (any(r.get('drill_op')==name for r in seats) and checks[name].get('ptp_match')
+                    and segments[name].get('explicit_nx_drill')):
+                header,=[l for l in lines if l.startswith('TLDATA/')]
+                drills[name]=(library[tool.upper()],header)
+            routes=[r for r in seats if r['shoulder_op']==name]
+            if routes:
+                route,=routes
+                _check_seat_pair(route,checks,segments,drills,library[tool.upper()])
+                angle=None
+                if route['seat_plan']['pattern']!='Spiral':
+                    retained,=[v for row in state['rows'] for step in row['native'] for v in step['attempts']
+                               if v.get('retained') and v.get('name')==name]
+                    angle=retained.get('ramp_degrees')
+                    rec=records.get(name,{})
+                    if (binding_error or angle is None or rec.get('ramp_deg')!=angle
+                            or rec.get('tool_id')!=route['mill'] or rec.get('tool')!=tool):
+                        raise ValueError('台肩缺对应原生螺旋坡角或算前刀具回读')
+                checks[name]['seat_motion']=seat_motion(lines,route,ramp_deg=angle,
+                    ramp_max=records.get(name,{}).get('ramp_max'))
             if name=='REST_BEVEL' and state.get('multiside',{}).get('bulk'):
-                checks[name]['level_links']=bevel_links(lines)
+                rec=records.get(name,{})
+                if (binding_error or rec.get('ramp_deg') is None or rec.get('tool')!=tool
+                        or rec.get('builder')!='ZLevelMillingBuilder'
+                        or rec.get('tool_id')!=library[tool.upper()]['source_id']):
+                    raise ValueError('倒角层间缺对应工序坡角或刀具回读')
+                checks[name]['level_links']=bevel_links(lines,ramp_deg=rec['ramp_deg'],ramp_max=rec.get('ramp_max'))
             if pair and name not in csv and (not checks[name]['clear']
                     or not checks[name].get('nominal_centerline') or not checks[name].get('within_flute',True)
                     or not checks[name].get('axis_match',True) or not checks[name].get('reached',True)):
@@ -488,6 +789,11 @@ def inspect(path,state,bounds):
         except Exception as exc:
             checks[name]=dict(error=str(exc),clear=False)
             modal_load=[];saved_load=[]
+    scope='Virtual backing plane per fixed axis, stock AABB, between operations disconnected. No machine model.'
+    if scoped and cavity and not binding_error:
+        scope+=entry.inspect(Path(path).parent,state,bounds,blocks,checks,cavity,clsf_sha256,records,
+                             input_ipw=input_ipw,ncm_stamps=ncm_stamps,ncm_readback=ncm_readback,
+                             project_shoulders=project_shoulders)
     return dict(operations=checks,unresolved=[k for k,a in checks.items()if not a['clear'] or not a.get('axis_match',True)
                     or not a.get('reached',True) or not a.get('within_flute',True)],
-                scope='Virtual backing plane per fixed axis, stock AABB, between operations disconnected. No machine model.')
+                scope=scope)

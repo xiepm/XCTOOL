@@ -1,0 +1,23 @@
+{
+  "program": null,
+  "production_release": false,
+  "operations": ["FACE_01", "XC_ENTRY_A_1", "XC_ENTRY_A_2", "XC_ENTRY_A_3"],
+  "labels": {
+    "FACE_01": "FACE（面铣）",
+    "XC_ENTRY_A_1": "SPOTDRILL（定心）",
+    "XC_ENTRY_A_2": "DRILL（钻孔）",
+    "XC_ENTRY_A_3": "RIMCHAMFER（孔倒角）"
+  },
+  "stations": [{
+    "id": "DEMO_PROGRAM",
+    "label": "OP10_SETUP（工件装夹）",
+    "ordinal": 1,
+    "support": null,
+    "operations": ["FACE_01", "XC_ENTRY_A_1", "XC_ENTRY_A_2", "XC_ENTRY_A_3"],
+    "chains": [{
+      "id": "XC_CHAIN_1234567890ABCDEF",
+      "label": "CHAIN_01（孔工艺链）",
+      "operations": ["XC_ENTRY_A_1", "XC_ENTRY_A_2", "XC_ENTRY_A_3"]
+    }]
+  }]
+}

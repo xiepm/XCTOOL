@@ -1,0 +1,111 @@
+{
+  "mode": "多面参数化",
+  "part_tag": 1,
+  "part_name": "SYNTHETIC_EXAMPLE",
+  "production_release": false,
+  "status": "review",
+  "operations": ["SRC_FRONT", "SRC_BACK"],
+  "held": [],
+  "warnings": {},
+  "pending": [],
+  "unresolved": [],
+  "replay": {
+    "transient": [],
+    "passed": ["SRC_FRONT", "SRC_BACK"],
+    "pending": [],
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "fixture": {"model": "virtual_test_plate", "gap_mm": 2},
+  "recut": "合成样例，双档测点复核，无生产放行",
+  "recut_count": 0,
+  "scan": {"stock": 1, "missing": 0, "boundary_or_nonmanifold_edges": 0},
+  "opposed_summary": ["示例正反面各一道工序，仅演示数据格式"],
+  "fixed_axis": {
+    "scope": "parametric_region_simulation",
+    "production_release": false,
+    "simulation_clear": true,
+    "setups": ["+Z", "−Z"],
+    "steps": [
+      {
+        "name": "SRC_FRONT", "axis": "+Z", "region": "示例正面",
+        "tool": "SYNTHETIC_1", "number": 1, "diameter_mm": 5, "length_mm": 50, "nx_minutes": 1
+      },
+      {
+        "name": "SRC_BACK", "axis": "−Z", "region": "示例反面",
+        "tool": "SYNTHETIC_1", "number": 1, "diameter_mm": 5, "length_mm": 30, "nx_minutes": 0.6
+      }
+    ],
+    "tools": 1,
+    "tool_changes": 0,
+    "virtual": 0,
+    "custom": 0,
+    "initial_stock": [5, 7],
+    "blank_mm3": 2400,
+    "nominal_mm3": 2000,
+    "ipw_mm3": 2000,
+    "checks": [
+      {"offset_mm": 0.18, "face_count": 6, "sample_count": 100, "stock": 1, "missing": 0, "boundary_or_nonmanifold_edges": 0},
+      {"offset_mm": 0.06, "face_count": 6, "sample_count": 100, "stock": 1, "missing": 1, "boundary_or_nonmanifold_edges": 0}
+    ],
+    "passages": [],
+    "galleries": [],
+    "edge_validated": true,
+    "edge_review": {
+      "scope": "local probe segments only",
+      "production_release": false,
+      "confirmed": 3,
+      "oblique_ok": true,
+      "oblique_checked": [],
+      "oblique_open": [],
+      "edge_probe": {"edges": 12, "straight": 12, "queries": 200, "limit": 0.06, "passed": true},
+      "raw": [
+        {"offset_mm": 0.18, "stock": 1, "missing": 0},
+        {"offset_mm": 0.06, "stock": 1, "missing": 1}
+      ],
+      "unresolved": [
+        {"offset_mm": 0.18, "stock": 0, "missing": 0},
+        {"offset_mm": 0.06, "stock": 0, "missing": 0}
+      ],
+      "samples_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "mesh_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "detail": "edge_review.json",
+      "guard_mm": 0.0001,
+      "segments": 32,
+      "detail_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+    }
+  },
+  "station_review": [
+    {
+      "axis": [0, 0, 1], "support": [0, 0, 1], "station": 1, "guard_tag": 2,
+      "operations": ["SRC_FRONT"], "replayed": 1, "changes": 0, "minutes": 1
+    },
+    {
+      "axis": [0, 0, -1], "support": [0, 0, -1], "station": 2, "guard_tag": 3,
+      "operations": ["SRC_BACK"], "replayed": 1, "changes": 0, "minutes": 0.6
+    }
+  ],
+  "program": {"id": "SRC_PROGRAM", "label": "XC_PROGRAM（加工程序）"},
+  "stations": [
+    {"id": "OP10_FRONT", "label": "OP10_FRONT（正面装夹）", "ordinal": 1, "support": [0, 0, 1], "operations": ["SRC_FRONT"]},
+    {"id": "OP20_BACK", "label": "OP20_BACK（反面装夹）", "ordinal": 2, "support": [0, 0, -1], "operations": ["SRC_BACK"]}
+  ],
+  "labels": {"SRC_FRONT": "FRONT（正面加工）", "SRC_BACK": "BACK（反面加工）"},
+  "label_encoding": "utf8",
+  "named_cls_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+  "parameters_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+  "stages_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "parameter_summary": {"count": 2, "errors": 0, "review": 2, "references": 0, "native": 20, "unread": 1},
+  "preflight": {"count": 3, "conditional": 1, "errors": 0, "review": 3, "references": 0},
+  "preflight_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+  "coverage_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "coverage_summary": "几何 2 项 · 主档采样 3/4 面，仍有 1 面待核",
+  "prepath_sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+  "comparison_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+  "preflight_comparison": {
+    "planned": 3, "actual": 2, "matched": 2, "missing": 0, "extra": 0, "conditional_not_executed": 1,
+    "tool_changes": 0, "numeric_changes": 0, "unread": 0, "subtype_changes": 0, "mapped_subtypes": 0,
+    "context_changes": 0, "new_errors": 0, "new_review": 0, "actual_errors": 0, "actual_review": 2
+  },
+  "micro_trials": [],
+  "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

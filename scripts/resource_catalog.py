@@ -17,6 +17,7 @@ def require(ok, reason):
 
 def render(root, bound, index, native, *, github=None, packaged=None):
     import WorkbenchHolders as holders
+    import WorkbenchLabels as labels
     import WorkbenchXctool as xc
     import WorkbenchCsvSlot as slot
     import xc_part_process_config as cfg
@@ -59,12 +60,13 @@ def render(root, bound, index, native, *, github=None, packaged=None):
                            p[1][0]['name'], p[0][1])):
         r = items[0]
         default = '<b>默认</b> ' if digest == bound[role]['sha256'] else ''
-        name = default + escape(r['name'])
+        name = default + escape(labels.resource(r['name'],digest))
         version = 'V' + str(r['version'])
         refs = ' · '.join('[' + SOURCES[a['origin']] +
                           ((' ' + a['name']) if a['name'] != r['name'] else '') +
                           '](../' + rel(a['path']) + ')' for a in items)
-        label = ('**默认** ' if default else '') + r['name']
+        label = ('**默认** ' if default else '') + labels.template(r['name'])
+        refs = '`#' + digest[:8].upper() + '` · ' + refs
         if role == 'tool_library':
             library_index.append(f"|{label}|{version}|{r['record_count']}|{refs}|")
             rows.append([name, version, r['record_count'], file_list(items), digest[:12]])
@@ -114,7 +116,8 @@ def render(root, bound, index, native, *, github=None, packaged=None):
             files = [p for p in files if rel(p) in packaged]
         require(len(files) == count, 'Unexpected file count for ' + title)
         for p in sorted(files, key=lambda path: path.name):
-            other.append([title, link(p, p.name), escape(rel(p).rsplit('/', 1)[0])])
+            display = labels.template(p.name) + ' · ' + p.name if title in ('NX 工序模板','XC 专用模板') else p.name
+            other.append([title, link(p, display), escape(rel(p).rsplit('/', 1)[0])])
     sections.append(table('files', '模板、配置和试件', ['类别', '文件', '相对目录'], other))
     combos = holders.combinations()
     require(len(combos) == 64, 'Missing holder combinations')
@@ -125,7 +128,7 @@ def render(root, bound, index, native, *, github=None, packaged=None):
     require(len(rules) == 55, 'Missing supplementary rules')
     sections.append(table('rules', '补充匹配规则 · 55 条', ['特征', '方向', '刀具类别', '候选步骤', '适用限制'],
                           [(escape(rule['label']), escape(rule['setup']), escape(rule['tool']),
-                            escape(' → '.join(s['title'] for s in rule['stages'])), escape(rule['limit']))
+                            escape(' → '.join(labels.stage_title(s) for s in rule['stages'])), escape(rule['limit']))
                            for rule in rules]))
     return HEADER + '\n'.join(sections) + FOOTER
 
@@ -149,7 +152,7 @@ def write_catalog():
 
 HEADER = """<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>XCTOOL 0.9.4 · 离线资源目录</title>
+<title>XCTOOL 0.9.7 · 离线资源目录</title>
 <style>
 *{box-sizing:border-box}body{margin:0 auto;max-width:1240px;padding:24px;background:#f4f7fa;color:#17364a;font:15px/1.65 "Microsoft YaHei",sans-serif}
 header{padding:24px 30px;background:#10334e;color:#fff;border-radius:8px}
@@ -162,7 +165,7 @@ td,th{padding:8px 12px;border-bottom:1px solid #dae5ec;overflow-wrap:anywhere;mi
 th{background:#dceaf2}tr:hover{background:#ecf7fc}b{background:#dcf3ea;color:#05634a;border-radius:3px;padding:2px 6px}
 @media(max-width:760px){nav{position:static}body{padding:10px}td{min-width:105px}}
 </style>
-<header><small>XCTOOL　 /　NX 2412　 /　0.9.4</small><h1>离线资源目录</h1>
+<header><small>XCTOOL　 /　NX 2412　 /　0.9.7</small><h1>离线资源目录</h1>
 <p>1,972 条刀具记录　·　40 份工艺表　·　1,588 个配置块　·　5,273 行工序</p>
 <p><a href="XCTOOL_GUIDE.html">图文安装与试跑</a>　<a href="../payload.sha256">文件校验清单</a></p></header>
 <p>首次试跑可直接使用标为“默认”的刀库和三张工艺表。要更换时，在工作台的“特征与工艺”中打开刀具库或工序模板。请保留分发文件原样，练习件复制后使用。</p>

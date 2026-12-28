@@ -904,6 +904,22 @@ def _hole_readback(b, face, spec, c, nx, clearance_plane):
                 feature_type=type(feature).__name__)
 
 
+def _record_generation(result, mark):
+    """Publish the retained subset only after all native paths were read back."""
+    reads = result["readback"]
+    retained = [(r["tag"], r["name"]) for r in reads]
+    created = [(c["tag"], c["name"]) for c in result["created"] if c["kind"] in DEFAULT_CONFIG["operations"]]
+    if (result["rolled_back"] or not reads or len(reads) != len(result["operations"]) or
+            len({r["tag"] for r in reads}) != len(reads) or retained != created):
+        raise Unsupported("Incomplete native path readback")
+    complete = not result["unsupported"]
+    result.update(ok=complete, status="generated" if complete else "partial_unsupported",
+                  implemented_operations_verified=True, undo_mark_id=int(mark),
+                  scope_complete=complete, generation_committed=True,
+                  verification=dict(committed_parameters=True, native_nonzero_cutting_paths=True,
+                                    clsf_geometry=False, production_accepted=False))
+
+
 def generate(part, config=None):
     """Default dry run. execute=True: native CAM writes in an undo transaction.
 
@@ -1119,12 +1135,7 @@ def generate(part, config=None):
                 result["diagnostics_before_rollback"].append(rec)
         result["readback"] = [_path_record(op) for op in ops]
         _blank_owned_generated_geometry(part, nx, uf, result, before_body_tags, before_curve_tags)
-        complete = not result["unsupported"]
-        result.update(ok=complete, status="generated" if complete else "partial_unsupported",
-                      implemented_operations_verified=True,
-                      undo_mark_id=int(mark), scope_complete=complete)
-        result["verification"] = dict(committed_parameters=True, native_nonzero_cutting_paths=True,
-                                       clsf_geometry=False, production_accepted=False)
+        _record_generation(result, mark)
     except Exception as exc:
         result["status"] = "failed"
         _failure(result, exc)

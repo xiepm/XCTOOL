@@ -81,7 +81,6 @@ def feature(p,idx):
         color=c['color'],attributes=c['attributes'],attributes_complete=True)])
 
 def normalized(p,old,ref):
-    import xc_hole_matching as hm
     idx=int(old['feature_id'][2:])
     require(idx>0 and old['kind']=='unknown_bore'and old['status']=='unsupported'and not old['threads']
         and not p['workbench_binding'].get('hole_intents')and old['source']==ref,'盲孔分析状态冲突')
@@ -89,18 +88,84 @@ def normalized(p,old,ref):
     tags=[f['source'][key]['face_tag']for key in ('conical_entry','conical_bottom')]
     require(old['feature_id']==f['id']and old['face_tags']==old['descriptor']['seed_face_tags']==[tag]
         and not old['descriptor']['cone_face_tags'],'盲孔身份不符')
+    return _matched(old,ref,f,tags)
+
+def _matched(old,ref,f,tags):
+    import xc_hole_matching as hm
+    tag=f['segments'][0]['face_tag']
     match=hm.match_hole(f,source_profile=dict(ref,units='mm'),selection_policy='source_order')
     require(match.get('feature')==f and match['status']=='unknown','原表候选条件不可用')
     item=dict(old,kind=KIND,face_tags=sorted([tag,*tags]),status=match['status'],errors=list(match['errors']),
         descriptor=dict(old['descriptor'],family=12,cone_face_tags=tags))
     return item,match
 
+def _multiview_plate(p,ref,slots):
+    """Recover the source-table cylinder depth after NX identified both cones.
+
+    The multiview descriptor measures to the apex. Never feed that total to
+    the CSV segment filter or treat the two sorted cone tags as ordered ends.
+    Reprove the complete, independent +Z plate before changing any item.
+    """
+    import xc_multiview as mv
+    from xc_nx_regions import Body
+    a=p['analysis'];nr=p['nx_feature_recognition']
+    cover=p['feature_coverage'];review=cover['geometry_review']
+    require(len(slots)==len(a['holes']) and len(a['faces'])==6+3*len(slots)
+        and not p['workbench_binding'].get('hole_intents')
+        and not (review['unresolved_ids'] or review['unresolved_groups'] or review['inclined_failures']
+            or review['remaining_faces'] or review['other_setup_faces'] or review['gaps_detected'])
+        and review['physical_records']==review['classified_records'],'多视图孔板仍有未归属面或加工方向')
+    body=Body(a)
+    require(not body.invalid,'多视图孔板拓扑无效')
+    features=list(mv.candidates(body,nr))
+    owned=set();pairs=[]
+    for i,old in slots:
+        key=old['feature_id'];d=old['descriptor'];tags=old['face_tags']
+        seed,=[v for v in p['automatic_features']['features']if v['id']==key]
+        idx=seed['hole_index']
+        detail,=[v for v in review['details']if v['feature_id']==key]
+        entry,=[v for v in cover['items']if v['feature_id']==key]
+        evidence,=[dict(v,native_basis=mv.BASIS)for k,ts,v in features
+            if k=='mv_sink_blind' and sorted(ts)==tags]
+        require(type(idx)is int and 1<=idx<=len(a['holes']) and seed['kind']=='unknown_bore'
+            and seed['hole']==a['holes'][idx-1] and old['source']==ref and old['status']=='unsupported'
+            and not (old['rows'] or old['threads'] or old.get('execution_ready') or old.get('block')
+                     or old.get('block_line') or entry['thread_faces'] or set(tags)&owned)
+            and p['original_hole_matches'][key]==dict(status='unsupported',ok=False,errors=old['errors'],rows=[])
+            and old['errors']==['UNSUPPORTED_FAMILY: single through / flat blind only']
+            and evidence==d==detail['dimensions'] and tags==detail['face_tags']
+            and d['access_axis']==[0,0,1] and seed['seed_face_tags']==d['seed_face_tags']
+            and entry['entity']==detail['entity']=='round_hole' and entry['reason']=='setup_review'
+            and any(g['axis']=='+Z' and g['link']=='exact' and g['feature_ids']==[key]
+                and sorted(g['face_tags'])==tags for g in nr['regions']),'锥底盲孔多视图证据不一致')
+        f=feature(p,idx)
+        cones=[f['source'][end]['face_tag'] for end in ('conical_entry','conical_bottom')]
+        segment,=seed['hole']['segments']
+        require(key==f['id'] and sorted([segment['face_tag'],*cones])==tags
+            and close(seed['depth_mm'],segment['depth']) and close(seed['width_mm'],segment['diameter']),
+            '盲孔柱面或端部不符')
+        descriptor=dict(diameter_mm=segment['diameter'],depth_mm=segment['depth'],segments=1,
+            axial_segments=[dict(segment)],shoulder_face_tags=[],seed_face_tags=[segment['face_tag']])
+        item,match=_matched(dict(old,descriptor=descriptor),ref,f,cones)
+        pairs.append((i,item,match,entry,detail));owned.update(tags)
+    require(all(not set(q['face_tags'])&owned for q in p['template_matches']if q['role']!='hole'),
+        '盲孔与其他加工区域重叠')
+    # Keep NX observations, UF analysis, and the raw automatic features intact.
+    for i,item,match,entry,detail in pairs:
+        p['template_matches'][i]=item
+        p['original_hole_matches'][item['feature_id']]=match
+        detail.update(entity='countersunk_hole',dimensions=dict(item['descriptor']))
+        entry.update(entity='countersunk_hole',reason='conditional',note='按完整柱段匹配，锥口、钻尖和原表仍须复核')
+
 def capture(p):
     ref=p['workbench_binding']['resources'].get('hole')
     if not ref or ref['sha256']not in GROUPS:return
     slots=[(i,m)for i,m in enumerate(p['template_matches'])if m['role']=='hole']
-    if not (1<=len(slots)<=12 and all(m['kind']=='unknown_bore' for i,m in slots)):return
+    if not 1<=len(slots)<=12:return
     try:
+        if all(m['kind']=='mv_sink_blind' for i,m in slots):
+            return _multiview_plate(p,ref,slots)
+        if not all(m['kind']=='unknown_bore' for i,m in slots):return
         pairs=[(i,*normalized(p,m,ref))for i,m in slots]
     except (KeyError,IndexError,TypeError,ValueError,ArithmeticError):return
     cover=p['feature_coverage']

@@ -1,8 +1,14 @@
 """Geometry-scoped, indexed prismatic work in the current NX workpiece."""
 import math
+import re
 import WorkbenchMachine as machine
 import WorkbenchCatalogCutters as catalog
 import WorkbenchP4 as p4
+import WorkbenchLabels as labels
+import WorkbenchFloorPair as floor_pair
+import WorkbenchWeb as web
+import WorkbenchChannel as channel_pair
+from WorkbenchStations import direction
 
 Z=machine.Z
 BACK=machine.BACK
@@ -11,26 +17,330 @@ DRILLS={'through_bore','radial_through_bore','cone_bottom_bore'}
 def require(test,text):
     if not test:raise ValueError(text)
 
-def placements(context,axes,separate=()):
-    model,flip=machine.settings(context)
-    if not axes or tuple(axes[0])!=Z:return
+def placements(context,axes,separate=(),*,ordered=False):
+    machine.settings(context)
+    # JSON turns tuples into lists. Preserve forced remounts on reload, with
+    # exactly the same axis identities and no new angular tolerance.
+    try:
+        axes=[direction(a) for a in axes]
+        separate=[direction(a) for a in separate]
+    except (TypeError,ValueError):return
+    if (type(ordered) is not bool or not axes or axes[0]!=Z or len(set(separate))!=len(separate) or
+            not set(separate).issubset(axes) or any(v not in (*machine.SIDES,BACK) for v in separate)):return
     frames=[]
     supports=[]
-    for a in axes:
-        v=tuple(a)
-        if len(v)!=3 or not all(math.isfinite(t)for t in v) or abs(math.hypot(*v)-1)>1.e-6:return
-        if any(math.dist(v,k['axis'])<1.e-6 for k in frames):return
-        plate=None if v in separate else next((k for k in supports if machine.reachable(context,v,k)),None)
+    for v in axes:
+        if any(math.dist(v,k['axis'])<machine.EPS for k in frames):return
+        # A support contains no information about clocking around its own
+        # normal. Never infer extra rotary freedom on a side remount.
+        reuse=supports
+        if ordered and frames:
+            reuse=[frames[-1]['support'],*supports]
+        plate=None if v in separate else next((k for k in reuse if machine.reachable(context,v,k)),None)
         if plate is None:
-            if v!=Z and not flip:return
-            if max(map(abs,v))<1-1.e-6:
-                if not machine.reachable(context,v,BACK):return
-                plate=BACK
-            else:plate=v
-            if plate in supports:return
+            # Only a cardinal side has a dedicated remount in this route.
+            # A nearly axial vector is still a tilt, never a manual setup.
+            plate=v if v in (Z,*machine.SIDES) else BACK
+            if (plate in supports or
+                    machine.approach(context,v,plate,manual=True).state!='reachable'):return
             supports.append(plate)
         frames.append(dict(axis=v,support=plate,station=supports.index(plate)+1))
+    if ordered:
+        # A stock-dependent recut cannot travel back in time to the first
+        # use of a support. Returning to that support is a fresh setup.
+        previous=None
+        station=0
+        for f in frames:
+            if f['support']!=previous:
+                station+=1
+                previous=f['support']
+            f['station']=station
+        return frames
     return sorted(frames,key=lambda k:k['station'])
+
+
+def _visits(job):
+    """Physical visits and tool orientations shared by preview and saved review.
+
+    A change of support and an index can both be needed for one orientation.
+    A support revisited after another setup starts a new physical visit.
+    This structural check alone does not establish machine reach.
+    """
+    from WorkbenchAccess import axis_label
+    from WorkbenchFixedReport import setup_label
+    fixtures=job.get('fixtures')
+    require(isinstance(fixtures,(list,tuple)) and fixtures and all(isinstance(f,dict) for f in fixtures),
+            '缺少装夹支承记录')
+    axes=job.get('axes') if job.get('strategy') or 'axes' in job else [f.get('axis') for f in fixtures]
+    require(isinstance(axes,(list,tuple)) and len(axes)==len(fixtures),'缺少装夹方向')
+    rows=[]
+    captions=set()
+    previous=None
+    visit=0
+    for raw,f in zip(axes,fixtures):
+        axis=direction(raw)
+        plate=direction(f.get('support'))
+        require(direction(f.get('axis'))==axis and (rows or axis==plate==Z) and
+                all(math.dist(axis,r[0])>=machine.EPS for r in rows),'装夹方向重复或顺序变化')
+        # FixedReport groups consecutive directions by their six-digit label.
+        # Do not let distinct vectors collapse to a single saved setup.
+        label=setup_label(axis).replace('-0.000000','+0.000000')
+        require(label not in captions,'不同刀轴的定轴名称在当前回读精度下重复，需核对方向')
+        captions.add(label)
+        require(plate in (Z,BACK,*machine.SIDES) and (plate not in machine.SIDES or axis==plate)
+                and axis[2]*plate[2]>=0.,'无效装夹支承')
+        machine.require_native_frame(axis)
+        if previous!=plate:
+            visit+=1
+            action=('首装' if previous is None else '翻面重装' if plate==BACK else
+                    '返回正面重新装夹' if plate==Z else '侧向另装')
+            if axis!=plate:action+='后转位'
+            previous=plate
+        else:action='同支承转位'
+        require(type(f.get('station')) is int and f['station']==visit,'装夹编号与支承次序不一致')
+        angle=math.degrees(math.atan2(math.hypot(*axis[:2]),abs(axis[2]))) if axis!=plate else 0.
+        title='第 %d 次装夹 · %s · 支承 %s · 刀轴 %s · 相对倾角 %.6g°'%(
+            visit,action,axis_label(plate),axis_label(axis),angle)
+        rows.append((axis,plate,visit,title))
+    return rows
+
+
+def station_caption(job,axis):
+    """Describe the physical visit without assigning a new NX display name."""
+    axis=direction(axis)
+    caption=next((title for v,_,_,title in _visits(job) if v==axis),None)
+    require(caption is not None,'预览刀轴未分配装夹')
+    return caption
+
+
+def verify_layout(context,job):
+    """Replay the same support selection before NX creation and after JSON reload."""
+    require(isinstance(job,dict) and 'axes' in job,'缺少装夹方向')
+    visits=_visits(job)
+    ordered='web' in job
+    axes=job['axes']
+    if ordered:
+        try:axes=web.axes(job['web'])
+        except (KeyError,TypeError,IndexError) as exc:raise ValueError('肩根工序方向缺失') from exc
+    expected=placements(context,axes,job.get('separate',()),ordered=ordered)
+    require(expected and len(expected)==len(visits),'装夹方案变化')
+    for (axis,plate,visit,_),want in zip(visits,expected):
+        require((axis,plate,visit)==(want['axis'],want['support'],want['station']),
+                '装夹顺序、转位方向或支承与机床条件不符')
+    if job.get('strategy')=='opposed':
+        require([f['axis'] for f in expected]==[Z,BACK],'正反面加工缺少对应方向或次序变化')
+    if channel_pair.active(job):
+        side,rear=direction(job.get('side')),direction(job.get('rear'))
+        separate={direction(v) for v in job.get('separate',())}
+        order={f['axis']:f['station'] for f in expected}
+        require(side in machine.SIDES and rear==tuple(-x for x in side) and {side,rear}<=separate
+                and order[rear]<order[side],
+                '圆底槽两面需分别另装')
+    return expected
+
+
+def _large_radial(item):
+    return item['kind']=='radial_through_bore' and item['dimensions']['diameter_mm']>=16
+
+
+def _check_hole_partition(job):
+    """Keep each hole in its original route and order before assigning stage IDs."""
+    expected={'holes':[],'large':[],'flat':[]}
+    strategy=job.get('strategy')
+    for item in job['items']:
+        kind=item['kind']
+        if strategy=='prismatic' and kind in DRILLS:
+            group='large' if _large_radial(item) else 'holes'
+        elif strategy=='channel' and kind not in ('filleted_slot','exterior_inclined_plane'):
+            group='holes'
+        elif strategy=='opposed' and kind in ('stepped_through_bore','countersunk_through_bore'):
+            group='large'
+        elif strategy=='opposed' and kind=='indexed_cone_bore':group='holes'
+        elif strategy=='opposed' and kind=='back_blind_bore':group='flat'
+        else:continue
+        expected[group].append(item['feature_id'])
+    for group,keys in expected.items():
+        require(len(keys)==len(set(keys)) and keys==[v.get('feature_id') for v in job.get(group,())],
+                '装夹计划孔组有遗漏、重复、错分或顺序变化')
+
+
+def _entry_signature(d):
+    """Normalize only the representation, never reverse the selected mouth."""
+    from WorkbenchAccess import point3
+    if 'entry_center_mm' not in d:return None
+    require(isinstance(d.get('observed_axes',()),(list,tuple)),'孔口观察方向无效')
+    return (direction(d.get('access_axis')),point3(d['entry_center_mm']),d.get('depth_mm'),
+            point3(d['end_center_mm']) if 'end_center_mm' in d else None,
+            d.get('entry_face_tag'),d.get('exit_face_tag'),d.get('native_basis'),
+            tuple(sorted(direction(v) for v in d.get('observed_axes',()))))
+
+
+def _check_features(lookup,job):
+    """Compare source feature IDs and declared entry axes, not display text."""
+    if 'items' not in job and 'items' not in lookup:return
+    require(isinstance(lookup.get('items'),list) and isinstance(job.get('items'),list),
+            '多面装夹缺少原始或已分配的特征')
+    source=[v for v in lookup['items'] if v.get('level')!='REF']
+    keys=[v.get('feature_id') for v in source]
+    require(keys and all(isinstance(k,str) and k for k in keys) and len(keys)==len(set(keys))
+            and keys==[v.get('feature_id') for v in job['items']],'装夹计划的特征范围或顺序变化')
+    _check_hole_partition(job)
+    axes={direction(a) for a in job['axes']}
+    for original,item in zip(source,job['items']):
+        old=original['dimensions']
+        new=item['dimensions']
+        refined=job.get('strategy')=='opposed' and new.get('native_basis')=='full_ring_chain'
+        if not refined:
+            require(original.get('kind')==item.get('kind') and original.get('face_tags')==item.get('face_tags'),
+                    '原特征类别或面集合变化')
+        if 'access_axis' in old:
+            require(direction(old['access_axis'])==direction(new.get('access_axis')),'特征入口方向变化')
+        elif 'access_axis' in new:
+            # Opposed stepped ports can acquire a +Z entrance from the full
+            # ring chain. Recheck the route before accepting that refinement.
+            require(refined and direction(new['access_axis'])==Z,'缺少原始特征入口方向')
+        if not refined and ('entry_center_mm' in old or 'entry_center_mm' in new):
+            require(_entry_signature(old)==_entry_signature(new),'原特征入口、出口或观察证据变化')
+        if not refined and item['kind'] in DRILLS:
+            require(old.get('axial_segments')==new.get('axial_segments'),'原圆柱孔段变化')
+    by_id=dict(zip(keys,job['items']))
+    for item in [*job.get('holes',()),*job.get('large',()),*job.get('flat',())]:
+        ref=by_id.get(item.get('feature_id'))
+        require(ref and ref['kind']==item['kind'] and ref.get('face_tags')==item.get('face_tags'),
+                '孔加工与原特征不一致')
+        dims=item['dimensions']
+        require(_entry_signature(dims)==_entry_signature(ref['dimensions']),'孔组与原特征入口不一致')
+        require(dims.get('axial_segments')==ref['dimensions'].get('axial_segments'),'孔组与原圆柱孔段不一致')
+        if 'access_axis' in dims or 'access_axis' in ref['dimensions']:
+            require(direction(dims.get('access_axis'))==direction(ref['dimensions'].get('access_axis')) in axes,
+                    '孔加工入口缺少对应装夹方向')
+
+
+def _check_mcs(plan,job,required):
+    """Check the original setup contract before constructing any local frame."""
+    import xc_setup_binding as binding
+    from WorkbenchAccess import point3
+    cfg=plan.get('config') or {}
+    saved=cfg.get('setup_binding') or {}
+    if not (required or 'contract' in saved or 'mcs_origin' in saved or 'mcs_origin' in cfg or 'origin' in job):
+        return False
+    binding.validate_request(saved)
+    analysis=plan.get('analysis') or {}
+    origin=point3(saved.get('mcs_origin'))
+    body=saved.get('body')
+    require(isinstance(body,dict) and saved['mcs_tag']>0 and saved['part_tag']==analysis.get('part_tag') and
+            type(body.get('tag')) is int and body['tag']==analysis.get('body_tag') and
+            body.get('bounds')==analysis.get('bounds') and
+            type(saved['fixture_offset']) is int and type(cfg.get('fixture_offset')) is int and
+            saved['fixture_offset']==cfg['fixture_offset'] and origin==point3(cfg.get('mcs_origin')),
+            'MCS、工件或夹具偏置与原装夹绑定不一致')
+    copies=[]
+    if 'ui_config' in plan:copies.append(plan['ui_config'])
+    if 'workbench_binding' in plan:copies.append((plan['workbench_binding'] or {}).get('setup'))
+    for copy in copies:
+        require(isinstance(copy,dict) and copy.get('setup_binding')==saved and
+                type(copy.get('fixture_offset')) is int and copy['fixture_offset']==saved['fixture_offset'] and
+                point3(copy.get('mcs_origin'))==origin,'界面、工作台与计划的 MCS 或装夹绑定不一致')
+    if 'origin' in job or any('guard_tag' in f for f in job['fixtures']):
+        require(point3(job.get('origin'))==origin,'保存的多面 MCS 原点已变化')
+    return True
+
+
+def _parametric_scan(scan,*,inclined):
+    # xc_nx_features.inclined_queries serializes its sole pass as query.
+    # The six main scans and older full-mode snapshots use modes.
+    if 'query' in scan:
+        if not inclined or 'modes' in scan:return False
+        modes=[scan['query']]
+    else:modes=scan['modes']
+    return [m['status'] for m in modes if m.get('mode')=='Parametric']==['ok']
+
+
+def verify_entrances(plan,items,*,opposed_ports=()):
+    """Replay the existing geometric entrance selector on the frozen NX observations."""
+    import WorkbenchAccess as access
+    import xc_nx_classification as classification
+    import xc_nx_regions as nr
+    import xc_nx_bore_groups as groups
+    axial='nx_axis_and_end_planes'
+    planes=('radial_through_bore','back_blind_bore',*access.INCLINED)
+    holes=[item for item in items if item['kind'] in
+           (*planes,*access.TYPES,'indexed_stepped_bore','intersecting_cone_bore')]
+    if not holes and not opposed_ports:return
+    report=plan.get('nx_feature_recognition') or {}
+    require(report.get('status')=='ok' and report.get('restored') is True and
+            (plan.get('analysis') or {}).get('units')=='mm',
+            '多面孔缺少已恢复的原始 NX 观察')
+    source={}
+    try:
+        body=nr.Body(plan['analysis'])
+        tags={t for v in holes for t in v['face_tags']}
+        require(not any(t.get('face_tag') in tags for t in report.get('threads',())),
+                '原始孔口存在螺纹，需复核加工路线')
+        if opposed_ports:
+            source_items={v['feature_id']:v for v in plan['process_lookup']['items'] if v.get('level')!='REF'}
+            for port in opposed_ports:
+                original=mouth_port(source_items[port['feature_id']],body.faces,body.edges,body.a['bounds'][5])
+                require(original and original['kind']==port['kind'] and original['face_tags']==port['face_tags']
+                        and original['dimensions']==port['dimensions'],'台阶孔入口或出口与原始同轴环不符')
+        if any(v['kind'] in planes for v in holes):
+            # The classifier appends supplement IDs, so give it a private inventory.
+            found=[]
+            classification._uncovered_bores(body,dict(report,face_inventory={'supplement_ids':[]}),
+                                             found,{'hole':{}})
+            for v in found:
+                source[v['kind'],tuple(sorted(v['face_tags']))]=v['descriptor']
+        if any(v['kind'] not in planes for v in holes):
+            for tags,kind,d in groups.recognize(body,report):
+                source[kind,tuple(sorted(tags))]=d
+        for item in holes:
+            tags=tuple(sorted(item['face_tags']))
+            original=source.get((item['kind'],tags))
+            dims=item['dimensions']
+            require(original and _entry_signature(original)==_entry_signature(dims) and
+                    original['seed_face_tags']==dims['seed_face_tags'] and
+                    original['nx_envelope_mm']==dims['nx_envelope_mm'] and
+                    original['diameter_mm']==dims['diameter_mm'],'孔口与原始面、扫描或选定方向不符')
+            axis=direction(dims['access_axis'])
+            access.bore_entry(item['kind'],dims,axis)
+            if original.get('native_basis')!=axial:continue
+            # A cylinder's own parameter direction is unsigned. ORIENTATION_D
+            # is the inward drilling direction, opposite to the tool vector.
+            inclined=item['kind'] in access.INCLINED
+            scans=report.get('inclined_queries',()) if inclined else report['other_directions'].values()
+            matched=[o['parameters']['values'] for s in scans if s.get('status')=='ok' and
+                     s.get('restored') is True and direction(s.get('direction'))==axis
+                     and _parametric_scan(s,inclined=inclined)
+                     for g in s['features'] if tuple(sorted(g['face_tags']))==tags
+                     for o in g['observations'] if o['mode']=='Parametric' and o['type'] in original['native_types']]
+            require(len(matched)==1 and math.dist(direction([matched[0][k+'_ORIENTATION_D'] for k in 'XYZ']),
+                    tuple(-x for x in axis))<machine.EPS,'NX 孔深方向与选定刀轴不符')
+    except (TypeError,KeyError,IndexError,AttributeError,ArithmeticError) as exc:
+        raise ValueError('原始孔口、端面或定轴扫描证据不完整') from exc
+
+
+def verify_plan(plan,job,*,for_generation=False):
+    """Check the selected machine, feature entries and route-specific setup order."""
+    lookup=plan.get('process_lookup')
+    require(isinstance(lookup,dict),'缺少多面装夹计划')
+    expected=verify_layout(lookup.get('context'),job)
+    _check_features(lookup,job)
+    if channel_pair.active(job):
+        analysis=plan.get('analysis') or {}
+        require(analysis.get('faces') and analysis.get('bounds'),'独立端孔缺少原始面或边界')
+        faces={f['tag']:f for f in analysis['faces']}
+        end=channel_pair.end_drilling(job,faces,analysis['bounds'])
+        if end is not None:
+            frames={f['axis']:f for f in expected}
+            side=frames[direction(job['side'])]
+            require(end in frames and frames[end]['support']==end and frames[end]['station']>side['station']
+                    and end in {direction(v) for v in job['separate']},'端孔需在流道侧面精修后独立装夹')
+    if _check_mcs(plan,job,for_generation) or 'nx_feature_recognition' in plan:
+        require(not (plan.get('nx_feature_recognition') or {}).get('threads'),'多面孔螺纹条件变化')
+        verify_entrances(plan,(v for group in ('holes','large','flat') for v in job.get(group,())),
+                         opposed_ports=job['large'] if job.get('strategy')=='opposed' else ())
+    return expected
+
 
 def component(r):
     a=r.get('analysis')or {}
@@ -73,7 +383,7 @@ def component(r):
             if kind=='radial_through_bore':
                 if (dim.get('native_basis')!='nx_axis_and_end_planes' or axis[2]!=0 or len(v['face_tags'])!=1
                         or abs(dim['depth_mm']-dim['nx_envelope_mm'])>1.e-6):return
-                if dim['diameter_mm']>=16:
+                if _large_radial(v):
                     large.append(v)
                     continue
             if dim['diameter_mm']<=0 or dim['diameter_mm']>10 or dim['depth_mm']<=0:return
@@ -103,6 +413,13 @@ def component(r):
     axes=[Z]+sorted(side)
     job=dict(strategy='prismatic',items=items,holes=holes,large=large,floors=floors,
              shell=list(m['unassigned']),shell_groups=shell_groups)
+    layout=web.plan(r,job,side)
+    if layout:
+        web.tools(layout,p4.mills(q['tool_library']))
+        job['web']=layout
+        axes=web.axes(layout)
+    if floor_pair.eligible(job):
+        _,job['bulk']=floor_pair.plan(r,job,p4.mills(q['tool_library']))
     return plan_stations(r,job,axes)
 
 
@@ -347,31 +664,86 @@ def opposed(r,items,m):
         if f['uf_type']==16 and (abs(f['direction'][2])<.999999 or len(f['edge_tags'])<3):return
         job['shell_groups'].setdefault('直壁与外形',[]).append(t)
     tool,bulk=removal_plan(faces,job,p4.mills(r['process_lookup']['tool_library']),r['config'],a['bounds'])
+    job['open_back']=open_terraces(a,job,cutter(p4.mills(r['process_lookup']['tool_library']),6)['dimensions_mm']['D'])
     job.update(bulk=bulk,trial_rates={k:v for k in (tool['name'],'D6-精','D2-精')
                                      if (v:=simulation_rates(k,r['config']))})
     return plan_stations(r,job,[Z,BACK])
 
-def plan_stations(r,job,axes):
+def _obstructed(frames,holes,bounds):
+    """Check all stages on their actual supports, including the proposed remount.
+
+    An invalid envelope is missing evidence, never a reason to invent another
+    setup. Only an indexed cardinal side can fall back to a dedicated guard.
+    """
     import WorkbenchAccess as access
+    supports={direction(f['axis']):direction(f['support']) for f in frames}
+    sections={}
+    blocked=set()
+    for item,segment,stages in holes:
+        axis=direction(segment['axis'])
+        require(axis in supports and stages,'孔加工缺少装夹或工步')
+        dims=item.get('dimensions',{})
+        if 'access_axis' in dims:
+            require(direction(dims['access_axis'])==axis,'孔口与工步方向不同')
+        entry=_center(segment)
+        if 'entry_center_mm' in dims:
+            require(access.bore_entry(item.get('kind'),dims,axis)==entry,'工步使用了错误的孔口')
+        support=supports[axis]
+        for sg,sub,tool,depth in stages:
+            require(direction(sg['axis'])==axis,'同孔工步方向不一致')
+            require(_center(sg)==entry,'同孔工步的入口中心不一致')
+            if 'backing' in sg:require(direction(sg['backing'])==support,'孔段支承不一致')
+            # Circular milling is checked by its own path/seat validation.
+            if sub=='HOLE_MILLING':
+                require(axis==support,'缺少转位圆铣的支承余隙证据')
+                continue
+            key=tool['selected_id']
+            size=tool['dimensions_mm']
+            require(isinstance(key,str) and key and access.finite(size['L']) and
+                    access.finite(size['FL']) and size['FL']<=size['L'],'刀具身份或长度待核')
+            identity=(size['D'],size['FL'],size['L'],tool.get('stickout'),tool.get('shank'))
+            if key not in sections:
+                sections[key]=(identity,access.assembly(tool)['holder_sections'])
+            previous,holder=sections[key]
+            require(identity==previous,'同一刀具的尺寸或伸出量不一致')
+            gap=access.projected_margin(axis,sg['center'],depth,size['D'],size['FL'],holder,bounds,
+                                        support,shank=tool.get('shank'))
+            if gap<=.001:
+                require(axis!=support and axis in machine.SIDES,'当前装夹刀柄或刀具包络余隙不足')
+                blocked.add(axis)
+    return blocked
+
+
+def plan_stations(r,job,axes):
     ctx=r['process_lookup']['context']
+    try:axes=[direction(a) for a in axes]
+    except (TypeError,ValueError):return
     wall={f['tag']:f for f in r['analysis']['faces']}
     separate=set()
-    sections={}
+    if channel_pair.active(job):
+        separate.update((tuple(job['side']),tuple(job['rear'])))
+        end=channel_pair.end_drilling(job,wall,r['analysis']['bounds'])
+        if end is not None and end in axes:
+            separate.add(end)
+            # Only an independent station may move. Do not split the
+            # primary longitudinal bores from their existing support.
+            axes=[a for a in axes if a!=end]
+            axes.insert(axes.index(direction(job['side']))+1,end)
+    ordered=bool(job.get('web'))
+    frames=placements(ctx,axes,separate,ordered=ordered)
+    if not frames:return
     try:
-        for _,seg,stages in hole_jobs(r,job,wall):
-            a=tuple(seg['axis'])
-            if a[2] or not machine.reachable(ctx,a,Z):continue
-            for sg,_,tool,depth in stages:
-                key=tool['selected_id']
-                if key not in sections:sections[key]=access.assembly(tool)['holder_sections']
-                dims=tool['dimensions_mm']
-                gap=access.margin(a,sg['center'],depth,dims['D'],dims['FL'],sections[key],r['analysis']['bounds'],Z)
-                if gap<=.001:separate.add(a)
-    except (ValueError,KeyError):return
-    frames=placements(ctx,axes,separate)
-    if frames:
-        job.update(axes=[f['axis']for f in frames],fixtures=frames,separate=sorted(separate))
-        return job
+        holes=hole_jobs(r,job,wall)
+        blocked=_obstructed(frames,holes,r['analysis']['bounds'])
+        if blocked:
+            separate.update(blocked)
+            frames=placements(ctx,axes,separate,ordered=ordered)
+            if not frames or _obstructed(frames,holes,r['analysis']['bounds']):return
+    except (ValueError,KeyError,TypeError,IndexError,OverflowError,OSError):return
+    candidate=dict(job,axes=[f['axis']for f in frames],fixtures=frames,separate=sorted(separate))
+    verify_plan(r,candidate)
+    job.update(candidate)
+    return job
 
 def cutter(mills,d):
     matches=[v for v in mills if v['sourcekind']=='flat' and v['name']=='D%d-精'%d and
@@ -447,9 +819,11 @@ def channel(r,items,wall):
                 and abs(f['bounds'][1]-r['analysis']['bounds'][1])<.00001]
     if not top or len(rear_faces)!=1 or rear in axes:return
     axes.extend([rear,side])
-    if any(v['dimensions'].get('access_axis')==list(BACK) for v in holes):axes.append(BACK)
+    if any(direction(v['dimensions'].get('access_axis',Z))==BACK for v in holes):axes.append(BACK)
     job=dict(strategy='channel',items=items,holes=holes,large=[],floors=floors,shell=[],side=side,top=top,rear=rear,rear_faces=rear_faces,
              custom='Ø8 平底单刃深孔钻为定制包络，导向、冷却、刀杆与转速待实物核对')
+    pair=channel_pair.plan(r,job)
+    if pair:job['channel_pair']=pair
     return plan_stations(r,job,axes)
 
 def gallery(d,faces,db,spot):
@@ -479,7 +853,73 @@ def gallery(d,faces,db,spot):
             (dict(seg(first,8.,length),pilot_cylinder_mm=12.),'DRILLING',catalog.spec('CUSTOM_FLAT_D8'),length),
             (seg(first,8.8,edge),'COUNTERBORING',catalog.spec('A0028_8'),edge+4.4/math.tan(math.radians(59)))]
 
-def port_route(v,db,mills,stock):
+def seat_plan(pilot,shoulder,tip,mill,depth_per_cut,tolerance):
+    """Compare the physical cutter envelope with the straight predrilled bore.
+
+    Spiral is a horizontal, layered cut. A steep entry on solid stock is
+    forbidden. The pilot tip itself contributes no usable cylindrical depth.
+    """
+    d=mill['dimensions_mm']
+    tool=d['D']
+    inner=pilot['diameter']
+    outer=shoulder['diameter']
+    require(all(math.isfinite(v) and v>0 for v in
+                (inner,outer,tool,d['L'],d['FL'],tip,pilot['depth'],shoulder['depth'],depth_per_cut,tolerance))
+            and inner<outer and mill['sourcekind']=='flat' and d['R']==0
+            and tool<outer and shoulder['depth']<d['FL']<=d['L'],
+            '台肩尺寸、刀尖或平刀刃长不适用')
+    require(tuple(pilot['axis'])==tuple(shoulder['axis'])==Z and
+            len(shoulder['center'])==len(pilot['center'])==3 and
+            math.dist(pilot['center'],shoulder['center'])<1.e-6 and
+            pilot['depth']-tip>shoulder['depth']+tolerance,'底孔不同轴或有效圆柱深度未越过台肩')
+    gap=(inner-tool)/2
+    overlap=inner/2-max(0.,outer/2-tool)
+    # Keep the original helix where the cutter spans the pilot or the annulus
+    # cannot be certified by the final orbit. This guard is geometric, not a
+    # measured runout or a manufacturer's load limit.
+    guard=max(2*tolerance,.05*tool)+1.e-9
+    pattern='HelicalAndSpiral' if outer>tool*1.89 else 'Helical'
+    if gap>guard and overlap>guard and pattern=='HelicalAndSpiral':
+        pattern='Spiral'
+    return dict(pattern=pattern,tool_diameter_mm=tool,radial_gap_mm=gap,
+                layer_limit_mm=min(depth_per_cut,tool*.5) if pattern=='Spiral' else tool*.5)
+
+
+def open_terraces(analysis,job,diameter):
+    """Only propose raster finishing on back ledges with an exterior straight run.
+
+    A bounding box by itself says nothing about an open edge. Require an actual
+    incident edge of at least one tool diameter on an outside supporting plane.
+    The native IPW and cutter checks still decide the result.
+    """
+    ledges=job.get('rear_faces',[])
+    if not ledges or not math.isfinite(diameter) or diameter<=0:return False
+    faces={f['tag']:f for f in analysis['faces']}
+    edges={e['tag']:e for e in analysis.get('edges',())}
+    bounds=analysis['bounds']
+    def valid(box):
+        return (len(box)==6 and all(math.isfinite(x) for x in box)
+                and all(box[i]<=box[i+3] for i in range(3)))
+    if not valid(bounds):return False
+    for tag in ledges:
+        face=faces.get(tag)
+        if (not face or face['uf_type']!=22 or not valid(face['bounds']) or
+            not math.dist(face['normal'],BACK)<=1.e-5
+            or min(face['bounds'][i+3]-face['bounds'][i] for i in (0,1))<diameter):return False
+        for key in face['edge_tags']:
+            edge=edges.get(key,{})
+            v=edge.get('vertices',())
+            if not (edge.get('linear') and tag in edge.get('face_tags',()) and len(v)==2 and
+                    all(len(p)==3 and all(math.isfinite(x) for x in p) for p in v) and
+                    all(box[i]-1.e-5<=p[i]<=box[i+3]+1.e-5
+                        for box in (bounds,face['bounds']) for p in v for i in range(3)) and
+                    math.dist(*v)>=diameter and all(abs(p[2]-face['point'][2])<1.e-5 for p in v)):continue
+            if any(all(abs(p[i%3]-bounds[i])<1.e-5 for p in v) for i in (0,1,3,4)):break
+        else:return False
+    return True
+
+
+def port_route(v,db,mills,stock,depth_per_cut=1.,tolerance=.01):
     """Resolve a complete front drill and any annular shoulder as a pair."""
     import xc_hole_tools as ht
     d=v['dimensions']
@@ -520,13 +960,16 @@ def port_route(v,db,mills,stock):
                     reach+stock<t['dimensions_mm']['FL']),None)
         require(choice is not None,'台肩无合适铣刀')
         shoulder=segment(upper,reach)
-        route.update(shoulder=shoulder,mill=choice['selected_id'],mill_name=choice['name'])
+        route.update(shoulder=shoulder,mill=choice['selected_id'],mill_name=choice['name'],
+                     seat_plan=seat_plan(pilot,shoulder,tip,choice,depth_per_cut,tolerance))
         steps.append((shoulder,'HOLE_MILLING',choice,reach))
     return route,steps
 
 
 def hole_jobs(r,job,faces):
     import xc_hole_tools as ht
+    if 'fixtures' in job:
+        verify_plan(r,job)
     db=ht.catalog(r['process_lookup']['tool_library']['path'])
     require(db['sha256']==catalog.V9,'刀库已改动')
     result=[]
@@ -582,7 +1025,7 @@ def hole_jobs(r,job,faces):
         fallback={}
         for v in job['large']:
             key=v['feature_id']
-            try:route,steps=port_route(v,db,tools,stock)
+            try:route,steps=port_route(v,db,tools,stock,r['config'].get('depth_per_cut',1.),r['config'].get('tolerance',.01))
             except ValueError as exc:
                 fallback[key]=str(exc)
                 continue
@@ -606,6 +1049,42 @@ def opposed_features(part,body,job,nx):
             targets[frozenset(v['face_tags'])]='STEP%dHOLE'%len(v['dimensions']['axial_segments'])
     if not targets or len(targets)!=len(job['holes'])+len(job['flat'])+len(routes):
         raise ValueError('孔特征重复或缺失')
+    return _commit_bores(part,body,nx,targets,(Z,BACK))
+
+
+def channel_targets(job):
+    """A single declared entry direction and one exact typed face set per physical bore."""
+    kinds={'cone_bottom_bore':'STEP1POCKET','indexed_cone_bore':'STEP1POCKET',
+           'intersecting_cone_bore':'STEP1POCKET','indexed_stepped_bore':'STEP2POCKET',
+           'interrupted_through_bore':'STEP1HOLE'}
+    seen=set()
+    groups={}
+    for hole in job['holes']:
+        dims=hole['dimensions']
+        kind=hole['kind']
+        typ=kinds.get(kind)
+        axis=tuple(dims.get('access_axis',Z))
+        key=frozenset(hole['face_tags'])
+        require(typ and (kind=='cone_bottom_bore' or set(dims.get('native_types',[]))=={typ}),
+                '流道孔的原生类型未唯一确定')
+        require(len(axis)==3 and math.dist(axis,(0,0,0))==1 and axis in [tuple(a) for a in job['axes']],
+                '流道孔入口与装夹方向不一致')
+        require(key and len(key)==len(hole['face_tags']) and not seen.intersection(key) and
+                dims.get('seed_face_tags') and set(dims['seed_face_tags'])<=key,'流道孔面重复或不完整')
+        seen.update(key)
+        groups.setdefault(axis,{})[key]=typ
+    require(groups,'未找到可绑定的流道孔')
+    return groups
+
+
+def channel_features(part,body,job,nx):
+    result={}
+    for axis,targets in channel_targets(job).items():
+        result.update(_commit_bores(part,body,nx,targets,(axis,)))
+    return result
+
+
+def _commit_bores(part,body,nx,targets,axes):
     faces={f.Tag:f for f in body.GetFaces()}
     before={f.Tag for f in part.CAMFeatures}
     matched={}
@@ -620,13 +1099,13 @@ def opposed_features(part,body,job,nx):
         b.IgnoreExistingFeatures=True
         b.IgnoreWarnings=False
         b.SetMachiningAccessDirection([part.Directions.CreateDirection(
-            nx.Point3d(0.,0.,0.),nx.Vector3d(*axis),nx.SmartObject.UpdateOption.WithinModeling)
-            for axis in (Z,BACK)],.01)
+            nx.Point3d(0.,0.,0.),nx.Vector3d(*map(float,axis)),nx.SmartObject.UpdateOption.WithinModeling)
+            for axis in axes],.01)
         b.SetFeatureTypes(sorted(set(targets.values())))
         for feat in b.FindFeatures():
             key=frozenset(f.Tag for f in feat.GetFaces())
             if str(feat.Type)!=targets.get(key) or key in matched:
-                raise ValueError('孔壁与底面未唯一匹配')
+                raise ValueError('孔壁与底面未唯一匹配 '+str((axes,feat.Type,sorted(key))))
             matched[key]=feat
         if set(matched)!=set(targets):
             raise ValueError('孔特征不足 %d/%d，未生成刀路'%(len(matched),len(targets)))
@@ -638,15 +1117,74 @@ def opposed_features(part,body,job,nx):
     return {t:f for tags,f in matched.items() for t in tags}
 
 
-def sequence(r,job,state,nx):
-    import WorkbenchOriginal as original
+def hole_template():
+    """Resolve the packaged source for preview as well as native generation."""
     import xc_part_source_native as source
     from pathlib import Path
-    import json
-    db=json.loads((Path(source.__file__).parent/'reports/xc534_native_templates.json').read_bytes())
+    import hashlib,json
+    root=Path(source.__file__).resolve().parent
+    ref=json.loads((root/'reports/xc534_native_templates.json').read_bytes())['ms_cam_hole']
+    target=(root/ref['source']).resolve()
+    require(root in target.parents and target.name.lower()=='ms_cam_hole.prt' and
+            hashlib.sha256(target.read_bytes()).hexdigest()==ref['sha256'],'孔工序母版与目录摘要不一致')
+    return ref
+
+
+_HOLE_TITLES={'SPOT_DRILLING':'定心','DRILLING':'钻孔','COUNTERBORING':'扩孔至台肩','HOLE_MILLING':'螺旋铣台肩'}
+_DRILL_CHAIN=('SPOT_DRILLING','DRILLING')
+_GALLERY_CHAIN=(*_DRILL_CHAIN,'DRILLING','COUNTERBORING')
+
+
+def hole_stage(ref,sub):
+    require(sub in ref['subtypes'],'孔工序母版不含当前子类型 '+sub)
+    title=_HOLE_TITLES[sub]
+    return dict(template='ms_cam_hole',title=title,subtype=sub,native_sha256=ref['sha256'],nx_subtype=True)
+
+
+def _drill_role(sub):
+    return dict(stage=dict(subtype=sub,title=_HOLE_TITLES[sub]))
+
+
+def _center(segment):
+    from WorkbenchAccess import finite
+    center=segment.get('center')
+    require(isinstance(center,(list,tuple)) and len(center)==3 and all(finite(v) for v in center),
+            '缺少孔口位置，不能核对同向孔序')
+    return tuple(center)
+
+
+def _ordered_holes(schedule):
+    """Match the stable native order, including tool changes within one stage."""
+    def key(cut):
+        _,step,tool,segment=cut
+        name=tool.get('selected_id')
+        require(isinstance(name,str) and name.strip(),'孔工步缺少刀具身份')
+        return step['index'],name,_center(segment)
+    return sorted(schedule,key=key)
+
+
+def _port_records(job):
+    """One passage record for each milled or pilot-drilled large bore."""
+    return [dict(feature_id=v['feature_id'],axis=v['dimensions']['access_axis'],center=v['dimensions']['entry_center_mm'],
+                 diameter=v['dimensions']['diameter_mm'],exit_mm=v['dimensions']['depth_mm']+.15)for v in job['large']]
+
+
+def sequence(r,job,state,nx):
+    import WorkbenchOriginal as original
+    context=r['process_lookup'].get('context',{})
+    frames=None
+    if 'machine' in context or 'fixtures' in job or 'axes' in job:
+        frames=verify_plan(r,job,for_generation=True)
     ref=r['process_lookup']['tool_library']
     mills=p4.mills(ref)
-    cuts=[cutter(mills,d) for d in ((6,) if job['strategy']=='channel' else (6,2))]
+    if job.get('web'):
+        side={tuple(v['dimensions']['access_axis']) for v in job['large']}
+        require(web.plan(r,job,side)==job['web'],'肩根几何或加工范围已变化，请重新预览')
+        cuts=web.tools(job['web'],mills)
+    elif channel_pair.active(job):
+        cuts=channel_pair.verified_tools(r,job,mills)
+    else:
+        cuts=[cutter(mills,d) for d in ((6,) if job['strategy']=='channel' else (6,2))]
     if job.get('bevels'):cuts.append(cutter(mills,1))
     if set(job.get('marking_floors',()))-set(job.get('sharp_marks',())):cuts.append(catalog.spec('08-00100-00020'))
     if job.get('sharp_marks'):cuts.append(catalog.spec('08-00200-01003'))
@@ -654,19 +1192,29 @@ def sequence(r,job,state,nx):
     if job.get('strategy')=='opposed':
         rough,bulk=removal_plan({f['tag']:f for f in r['analysis']['faces']},job,mills,r['config'],r['analysis']['bounds'])
         require(bulk==job['bulk'] and rough['selected_id']!=cuts[0]['selected_id'],'粗精刀或余量变化，需重新预览')
+        require(open_terraces(r['analysis'],job,cuts[0]['dimensions_mm']['D'])==job.get('open_back',False),
+                '反面台阶边界变化，请重新预览')
+        cuts.append(rough)
+    elif floor_pair.active(job):
+        rough,bulk=floor_pair.plan(r,job,mills)
+        require(job['bulk']==bulk and cuts[0]['name']==bulk['finish'],'正面粗精分刀参数变化，请重新预览')
         cuts.append(rough)
     job['cuts']={t['name']:t for t in cuts}
     faces={f['tag']:f for f in r['analysis']['faces']}
     schedule=[]
-    for i,(v,seg,steps) in enumerate(hole_jobs(r,job,faces),1):
+    template=None
+    holes=hole_jobs(r,job,faces)
+    if frames:
+        require(not _obstructed(frames,holes,r['analysis']['bounds']),'转位刀具或支承余隙变化，请重新预览')
+    for i,(v,seg,steps) in enumerate(holes,1):
         axis=tuple(seg['axis'])
         row=dict(feature_id=v['feature_id'],kind=v['kind'],axis=axis,face_tags=v['face_tags'],
                  rule='INDEXED_'+v['kind'],native=[],dimensions=v['dimensions'],segments=[seg],stages=[],tools=[])
         state['rows'].append(row)
         for j,(sg,sub,t,depth)in enumerate(steps,1):
             require(not t['selected_id'].startswith('virtual:') and 0<depth<t['dimensions_mm']['FL'],'钻削刀具或刃长不适用')
-            title={'SPOT_DRILLING':'定心','DRILLING':'钻孔','COUNTERBORING':'扩孔至台肩','HOLE_MILLING':'螺旋铣台肩'}[sub]
-            stage=dict(template='ms_cam_hole',title=title,subtype=sub,native_sha256=db['ms_cam_hole']['sha256'],nx_subtype=True)
+            if template is None:template=hole_template()
+            stage=hole_stage(template,sub)
             a=dict(name='SRC_DR_%03d_%d'%(i,j),stage=stage,index=j,attempts=[])
             row['stages'].append(stage)
             row['native'].append(a)
@@ -674,15 +1222,26 @@ def sequence(r,job,state,nx):
             if sub=='HOLE_MILLING':row['segments'].append(sg)
             a['targets']=[dict(tool=t,segment=dict(target),feature_drill=target['feature_drill'])]
             if row['kind']=='indexed_port':
-                job['port_routes'][row['feature_id']]['drill_op' if sub=='DRILLING' else 'shoulder_op']=a['name']
+                route=job['port_routes'][row['feature_id']]
+                route['drill_op' if sub=='DRILLING' else 'shoulder_op']=a['name']
+                if sub=='HOLE_MILLING' and route['seat_plan']['pattern']=='Spiral':
+                    stage['title']='预孔内下刀 · 分层铣台肩'
             schedule.append((row,a,t,target))
+    schedule=_ordered_holes(schedule)
     state['catalog']=original.register(nx,state['rows'])
-    job['ports']=[dict(feature_id=v['feature_id'],axis=v['dimensions']['access_axis'],center=v['dimensions']['entry_center_mm'],
-                        diameter=v['dimensions']['diameter_mm'],exit_mm=v['dimensions']['depth_mm']+.15)for v in job['large']]
-    return sorted(schedule,key=lambda x:(x[1]['index'],x[2]['selected_id'],x[3]['center']))
+    job['ports']=_port_records(job)
+    return schedule
 
-def regions(job,axis,mill,intermediate,cut_ports=None):
+def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None):
+    # Preflight dispatches tuples even when the route was decoded from JSON.
+    # Compare the same unit vectors used to create the physical fixtures.
+    axis=direction(axis)
+    if 'axes' in job:
+        require(sum(direction(a)==axis for a in job['axes'])==1,'加工方向缺失或分配到多个工位')
+    if job.get('web'):
+        return web.run(job,axis,mill,intermediate)
     if job.get('strategy')=='opposed':
+        require(axis in (Z,BACK),'正反面工艺不能代用其他方向')
         if axis==Z:
             mill('SRC_FRONT',job['bulk']['rough'])
             seen=intermediate()
@@ -712,6 +1271,16 @@ def regions(job,axis,mill,intermediate,cut_ports=None):
             for i,v in enumerate(job['flat'],1):
                 mill('REST_FLAT_%02d'%i,'D2-精','bore',v['face_tags'],v)
         return
+    if axis==Z and floor_pair.active(job):
+        require(floor_pair.eligible(job) and after_finish is not None,'型腔分刀缺少精修后采样')
+        mill('SRC_FRONT',job['bulk']['rough'])
+        seen=intermediate()
+        job['initial_faces']=sorted(seen)
+        require(seen,'正面开粗后未检出预留材料，需核对刀位或采样')
+        mill('FINISH_FRONT',job['bulk']['finish'])
+        targets=floor_pair.targets(job,after_finish())
+        if targets:mill('REST_LANDS','D2-精',tags=targets)
+        return
     if axis==Z:
         mill('SRC_FRONT','D6-精',tags=job.get('top',()))
         seen=intermediate()
@@ -719,9 +1288,15 @@ def regions(job,axis,mill,intermediate,cut_ports=None):
         targets=[t for v in job['items'] if v['kind']in FLOORS and seen.intersection(v['face_tags'])
                  for t in v['dimensions']['seed_face_tags']]
         if targets:mill('REST_LANDS','D2-精',tags=targets)
-    elif job.get('rear')==axis:
+    elif 'rear' in job and direction(job['rear'])==axis:
         mill('SRC_BACK','D6-精',tags=job['rear_faces'])
-    elif job.get('side')==axis:
+    elif 'side' in job and direction(job['side'])==axis:
+        if channel_pair.active(job):
+            pair=job['channel_pair']
+            mill('ROUGH_SIDE',pair['rough'])
+            intermediate()
+            mill('FINISH_SIDE',pair['finish'])
+            return
         # Avoid cutting a rounded floor as stair steps along its radius.
         # Traverse parallel to the cylindrical generators on the second pass.
         mill('SRC_SIDE','D6-精')
@@ -730,16 +1305,44 @@ def regions(job,axis,mill,intermediate,cut_ports=None):
         if set(job['shell']).intersection(job['initial_faces']):
             mill('REST_LANDS','D2-精')
 
+CHANNEL_REGIONS={'SRC_FRONT':'顶面找平','SRC_SIDE':'横向轮廓、圆底槽及斜面','SRC_BACK':'横孔出口面找平',
+                 'ROUGH_SIDE':'侧面开粗','FINISH_SIDE':'侧面精修'}
+
+
 def preview(job,axis):
-    if axis==Z and job['strategy']!='opposed':yield '顶面找平' if job.get('top') else '首面开粗','V9 D6 精铣刀'
-    if job.get('rear')==axis:yield '背面找平','D6 · 横孔出口面'
-    if job.get('side')==axis:yield '横向轮廓','圆底槽与端部斜面 · D6'
+    axis=direction(axis)
+    caption=station_caption(job,axis) if 'fixtures' in job else None
+    if job.get('strategy')=='opposed':require(axis in (Z,BACK),'正反面工艺不能代用其他方向')
+    def region(key):return labels.operation(key,{},None)
+    if job.get('web'):
+        sources={cut.name:cut.input_after for cut in web.side_cuts(job)}
+        for key,tool,_ in web.passes(job['web'],axis):
+            desc=' · 留 %.3g mm'%job['web']['allowance'] if key=='ROUGH_SIDE' else ' · 按在制品清根' if key in web.END.values() else ''
+            if key in web.END.values():
+                trial=web.root_region(key)
+                if trial!=web.META[key]:desc+=' · '+trial
+            if key in sources:
+                prior=sources[key]
+                desc+=(' · 接续'+web.META[prior]+'后的三维在制品') if prior else ' · 以初始毛坯计算'
+            yield region(key),tool+desc
+    if axis==Z and floor_pair.active(job):
+        b=job['bulk']
+        yield region('SRC_FRONT'),'%s 留 %.3g mm → %s %s → 按精修后余量决定是否用 D2 清根'%(b['rough'],b['allowance'],region('FINISH_FRONT'),b['finish'])
+    elif axis==Z and job['strategy']!='opposed' and not job.get('web'):yield region('SRC_TOP' if job.get('top') or job['strategy']=='channel' else 'SRC_FRONT'),'V9 D6 精铣刀'
+    if 'rear' in job and direction(job['rear'])==axis:
+        yield labels.operation('SRC_BACK',{'region':'背面找平'},None),'D6 · 横孔出口面'
+    if 'side' in job and direction(job['side'])==axis:
+        if channel_pair.active(job):
+            pair=job['channel_pair']
+            yield region('ROUGH_SIDE'),'%s · 圆底槽与端部斜面 · 留 %.3g mm'%(pair['rough'],pair['allowance'])
+            yield region('FINISH_SIDE'),pair['finish']+' · 依据开粗后在制品精修'
+        else:yield labels.operation('SRC_SIDE',{'region':'横向轮廓、圆底槽及斜面'},None),'圆底槽与端部斜面 · D6'
     if axis==Z and job.get('floors') and job['strategy']=='prismatic':
-        yield '根据 IPW 清根','复核型腔底面 · D2'
+        yield region('REST_LANDS'),'根据 IPW 清根 · 复核型腔底面 · D2'
     if job['strategy']=='opposed':
         if axis==Z:
             bulk=job['bulk']
-            yield 'OP10 · 正面型腔与台肩','%s 留 %.3g mm → 钻孔与台肩 → %s → 按余量清根'%(bulk['rough'],bulk['allowance'],bulk['finish'])
+            yield region('SRC_FRONT'),'正面型腔与台肩 · %s 留 %.3g mm → 钻孔与台肩 → %s %s → %s（按余量）'%(bulk['rough'],bulk['allowance'],region('FINISH_FRONT'),bulk['finish'],region('REST_LANDS'))
             if job['trial_rates']:
                 yield '工时试算 · 禁止直接上机','V9 参考转速与进给，材料、实刀和夹具待核'
                 for key,v in job['trial_rates'].items():
@@ -748,29 +1351,40 @@ def preview(job,axis):
                 d=port['dimensions']
                 route=job.get('port_routes',{}).get(port['feature_id'])
                 if route:
-                    yield port['feature_id']+' · 钻通孔','%s · Ø%g · 钻尖深 %g mm'%(route['name'],d['diameter_mm'],route['pilot']['depth'])
+                    yield labels.subtype('DRILLING')+' · '+port['feature_id'],'通孔 · %s · Ø%g · 钻尖深 %g mm'%(route['name'],d['diameter_mm'],route['pilot']['depth'])
                     if 'shoulder' in route:
                         shoulder=route['shoulder']
-                        yield port['feature_id']+' · 螺旋铣台肩','%s · Ø%g · 深 %g mm · 1°'%(route['mill_name'],shoulder['diameter'],shoulder['depth'])
+                        if not route.get('seat_plan'):
+                            # Previous receipts do not establish the entry angle.
+                            yield 'MillSeat（铣台肩） · '+port['feature_id'],'%s · Ø%g · 深 %g mm · 进刀方式待核对'%(route['mill_name'],shoulder['diameter'],shoulder['depth'])
+                        elif route['seat_plan']['pattern']=='Spiral':
+                            yield labels.subtype('分层铣台肩')+' · '+port['feature_id'],'%s · Ø%g · 深 %g mm · 预孔内下刀，单侧净空 %g mm'%(route['mill_name'],shoulder['diameter'],shoulder['depth'],route['seat_plan']['radial_gap_mm'])
+                        else:
+                            yield labels.subtype('螺旋铣台肩')+' · '+port['feature_id'],'%s · Ø%g · 深 %g mm · 1°'%(route['mill_name'],shoulder['diameter'],shoulder['depth'])
                     continue
-                yield port['feature_id']+' · 铣通孔',' → '.join('Ø%g'%s['diameter'] for s in d['axial_segments'])+' · 深 %g'%d['depth_mm']
-            if job.get('inside_bevels'):yield '内斜面交角','核对侧壁及可达深度 · Ø0.3 长颈刀'
-            if job['bevels']:yield '斜面和锥口 × %d'%len(job['bevels']),'按初次余量等高精修'
+                yield labels.subtype('HOLE_MILLING')+' · '+port['feature_id'],'通孔 · '+' → '.join('Ø%g'%s['diameter'] for s in d['axial_segments'])+' · 深 %g'%d['depth_mm']
+            if job.get('inside_bevels'):yield region('REST_CORNER'),'内斜面交角 · 核对侧壁及可达深度 · Ø0.3 长颈刀'
+            if job['bevels']:yield region('REST_BEVEL')+' × %d'%len(job['bevels']),'斜面和锥口，按初次余量等高精修'
             if job['marks']:
                 fine=len(job.get('sharp_marks',[]))
-                if len(job['marks'])>fine:yield '浅凹区 / 疑似刻字 × %d'%(len(job['marks'])-fine),'Ø0.2 目录刀试铣 · 需复核字形和实刀'
-                if fine:yield '锐角浅槽 × %d'%fine,'Ø0.1 长颈刀试铣 · 检查可达深度与主轴条件'
+                if len(job['marks'])>fine:yield region('REST_MARK')+' × %d'%(len(job['marks'])-fine),'浅凹区 / 疑似刻字 · Ø0.2 目录刀试铣 · 需复核字形和实刀'
+                if fine:yield region('REST_SHARP')+' × %d'%fine,'锐角浅槽 · Ø0.1 长颈刀试铣 · 检查可达深度与主轴条件'
         else:
-            yield 'OP20 · 翻面台阶','反向找正 · %s 开粗 → %s 光底壁 · 沿用首面材料状态'%(job['bulk']['rough'],job['bulk']['finish'])
-            if job['flat']:yield '反面平底盲孔 × %d'%len(job['flat']),'D2 螺旋铣孔，按原底面控深'
-    elif axis!=Z and (job['large'] or job['shell']):
-        yield '侧向加工','开粗与铣通大孔 · D6，按余量用 D2 清根'
+            yield region('SRC_BACK'),'翻面台阶 · 反向找正 · %s 开粗 → %s %s 光底壁 · 沿用首面材料状态'%(job['bulk']['rough'],region('FINISH_BACK'),job['bulk']['finish'])
+            if job.get('open_back'):yield 'OpenStep（开放台阶精修）','按前序在制品往复铣 · 核查边界与切削方向'
+            if job['flat']:yield region('REST_FLAT')+' × %d'%len(job['flat']),'反面平底盲孔 · D2 螺旋铣孔，按原底面控深'
+    elif axis!=Z and not job.get('web') and (job['large'] or job['shell']):
+        yield 'SideMill（侧向加工）','开粗与铣通大孔 · D6，按余量用 D2 清根'
     from collections import Counter
     kinds=Counter((v['label'],round(v['dimensions']['diameter_mm'],4),v['kind']) for v in job['holes']
                   if tuple(v['dimensions'].get('access_axis',Z))==axis)
     for (label,d,k),n in kinds.items():
-        path='定心、导向、平底深钻、扩口' if k=='indexed_stepped_bore' else '定心、钻穿' if 'through' in k else '定心、钻至锥底'
-        yield '%s × %d'%(label,n),'Ø%g · %s'%(d,path)
+        gallery=k=='indexed_stepped_bore'
+        chain=_GALLERY_CHAIN if gallery else _DRILL_CHAIN
+        path=' → '.join(labels.operation('',_drill_role(sub),None).upper() for sub in chain)
+        detail='第 2 步导向，第 3 步平底深钻' if gallery else '钻穿' if 'through' in k else '钻至锥底'
+        yield '%s × %d'%(label,n),'Ø%g · %s · %s'%(d,path,detail)
+    if caption:yield '装夹与转位',caption+' · 行程、转位扫掠和实夹待核'
 
 def links(job,item,names):
     if job['strategy']=='opposed':
@@ -788,9 +1402,12 @@ def links(job,item,names):
             passes.append('REST_BEVEL')
             if item['dimensions']['exit_face_tag'] in job['rear_faces']:passes.extend(('SRC_BACK','FINISH_BACK'))
         return [n for n in passes if n in names]
-    if item['kind'] in ('filleted_slot','exterior_inclined_plane'):return ['SRC_SIDE']
-    if item['kind']in FLOORS:return [k for k in ('SRC_FRONT','REST_LANDS')if k in names]
-    if item in job['large']:return ['SRC_SIDE']
+    if item['kind'] in ('filleted_slot','exterior_inclined_plane'):
+        candidates=channel_pair.PASSES if channel_pair.active(job) else ('SRC_SIDE',)
+        return [k for k in names if k in candidates]
+    if item['kind']in FLOORS:
+        return [k for k in ('SRC_FRONT','FINISH_FRONT','REST_LANDS') if k in names]
+    if item in job['large']:return ['ROUGH_SIDE','FINISH_SIDE'] if job.get('web') else ['SRC_SIDE']
     return []
 
 def supplemental_links(label,names):
@@ -834,6 +1451,15 @@ def opposed_checks(job,state,after,links,confirmed):
                     (path.get('ptp_match') if name==drilling else
                      ev['native_area']=='FACES_CYLINDER_1' and abs(ev['ramp_degrees']-1.)<1.e-6),
                     '底孔或台肩刀具、面归属及实际下刀深度不符 '+name)
+            if name!=drilling and 'seat_plan' in route:
+                proof=path.get('seat_motion',{})
+                pattern=route['seat_plan']['pattern']
+                require(proof.get('pattern')==pattern and proof.get('layers',0)==proof.get('closed_orbits',0)>0
+                        and abs(proof['depth_mm']-seg['depth'])<.001,'台肩缺少完整分层刀位 '+name)
+                if pattern=='Spiral':
+                    require(proof['annulus_by_orbit'] and not proof['angles_deg']
+                            and abs(ev.get('prebore_mm',-1)-route['pilot']['diameter'])<1.e-6,
+                            '分层台肩没有已验证的预孔和完整底圈 '+name)
     if 'bulk' in job:
         for side in ('FRONT','BACK'):
             rough='SRC_'+side
@@ -883,21 +1509,660 @@ def opposed_checks(job,state,after,links,confirmed):
     job['reference_checks']=checks
 
 
-def station_report(state,checks):
-    from WorkbenchCurrent import source_entries
-    from WorkbenchFixedReport import setup_label
+def _retained_schedule(job,planned,rows):
+    """Recover the same indexed sequence from targets, independent of the saved order."""
+    import WorkbenchAccess as access
+    schedule=[]
+    for i,(item,row) in enumerate(zip(planned,rows),1):
+        dims=item['dimensions']
+        entry=None
+        if 'entry_center_mm' in dims:
+            require(_entry_signature(dims)==_entry_signature(row.get('dimensions') or {}),'孔工步的入口记录已变化')
+            entry=access.bore_entry(item['kind'],dims,row['axis'])
+        if 'origin' in job or 'segments' in row:
+            segments=row.get('segments')
+            require(isinstance(segments,list) and segments and all(isinstance(s,dict) and
+                    direction(s.get('axis'))==direction(row['axis']) for s in segments),'孔段刀轴与装夹不一致')
+            if entry is None:
+                # Front axial features store the entrance plane on the source
+                # cylinder. Its parameter direction may point either way.
+                layers=dims.get('axial_segments')
+                require(isinstance(layers,list) and len(layers)==1 and direction(row['axis'])==Z and
+                        layers==(row.get('dimensions') or {}).get('axial_segments') and
+                        layers[0]['face_tag']==segments[0].get('face_tag') and
+                        _center(segments[0])[2]==layers[0]['top_z']>layers[0]['bottom_z'],'正面孔柱入口不一致')
+                entry=_center(segments[0])
+            require(all(_center(s)==entry for s in segments),'孔段与计划孔口位置不符')
+        port=job.get('port_routes',{}).get(item['feature_id'])
+        kind='indexed_port' if port else item['kind']
+        if port:chain=('DRILLING','HOLE_MILLING') if 'shoulder' in port else ('DRILLING',)
+        else:chain=_GALLERY_CHAIN if kind=='indexed_stepped_bore' else _DRILL_CHAIN
+        native=row['native']
+        require(row.get('kind')==kind and row.get('status')=='PATH' and len(native)==len(chain) and
+                row.get('stages')==[s.get('stage') for s in native],'孔工步数量、类型或阶段不符')
+        for j,(step,sub) in enumerate(zip(native,chain),1):
+            name='SRC_DR_%03d_%d'%(i,j)
+            ev=next(e for e in step['attempts'] if e.get('retained') is True)
+            target=step['targets'][0]
+            stage=step.get('stage')
+            title=_HOLE_TITLES[sub]
+            if sub=='HOLE_MILLING' and port.get('seat_plan',{}).get('pattern')=='Spiral':
+                title='预孔内下刀 · 分层铣台肩'
+            require(step.get('status')=='CHECKED' and step.get('name')==name and
+                    all(type(v.get('index')) is int and v['index']==j for v in (ev,step)) and
+                    isinstance(stage,dict) and stage==ev.get('stage') and stage.get('subtype')==sub and
+                    stage.get('title')==title and target.get('feature_drill') is (sub!='HOLE_MILLING'),
+                    '孔工步名称、阶段或次序不符 '+name)
+            tool=target.get('tool')
+            require(isinstance(tool,dict) and tool.get('selected_id')==ev.get('tool') and
+                    _center(target['segment'])==_center(ev['segment']),'孔工步刀具或孔口位置不符 '+name)
+            if entry is not None:
+                require(_center(ev['segment'])==entry,'实际工步与原始孔口不一致 '+name)
+            if 'origin' in job and target.get('feature_drill'):
+                require(ev['segment'].get('explicit_nx_drill') is True,'缺少单孔刀位记录 '+name)
+            if ev['segment'].get('explicit_nx_drill'):
+                read=ev.get('motion_readback') or {}
+                depth=ev['segment'].get('depth')
+                require(access.finite(depth) and depth>0 and access.finite(read.get('feedto')) and
+                        read['feedto']==-depth and target['segment'].get('depth')==depth,
+                        '单孔刀位缺少对应进刀深度 '+name)
+            schedule.append((row,step,tool,target['segment']))
+    return _ordered_holes(schedule)
+
+
+def _check_cut_order(state,planned):
+    """Replay the route on a private job using its saved branch decisions only.
+
+    The stock witnesses remain the responsibility of the existing material
+    checks. In particular, a missing conditional pass cannot prove clear stock.
+    """
+    job=dict(state['multiside'])
+    holes={}
+    for row,step,_,segment in _retained_schedule(job,planned,state['rows']):
+        key=direction(segment['axis']),row['kind']=='indexed_port'
+        holes.setdefault(key,[]).append(step['name'])
+    if floor_pair.active(job):floor_pair.check_chain(state)
+    expected=[]
+    milling=[]
+    def intermediate():
+        require(isinstance(job.get('initial_faces'),list),'缺少初次加工后的余量归属')
+        return set(job['initial_faces'])
+    def mill(name,*args,**kwargs):
+        expected.append(name)
+        milling.append((name,axis))
+    for f in job['fixtures']:
+        axis=direction(f['axis'])
+        start=len(expected)
+        if axis==Z and floor_pair.active(job):
+            # check_chain validated the optional post-finish REST_LANDS branch.
+            for ev in state['auxiliary']:mill(ev['name'])
+        else:
+            regions(job,axis,mill,intermediate,lambda:expected.extend(holes.pop((axis,True),())))
+        expected.extend(holes.pop((axis,False),()))
+        require(len(expected)>start,'存在未分配加工工序的刀轴')
+    require(not holes and expected==state.get('operations') and len(set(expected))==len(expected),
+            '装夹内铣削和多孔工步顺序与计划不一致')
+    require(milling==[(e['name'],direction(e.get('axis'))) for e in state['auxiliary']],
+            '区域铣削次序或工位方向不符')
+
+
+def check_hole_frames(state):
+    """Keep each indexed drill on its own planned row, target and retained axis."""
     job=state['multiside']
-    m=state['index_measurement']
+    mounts={direction(f['axis']):direction(f['support']) for f in job['fixtures']}
+    planned=list(job.get('holes',()))
+    if 'ports' in job or (job.get('large') and 'origin' in job):
+        ports=job.get('ports')
+        expected=_port_records(job)
+        require(isinstance(ports,list) and len(ports)==len(expected),'大孔贯通记录缺失或重复')
+        for p,w in zip(ports,expected):
+            require(isinstance(p,dict) and p.get('feature_id')==w['feature_id'] and
+                    direction(p.get('axis'))==direction(w['axis']) and _center(p)==_center(w) and
+                    p.get('diameter')==w['diameter'] and p.get('exit_mm')==w['exit_mm'],
+                    '大孔贯通记录与实际孔口方向或位置不一致')
+    if job.get('strategy')=='opposed':
+        planned.extend(v for v in job['large'] if v['feature_id'] in job.get('port_routes',{}))
+    if 'items' in job:
+        _check_hole_partition(job)
+        require([v['feature_id'] for v in planned]==[r.get('feature_id') for r in state['rows']],
+                '计划孔与实际工步范围或次序不一致')
+        for item,row in zip(planned,state['rows']):
+            require(item.get('face_tags')==row.get('face_tags'),'计划孔与工步面集合不一致')
+            if 'access_axis' in item['dimensions']:
+                require(direction(item['dimensions']['access_axis'])==direction(row.get('axis')),
+                        '计划孔与工步刀轴不一致')
+    for row in state['rows']:
+        axis=direction(row.get('axis'))
+        require(axis in mounts and row.get('native'),'孔工步未分配装夹')
+        dims=row.get('dimensions') or {}
+        if 'access_axis' in dims:
+            require(direction(dims['access_axis'])==axis,'孔口与装夹方向不符')
+        for step in row['native']:
+            retained=[e for e in step.get('attempts',()) if e.get('retained') is True]
+            targets=step.get('targets')
+            require(len(retained)==1 and isinstance(targets,list) and len(targets)==1,
+                    '孔工步缺少唯一的目标或回读')
+            ev=retained[0]
+            require(ev.get('name')==step.get('name') and direction(ev.get('axis'))==axis,
+                    '孔工步与实际刀轴不符')
+            if targets[0].get('feature_drill') is True:
+                require(direction(ev.get('setup_axis'))==axis,'孔工步局部刀轴不符')
+            for record in (targets[0],ev):
+                seg=record.get('segment')
+                require(isinstance(seg,dict) and direction(seg.get('axis'))==axis,'孔工步目标或孔段方向不符')
+                if 'backing' in seg:
+                    require(direction(seg['backing'])==mounts[axis],'孔工步目标支承不符')
+            require(targets[0]['segment'].get('face_tag')==ev['segment'].get('face_tag'),'孔段目标面与回读不符')
+    if 'items' in job:
+        _check_cut_order(state,planned)
+    elif any(key.startswith('SRC_DR_') for key in state.get('operations',())):
+        raise ValueError('多面孔工步缺少原始分区计划')
+
+
+def _channel_roles(info):
+    """Only check the published channel roles available in a group-only receipt.
+
+    A single physical setup can contain several tool axes. Do not sort holes
+    across that boundary or infer an axis from the support or the operation ID.
+    """
+    entries={}
+    bores={}
+    regions_seen=[]
+    for group in info['stations']:
+        for key in group['operations']:
+            if key in CHANNEL_REGIONS:
+                regions_seen.append(key)
+                entries[key]=dict(region=CHANNEL_REGIONS[key])
+                continue
+            match=re.fullmatch(r'SRC_DR_([0-9]+)_([0-9]+)',key)
+            require(match and len(key)<=31,'流道工序缺少原始工步标识')
+            index,stage=map(int,match.groups())
+            owner,steps=bores.setdefault(index,(group['ordinal'],[]))
+            require(index>0 and key=='SRC_DR_%03d_%d'%(index,stage) and
+                    owner==group['ordinal'] and stage==len(steps)+1,'同孔工步换装、重复、遗漏或次序变化')
+            steps.append(key)
+    require(regions_seen in (['SRC_FRONT','SRC_BACK','SRC_SIDE'],
+                             ['SRC_FRONT','SRC_BACK','ROUGH_SIDE','FINISH_SIDE']) and
+            bores and set(bores)==set(range(1,len(bores)+1)),'流道铣削或孔序不完整')
+    for _,steps in bores.values():
+        chain=_GALLERY_CHAIN if len(steps)==len(_GALLERY_CHAIN) else _DRILL_CHAIN
+        require(len(steps)==len(chain),'流道孔工步数量不完整')
+        for key,sub in zip(steps,chain):
+            entries[key]=_drill_role(sub)
+    return entries
+
+
+def _check_published_operations(info,entries):
+    from collections import Counter
+    from WorkbenchProcess import _serial
+    names=info['operations']
+    require(set(entries)==set(names),'双语名称与原工序范围不符')
+    roles={k:labels.operation(k,entries[k],{}).upper() for k in names}
+    counts=Counter(roles.values())
+    last={}
+    for key,role in roles.items():
+        title=info['labels'][key]
+        require(len(title.encode('utf8'))<=31,'工序名称超出 NX 长度限制 '+key)
+        if title==role and counts[role]==1:continue
+        # Earlier occupied names or a skipped conditional operation can leave
+        # gaps. Never renumber the saved titles as if the tree were empty.
+        suffix=re.search(r'_([0-9]{2,})$',title.partition('（')[0])
+        number=int(suffix[1]) if suffix else 0
+        en,_,cn=role.partition('（')
+        require(number>last.get(role,0) and _serial(en,cn,number,key)==title,
+                '工序英文、中文用途或同类序号与加工顺序不符 '+key)
+        last[role]=number
+
+
+def program_axes(info,*,strategy=None,entries=None):
+    """Match the logical station and published title, allowing NX name collisions."""
+    import WorkbenchStations as stations
+
+    def published(title,actual):
+        # Use the publisher's UTF-8 length and suffix rules, including the
+        # compact form. The occupied names before saving may be unavailable.
+        occupied=set()
+        for _ in range(99):
+            if stations._legacy_title(title,occupied)==actual:return True
+        return False
+
+    program=info.get('program')
+    require(isinstance(program,dict) and program.get('id')=='SRC_PROGRAM' and
+            published('XC_PROGRAM（加工程序）',program.get('label')),'加工程序标识与回读不一致')
+    axes=stations._trace(info)
+    previous=None
+    for ordinal,group in enumerate(info['stations'],1):
+        plate=direction(group.get('support'))
+        require((previous is not None or plate==Z) and plate!=previous and plate in (Z,BACK,*machine.SIDES),
+                '首装支承缺失或连续重复装夹')
+        previous=plate
+        title=labels.station('',ordinal,plate)
+        require(group.get('id')==title.partition('（')[0] and published(title,group.get('label')),
+                '装夹标识、名称或支承方向不符')
+    if entries is None and strategy=='channel':entries=_channel_roles(info)
+    if entries is not None:_check_published_operations(info,entries)
+    return axes
+
+
+def _check_saved_stations(context,current,groups,entries):
+    from WorkbenchFixedReport import setup_label
+    require(context and 'machine' in context,'保存回读缺少机床条件')
+    require(isinstance(current,dict) and current.get('fixed_axis') and current.get('station_review'),
+            '保存回读缺少定轴记录或装夹复核')
+    try:axes=program_axes(current,entries=entries)
+    except (AttributeError,KeyError,TypeError,IndexError) as exc:
+        raise ValueError('保存回读缺少工序或装夹记录') from exc
+    saved=current['station_review']
+    require(len(saved)==len(groups) and len(current['stations'])==groups[-1]['station'],
+            '保存回读的装夹次数或方向数变化')
+    for row,want in zip(saved,groups):
+        # NX tags are compared only within the archived measurement, never
+        # to live tags assigned to objects after opening the saved part.
+        plate=direction(want['support'])
+        axis=direction(want['axis'])
+        group=current['stations'][want['station']-1]
+        require(direction(group['support'])==direction(row['support'])==plate and
+                direction(row['axis'])==axis and row['operations']==want['operations'] and
+                all(type(row.get(k)) is int and row[k]==want[k]
+                    for k in ('station','guard_tag','replayed','changes')) and
+                not isinstance(row.get('minutes'),bool) and 'minutes' in row and row['minutes']==want['minutes'],
+                '装夹、工序或复查回读与工步不一致')
+        label=setup_label(axis,context['machine']).replace('-0.000000','+0.000000')
+        require(all(axes[n].replace('-0.000000','+0.000000')==label for n in want['operations']),
+                '定轴回读与机床型号不一致')
+
+
+def check_local_frame(origin,axis,msys):
+    """CLSF stores the first two rows of the local-to-part rotation.
+
+    WorkbenchOriginal.orient builds X and Y with p4.axes. Comparing only the
+    Z column would accept an in-plane reversal with an unchanged tool axis.
+    """
+    from WorkbenchAccess import point3
+    axis=direction(axis)
+    machine.require_native_frame(axis)
+    require(isinstance(msys,(tuple,list)) and len(msys)==9 and
+            math.dist(point3(msys[:3]),point3(origin))<.0002,'CLSF 的 MCS 原点变化')
+    a,b=direction(msys[3:6]),direction(msys[6:9])
+    require(abs(sum(u*v for u,v in zip(a,b)))<machine.EPS,'CLSF 的 MCS 不正交')
+    c=direction([a[(i+1)%3]*b[(i+2)%3]-a[(i+2)%3]*b[(i+1)%3] for i in range(3)])
+    require(machine.axis_matches(axis,(a[2],b[2],c[2])),'CLSF 的 MCS 刀轴或支承方向不一致')
+    x,y=p4.axes(axis)
+    for observed,want in zip(zip(a,b,c),(x,y,axis)):
+        require(math.dist(observed,want)<machine.EPS,'CLSF 的 MCS 局部基向量与装夹不一致')
+
+
+def verify_clsf_frames(state,raw,*,collect=()):
+    """Check original indexed CLSF headers in order, without decoding any IPW."""
+    import hashlib
+    import io
+    from WorkbenchAccess import point3
+    from WorkbenchCurrent import source_entries
+    final=state[state['final_verification']]
+    require(isinstance(raw,bytes) and hashlib.sha256(raw).hexdigest()==final.get('clsf_sha256'),
+            '原始多面刀位摘要不一致')
+    job=state['multiside']
+    keys=state['operations']
+    entries=source_entries(state)
+    by_name={e['name']:e for e in entries}
+    require(keys and len(entries)==len(by_name)==len(keys)==len(set(keys)) and set(by_name)==set(keys),
+            'CLSF 对应的原工步范围不完整')
+    _visits(job)
+    mounts={direction(f['axis']):f for f in job['fixtures']}
+    pos=0
+    key=None
+    frame=point=False
+    stream=io.BytesIO(raw)
+    captured={}
+    for raw_line in stream:
+        line=raw_line.strip()
+        if line.startswith(b'TOOL PATH/'):
+            require(key is None and pos<len(keys) and
+                    line[10:].startswith(keys[pos].encode('ascii')+b',TOOL,'),'CLSF 工序次序不一致')
+            key=keys[pos]
+            start=stream.tell()-len(raw_line)
+            ev=by_name[key]
+            axis=direction(ev.get('axis'))
+            f=mounts.get(axis)
+            require(f and type(ev.get('guard_tag')) is int and type(f.get('guard_tag')) is int and
+                    ev['guard_tag']==f['guard_tag']>0,
+                    'CLSF 工位支承不符 '+key)
+            machine.check_mount_motion(ev,final['motion']['operations'][key],axis,direction(f['support']))
+            frame=point=False
+        elif line.startswith(b'MSYS/'):
+            require(key is not None and not frame,'CLSF 缺少工序或重复 MCS')
+            check_local_frame(job.get('origin'),axis,[float(v) for v in line[5:].split(b',')])
+            frame=True
+        elif line.startswith(b'GOTO/'):
+            values=line[5:].split(b',')
+            require(key is not None and frame and (len(values)==6 or point and len(values)==3),
+                    'CLSF 局部刀轴或 MCS 缺失')
+            point3([float(v) for v in values[:3]])
+            if len(values)==6:
+                require(math.dist(direction([float(v) for v in values[3:]]),Z)<machine.EPS,
+                        'CLSF 刀轴偏离局部 MCS 正向 '+key)
+            point=True
+        elif line==b'END-OF-PATH':
+            require(key is not None and frame and point,'CLSF 缺少完整 MCS 或刀位')
+            if key in collect:captured[key]=raw[start:stream.tell()]
+            pos+=1
+            key=None
+    require(pos==len(keys) and key is None,'CLSF 未完整覆盖全部装夹工序')
+    if collect:return captured
+
+
+def _mill_projection(record, axis, plate, bounds, name):
+    """Separate the old spindle-normal plane from an explicit shared backing."""
+    from WorkbenchAccess import finite
+    from WorkbenchP4Recheck import backing_box
+    if axis not in machine.SIDES or plate not in (Z, BACK):
+        return 'unknown'
+    attached = 'backing' in record
+    if not attached and 'support_projection_mm' not in record:
+        return 'unknown'
+    normal = plate if attached else axis
+    lo, size = backing_box(bounds, normal)
+    i = next(i for i, x in enumerate(normal) if x)
+    expected = lo[i]+size[i] if normal[i] > 0 else -lo[i]
+    value = record.get('support_projection_mm')
+    require((not attached or direction(record['backing']) == plate)
+            and finite(value) and abs(value-expected) < machine.EPS
+            and record.get('refixture') is (normal != Z),
+            '共用支承投影与加工轴或装夹关系混用 '+name)
+    if not attached and 'clsf_tip_min_mm' in record:
+        tip, gap = record['clsf_tip_min_mm'], record.get('plate_clearance_mm')
+        require(finite(tip) and finite(gap) and abs(tip-expected-gap) < machine.EPS,
+                '刀轴投影与原刀尖记录不符 '+name)
+    return 'backing' if attached else 'tool_axis_only'
+
+
+def _shared_tool(state, event, measured):
+    """Only a bound flat cutting section. Length alone never proves stickout."""
+    from WorkbenchAccess import finite
+    tools = [t for t in state['tools'] if t['source_id'] == event['tool']]
+    require(len(tools) == 1 and tools[0]['tag'] == measured[0], '共用支承刀具身份不一致')
+    tool = tools[0]
+    cuts = [t for t in state['multiside']['cuts'].values() if t['selected_id'] == event['tool']]
+    require(len(cuts) == 1 and cuts[0]['sourcekind'] == 'flat', '缺少唯一平底刀记录')
+    data = cuts[0]['dimensions_mm']
+    p = tool['parameters']
+    for key, field in (('D','TlDiameterBuilder'), ('FL','TlFluteLnBuilder'),
+                       ('L','TlHeightBuilder'), ('R','TlCor1RadBuilder')):
+        require(finite(data[key]) and finite(p[field]) and abs(data[key]-p[field]) < machine.EPS,
+                '刀具有效尺寸与原生回读不一致 '+key)
+    asm = tool['assembly']
+    require(data['D'] > 0. and 0. < data['FL'] <= data['L'] and data['R'] == p['TlCor1RadBuilder'] == 0.
+            and asm['native_verified'] is True and asm['builder_readback_matches'] is True,
+            '未验证的刀具或有效刃长')
+    return tool, data
+
+
+def _shared_lines(block, origin, axis, tool, data, plate, count):
+    """Bounded fixed-axis CLS dialect. Report incomplete coverage as such."""
+    from WorkbenchAccess import finite, line_minimum, point3
+    def values(text):
+        result = [float(x) for x in text.split(',')]
+        require(all(finite(x) for x in result), '刀位数据无效')
+        return result
+
+    lines = block.decode('gb18030').splitlines()
+    require(lines[0].endswith(',TOOL,'+tool['name']) and lines[-1] == 'END-OF-PATH',
+            '共用支承工序刀具不一致')
+    frame = prev = mode = None
+    tool_seen = curve = load_seen = feed_units = False
+    n = curves = 0
+    minima = {}
+    counts = dict(feed=0, rapid=0)
+    review = dict(feed=[], rapid=[])
+    for line in lines[1:-1]:
+        require(not curve or line.startswith('GOTO/'), '缺失圆弧终点')
+        if line.startswith(('$$', 'PAINT/')):
+            continue
+        if line.startswith('TLDATA/MILL,'):
+            v = values(line[len('TLDATA/MILL,'):])
+            require(not n and not tool_seen and len(v) == 5 and v[1] == 0. and v[3:] == [0.,0.]
+                    and abs(v[0]-data['D']) < .0002 and abs(v[2]-data['L']) < .0002,
+                    '标准刀位刃径、圆角或刀长不一致')
+            tool_seen = True
+        elif line.startswith('LOAD/TOOL,'):
+            p = tool['parameters']
+            require(not n and not load_seen and line == 'LOAD/TOOL,%s,ADJUST,%s'%(p['TlNumberBuilder'],p['TlAdjRegBuilder']),
+                    '刀号或补偿号不一致')
+            load_seen = True
+        elif line.startswith('MSYS/'):
+            msys = values(line[5:])
+            check_local_frame(origin, axis, msys)
+            u, v = msys[3:6], msys[6:]
+            require(frame is None and not n and all(x in (-1.,0.,1.) for x in u+v),
+                    '共用支承直线预检需要正交定轴')
+            w = [u[i-2]*v[i-1]-u[i-1]*v[i-2] for i in range(3)]
+            frame = (u, v, w)
+        elif line == 'RAPID':
+            mode = 'rapid'
+        elif line.startswith('FEDRAT/'):
+            feed_units = feed_units or line.startswith('FEDRAT/MMPM,')
+            feed = line[7:].removeprefix('MMPM,')
+            require(feed_units and finite(float(feed)) and float(feed) > 0., '标准刀位进给无效')
+            mode = 'feed'
+        elif line.startswith('CIRCLE/'):
+            require(n and mode == 'feed', '缺少圆弧起点或进给')
+            curve = True
+        elif line.startswith('GOTO/'):
+            v = values(line[5:])
+            require(frame and mode and tool_seen and load_seen and (len(v) == 3 and n or tuple(v[3:]) == Z),
+                    '局部刀轴、坐标或刀具未核实')
+            point = point3([msys[j]+sum(x*y for x,y in zip(row,v[:3])) for j,row in enumerate(frame)])
+            n += 1
+            if curve:
+                curves += 1
+                curve = False
+            elif prev is not None:
+                counts[mode] += 1
+                w = line_minimum(prev, point, axis, plate, 0., data['FL'], data['D']*.5)
+                if w['distance_mm'] <= .001:
+                    review[mode].append(n)
+                if mode not in minima or w['distance_mm'] < minima[mode]['distance_mm']:
+                    minima[mode] = dict(start_goto=n-1, end_goto=n, **w)
+            prev = point
+        else:
+            raise ValueError('共用支承预检不支持该刀位指令 '+line[:24])
+    require(n == count and n > 1 and not curve, '共用支承刀位不完整')
+    return dict(line_minima=minima, line_counts=counts, curves_pending=curves, review_end_gotos=review)
+
+
+def shared_support_precheck(plan, state, checks, clsf, *, observed=None):
+    """Read-only, same-session side milling check. No physical clearance verdict.
+
+    An observed item binds the original CheckGeometry solid (WorkbenchGeometry
+    face snapshot) to the operation, parents and exact program. An imported
+    check tag, a UF geometry parameter or a nominal backing alone cannot do so.
+    """
+    try:
+        return _shared_support_precheck(plan, state, checks, clsf, observed)
+    except (KeyError, TypeError, AttributeError, IndexError, ArithmeticError) as exc:
+        raise ValueError('共用支承实参或检查几何不完整') from exc
+
+
+def _shared_support_precheck(plan, state, checks, clsf, observed):
+    import WorkbenchAccess as access
+    from WorkbenchP4Recheck import backing_box
+    job = state['multiside']
+    analysis = plan['analysis']
+    require(analysis['units'] == 'mm', '共用支承预检仅支持毫米')
+    _check_mcs(plan, job, True)
+    verify_layout(plan['process_lookup']['context'], job)
+    observations = {} if observed is None else observed
+    require(isinstance(observations, dict), '检查实体实参无效')
+    blocks = verify_clsf_frames(state, clsf, collect=observations)
+    final = state[state['final_verification']]
+    motion = final['motion']['operations']
+    measured = access.measurements(state)
+    mounts = {direction(f['axis']):f for f in job['fixtures']}
+    results, guards = {}, {}
+    for f in job['fixtures']:
+        tag = f['guard_tag']
+        binding = (f['station'], direction(f['support']))
+        require(type(tag) is int and tag > 0 and guards.setdefault(binding, tag) == tag,
+                '同次装夹的检查体变化')
+    require(len(set(guards.values())) == len(guards), '跨装夹借用了检查体')
+    for ev in state['auxiliary']:
+        name = ev['name']
+        axis = direction(ev['axis'])
+        mount = mounts[axis]
+        support = direction(mount['support'])
+        if axis == support or 'segment' in ev:
+            continue
+        tag = mount['guard_tag']
+        proof = checks[name]
+        if proof.get('verified') is True:
+            require(proof.get('guard_tags') == [tag] and proof.get('part_tags') == [analysis['body_tag']],
+                    '复查记录与装夹检查体或工件不一致 '+name)
+        rec = motion[name]
+        source = _mill_projection(rec, axis, support, analysis['bounds'], name)
+        result = results[name] = dict(status='unknown', projection_source=source,
+                    axis=axis, support=support, guard_tag=tag, actual_guard_bounds='unknown',
+                    shank='unknown', holder='unknown', stickout='unknown', physical_clearance='unknown',
+                    controller_rapid='unknown', swept_coverage='unknown', production_release=False)
+        obs = observations.get(name)
+        if obs is None or obs.get('guard') is None:
+            result['reason'] = '缺少原工序检查实体边界'
+            continue
+        if (axis not in machine.SIDES or support not in (Z,BACK)
+                or ev.get('native_builder') != 'CavityMillingBuilder'):
+            result['reason'] = '非正交侧向平底铣，需核验独立扫掠'
+            continue
+        slot, geom, _ = measured[name]
+        require(all(type(obs[k]) is int and obs[k] > 0 for k in
+                    ('station','operation_tag','part_tag','tool_tag','geometry_tag'))
+                and proof.get('source') == name and proof['verified'] is True and proof['matched'] is True
+                and proof['passed'] is True and proof['import_code'] == 0 and proof['cycle'] is None
+                and proof['path_unchanged'] is True and proof['guard_tags'] == [tag] == obs['guard_tags']
+                and proof['part_tags'] == [analysis['body_tag']] == obs['part_tags']
+                and ev['guard_tag'] == tag and ev['retained'] is True and obs['name'] == name
+                and obs['part_tag'] == analysis['part_tag'] and obs['operation_tag'] == ev['gouge']['tag']
+                and obs['station'] == mount['station'] and obs['tool_tag'] == slot and obs['geometry_tag'] == geom
+                and obs['basis'] == 'work_part_absolute' and obs['units'] == 'mm'
+                and obs['clsf_sha256'] == final['clsf_sha256'] and direction(obs['support']) == support
+                and direction(obs['axis']) == axis, '检查几何、来源或装夹关系不符 '+name)
+        for i, parent in ((2,slot),(3,geom)):
+            require(proof['parent_readback'][i] == [proof['parents'][i], parent]*2,
+                    '检查工序与原刀具或几何父组不符 '+name)
+        require(all(access.finite(v) and v == 0. for v in
+                    (proof['allowances']['CheckStock'],obs['check_stock_mm'])),
+                '未覆盖的检查体余量 '+name)
+        box = access.checked_plate(obs['guard'], tag)
+        fixture = state['fixture']
+        lo, size = backing_box(analysis['bounds'], support)
+        expected = tuple(lo), tuple(x+y for x,y in zip(lo,size))
+        require(fixture['model'] == 'virtual_test_plate' and access.finite(fixture['gap_mm'])
+                and abs(fixture['gap_mm']-6.) < machine.EPS and
+                all(math.dist(a,b) < machine.EPS for a,b in zip(box, expected)),
+                '实测检查几何位置或尺寸与装夹约定不符 '+name)
+        tool, data = _shared_tool(state, ev, measured[name])
+        require(proof['parents'][2] == tool['name'], '工序刀具名称不符 '+name)
+        require(rec['points'] == proof['motions'], '检查刀位数量不一致 '+name)
+        if not any(line.startswith(b'LOAD/TOOL,') for line in blocks[name].splitlines()):
+            result['reason'] = '总程序此工序未显式换刀，需另核单道刀号及补偿号'
+            continue
+        result.update(actual_guard_bounds=box, reason='仅检查原生直线的有效刃部，非切削部件与扫掠待核')
+        result.update(_shared_lines(blocks[name], job['origin'], axis, tool, data, box, rec['points']))
+        for mode, witness in result['line_minima'].items():
+            distance = witness['distance_mm']
+            # Preserve WorkbenchP4Motion's strict > .001 mm test. This is a
+            # review stop for the measured NX check geometry, not a collision verdict.
+            if result['review_end_gotos'][mode]:
+                result.update(status='review', reason='共用检查体刃部直线净距需复核 %s %s GOTO %d–%d'%(
+                    name,mode,witness['start_goto'],witness['end_goto']))
+            if source == 'backing' and 'plate_clearance_mm' in rec:
+                require(access.finite(rec['plate_clearance_mm']) and
+                        rec['plate_clearance_mm'] <= distance+machine.EPS,
+                        '回读的支承间距超过实测检查体直线最小值 '+name)
+    require(set(observations) <= set(results), '存在未归属的共用支承检查体记录')
+    return results
+
+
+def _check_saved_geometry(plan,state,current,entries):
+    """Rebuild front cylinder mouths and virtual plate projections from the source part."""
+    from WorkbenchAccess import finite
+    from WorkbenchP4Recheck import backing_box
+    job=state['multiside']
+    analysis=plan['analysis']
+    bounds=analysis['bounds']
+    fixture=state.get('fixture')
+    require(isinstance(fixture,dict) and fixture.get('model')=='virtual_test_plate' and
+            finite(fixture.get('gap_mm')) and isinstance(bounds,(list,tuple)) and
+            len(bounds)==6 and all(finite(v) for v in bounds),'缺少虚拟支承或工件范围')
+    if current is not None:
+        require(current.get('fixture')==fixture and current.get('part_tag')==analysis['part_tag'],
+                '保存时的工件或支承与原装夹不符')
+    faces={f['tag']:f for f in analysis['faces']}
+    require(len(faces)==len(analysis['faces']),'工件存在重复面标识')
+    for item,row in zip(job.get('holes',()),state['rows']):
+        if item['kind'] not in ('through_bore','cone_bottom_bore'):continue
+        source,=p4.cylinders(dict(info=faces),item)
+        segment=row['segments'][0]
+        require(source['face_tag']==segment.get('face_tag') and
+                _center(source)==_center(segment) and direction(source['axis'])==direction(row['axis']),
+                '正面孔口与原工件圆柱不一致')
+    moves=state[state['final_verification']]['motion']['operations']
+    supports={direction(f['axis']):direction(f['support']) for f in job['fixtures']}
+    for row in entries:
+        axis=direction(row['axis'])
+        plate=supports[axis]
+        record=moves[row['name']]
+        # A nominal side-mill plane cannot witness clearance to the shared support.
+        if axis!=plate and 'segment' not in row:
+            _mill_projection(record,axis,plate,bounds,row['name'])
+        if axis!=plate and 'backing' not in record:continue
+        lo,size=backing_box(bounds,plate)
+        j=next(i for i,x in enumerate(plate) if x)
+        projected=lo[j]+size[j] if plate[j]>0 else -lo[j]
+        gap=bounds[j if plate[j]>0 else j+3]*plate[j]-projected
+        require(abs(fixture['gap_mm']-gap)<machine.EPS and
+                finite(record.get('support_projection_mm')) and
+                abs(record['support_projection_mm']-projected)<machine.EPS and
+                record.get('refixture') is (plate!=Z),'刀位支承投影或重装标志不符 '+row['name'])
+
+
+def station_report(state,checks,*,plan=None,current=None,clsf=None,observed=None):
+    """Rebuild the UI rows. With saved inputs also reconcile plan and program tree."""
+    from WorkbenchCurrent import source_entries
+    import WorkbenchAccess as access
+    job=state['multiside']
     names=state['operations']
-    actual=dict(zip(names,zip(m['tool_tags'],m['geometry_tags'],m['minutes'],strict=True),strict=True))
-    entries={e['name']:e for e in source_entries(state)}
+    context=None
+    if plan is not None:
+        verify_plan(plan,job)
+        context=plan['process_lookup']['context']
+        machine.verify_motions(context,state,names)
+    elif job.get('strategy'):
+        check_hole_frames(state)
+    support_results={}
+    if observed is not None:
+        require(plan is not None and clsf is not None,'共用支承预检缺少原始计划或刀位')
+        support_results=shared_support_precheck(plan,state,checks,clsf,observed=observed)
+        for evidence in support_results.values():
+            require(evidence['status']!='review',evidence['reason'])
+    elif clsf is not None:verify_clsf_frames(state,clsf)
+    actual=access.measurements(state)
+    rows=source_entries(state)
+    if plan is not None and job.get('strategy') and 'origin' in job:
+        _check_saved_geometry(plan,state,current,rows)
+    entries={e['name']:e for e in rows}
     raw=state[state['final_verification']]['motion']['operations']
+    require(names and len(entries)==len(rows) and set(entries)==set(names)==set(raw)==set(checks),
+            '装夹工序与回读范围不一致')
+    fixtures=job['fixtures']
+    visits=_visits(job)
     groups=[];order=[];guards={}
     lines=['<section><b>原生工序分组与支承复核</b>']
+    if clsf is None:lines.append('<p>原始 CLSF 的局部坐标系与刀轴待核。</p>')
+    if plan is None:lines.append('<p>原装夹绑定、入口与支承投影待核。</p>')
     if job.get('bulk'):
         bulk=job['bulk']
-        lines.append('<p>毛坯粗铣候选行程估算（毫米，仅用于筛选）　%s</p>'%
-                     '　'.join('%s %.1f'%(k,v) for k,v in bulk['estimates_mm'].items()))
+        if bulk.get('estimates_mm'):
+            lines.append('<p>毛坯粗铣候选行程估算（毫米，仅用于筛选）　%s</p>'%
+                         '　'.join('%s %.1f'%(k,v) for k,v in bulk['estimates_mm'].items()))
         lines.append('<p>%s 粗铣留 %.3g mm，%s 分开精修，按在制品清根。螺旋切入目标 1°，需核对实际刀具允许的坡角及每圈降深。</p>'%
                      (bulk['rough'],bulk['allowance'],bulk['finish']))
         if job.get('trial_rates'):
@@ -912,22 +2177,48 @@ def station_report(state,checks):
             if values and all(values):lines.append('<p>%s　%.2f 分钟</p>'%(title,sum(values)))
         values=[actual[n][2] for n in names if n not in used]
         if values and all(values):lines.append('<p>定心、孔和台肩　%.2f 分钟</p>'%sum(values))
-    for f in job['fixtures']:
-        ops=[n for n in names if tuple(entries[n]['axis'])==tuple(f['axis'])]
+    local_frames=set()
+    for f,(axis,plate,visit,title) in zip(fixtures,visits):
+        ops=[n for n in names if direction(entries[n]['axis'])==axis]
         require(ops and len({actual[n][1] for n in ops})==1,'局部坐标系不一致')
+        frame=actual[ops[0]][1]
+        require(frame not in local_frames,'不同刀轴共用局部坐标系')
+        local_frames.add(frame)
         order.extend(ops)
         tag=f['guard_tag']
-        require(guards.setdefault(f['station'],tag)==tag,'同工位底板不一致')
+        require(type(tag) is int and tag>0 and guards.setdefault(visit,tag)==tag,'同工位底板不一致')
         ok=0
+        gaps=[]
         for n in ops:
-            require(entries[n]['guard_tag']==tag and math.dist(raw[n]['axis'],f['axis'])<1.e-6,'工位绑定异常')
-            if checks[n].get('verified') and checks[n].get('guard_tags')==[tag] and raw[n]['clear']:ok+=1
-            elif checks[n].get('verified'):raise ValueError('独立复查与实际装夹不一致 '+n)
+            ev=entries[n]
+            motion=raw[n]
+            require(type(ev.get('guard_tag')) is int and ev['guard_tag']==tag,'工位绑定异常')
+            indexed=machine.check_mount_motion(ev,motion,axis,plate)
+            if checks[n].get('verified') is True:
+                tags=checks[n].get('guard_tags')
+                require(tags==[tag] and type(tags[0]) is int and
+                        access.motion_matches(motion,axis,plate,indexed=indexed),'独立复查与实际装夹不一致 '+n)
+                ok+=1
+                # The shared milling tool-axis scalar cannot certify a
+                # holder gap, even if a backing label is added later.
+                gap=motion.get('holder_clearance_lower_bound_mm')
+                if (axis==plate or indexed) and gap is not None:gaps.append(gap)
         times=[actual[n][2]for n in ops]
         changes=sum(actual[u][0]!=actual[v][0]for u,v in zip(ops,ops[1:]))
         groups.append(dict(**f,operations=ops,replayed=ok,minutes=sum(times)if all(times)else None,changes=changes))
-        lines.append('<p>第 %d 次装夹 · %s · 底板 %d · 复查 %d / %d 道 · 组内换刀 %d 次</p>'%(
-            f['station'],setup_label(f['axis']),tag,ok,len(ops),changes))
+        spacing=('刀柄至模拟支承净距下界 %.6g mm'%min(gaps) if len(gaps)==len(ops) else
+                 '刀柄至该支承净距待核（有记录 %d / %d 道）'%(len(gaps),len(ops)))
+        if axis!=plate:
+            mills=[n for n in ops if 'segment' not in entries[n]]
+            if mills:
+                measured=sum(bool(support_results.get(n,{}).get('line_minima')) for n in mills)
+                spacing+=' · 共用支承铣削，刀轴投影不作净距。检查体刃部直线记录 %d / %d 道，连续扫掠待核'%(measured,len(mills))
+        lines.append('<p>%s · 底板 %d · '
+                     '复查 %d / %d 道 · 组内换刀 %d 次 · %s</p>'%(
+            title,tag,ok,len(ops),changes,spacing))
     require(order==names and len(set(guards.values()))==len(guards),'程序顺序或装夹组不一致')
-    lines.append('<p>几何与 NX 原生模板组合试算，未逐行执行原表。仅模拟底板，未验证转位、实际夹具和定位精度。</p></section>')
+    if current is not None:
+        _check_saved_stations(context,current,groups,entries if 'items' in job else None)
+    lines.append('<p>几何与 NX 原生模板组合试算，未逐行执行原表。倾角为刀轴相对支承的夹角。'
+                 '直线行程、回转轴限位与扫掠、实际夹紧、刀柄与夹具干涉、重装定位精度均待核。</p></section>')
     return groups,''.join(lines)

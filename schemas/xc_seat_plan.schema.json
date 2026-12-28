@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL predrilled shoulder plan",
+  "description": "The seat_plan object on a single pilot and shoulder route. Geometric planning does not verify stock removal or authorize machining.",
+  "type": "object",
+  "required": ["pattern", "tool_diameter_mm", "radial_gap_mm", "layer_limit_mm"],
+  "additionalProperties": false,
+  "properties": {
+    "pattern": {
+      "enum": ["Helical", "HelicalAndSpiral", "Spiral"]
+    },
+    "tool_diameter_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "radial_gap_mm": {
+      "type": "number",
+      "description": "Half the pilot diameter minus half the cutter diameter. Only Spiral requires a positive gap for axial entry."
+    },
+    "layer_limit_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Planned axial step limit for layered entry. This value is not a helical pitch."
+    }
+  },
+  "if": {
+    "properties": {"pattern": {"const": "Spiral"}}
+  },
+  "then": {
+    "properties": {"radial_gap_mm": {"exclusiveMinimum": 0}}
+  }
+}

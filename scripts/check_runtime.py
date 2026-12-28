@@ -50,6 +50,14 @@ def check():
         if name.startswith(('bin/', 'src/')):
             path = root / 'dist/v0523' / path.name
         require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, name)
+    from jsonschema import Draft202012Validator
+    from WorkbenchGouge import validate_fixture_replay, _fixture_replay_schema
+    contract = root/'schemas/xc_fixture_replay.schema.json'
+    schema = _fixture_replay_schema()
+    Draft202012Validator.check_schema(schema)
+    require(schema == json.loads(contract.read_bytes()), 'Installed fixture schema mismatch')
+    require(callable(validate_fixture_replay), 'Fixture replay checker is missing')
+    print('PASS: offline JSON Schema 2020-12 and fixture contract.')
     index = paths.XC / 'reports/xc534_native_templates.json'
     require(hashlib.sha256(index.read_bytes()).hexdigest() == match.INVENTORY_SHA, 'NX template index')
     native = json.loads(index.read_bytes())

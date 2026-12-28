@@ -1,0 +1,28 @@
+{
+  "available": true,
+  "summary": "微刀 1 道 · NX 预计 0.625 分钟 · 编程进给积分 0.500 分钟 · 未分摊 0.125 分钟（含快移，未独立计时） · 刀位分类不证明实切",
+  "issues": [],
+  "operations": [
+    {
+      "name": "REST_MARK",
+      "label": "ENGRAVE（浅槽刻字）",
+      "station": "OP10_FRONT（正面装夹）",
+      "nx_minutes": 0.625,
+      "feed_minutes": 0.5,
+      "unallocated_minutes": 0.125,
+      "segments": {
+        "profile": {"count": 1, "length_mm": 3, "minutes": 0.25},
+        "cross": {"count": 0, "length_mm": 0, "minutes": 0},
+        "engage": {"count": 1, "length_mm": 1, "minutes": 0.25},
+        "depart": {"count": 0, "length_mm": 0, "minutes": 0},
+        "transfer": {"count": 0, "length_mm": 0, "minutes": 0},
+        "rapid": {"count": 1, "length_mm": 1, "minutes": null},
+        "unknown": {"count": 0, "length_mm": 0, "minutes": 0}
+      }
+    }
+  ],
+  "nx_minutes": 1.625,
+  "micro_minutes": 0.625,
+  "other_minutes": 1,
+  "production_release": false
+}

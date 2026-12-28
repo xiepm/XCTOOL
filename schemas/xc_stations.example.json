@@ -1,0 +1,44 @@
+{
+  "operations": [
+    "SRC_FRONT",
+    "SRC_BACK"
+  ],
+  "labels": {
+    "SRC_FRONT": "TOPROUGH（正面开粗）",
+    "SRC_BACK": "BACKROUGH（反面开粗）"
+  },
+  "program": {
+    "id": "SRC_PROGRAM",
+    "label": "XC_PROGRAM（加工程序）"
+  },
+  "stations": [
+    {
+      "id": "OP10_FRONT",
+      "label": "OP10_FRONT（正面装夹）",
+      "operations": [
+        "SRC_FRONT"
+      ],
+      "ordinal": 1,
+      "support": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": "OP20_BACK",
+      "label": "OP20_BACK（反面装夹）",
+      "operations": [
+        "SRC_BACK"
+      ],
+      "ordinal": 2,
+      "support": [
+        0,
+        0,
+        -1
+      ]
+    }
+  ],
+  "prepath_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "production_release": false
+}

@@ -67,20 +67,24 @@ def apply_config(c,live,name):
     return dict(previous=previous,current=applied,config_sha256=m.sha(actual))
 
 def confirm(c,live,state,name):
-    item=inspect(c,live.MS,name)
     with binding.guard(live):
+        item=inspect(c,live.MS,name)
         result=apply_config(c,live,item['name'])
     state['confirmed_library']=dict(item,confirmed_at=time.time())
     state['events'].append(dict(action_id='library_apply',actual_provider='MOSHENG',
         lifecycle_state='CONFIRMED',library=dict(state['confirmed_library']),result=result,time=time.time()))
     return item
 
+def _confirmed(c,live,item):
+    actual=inspect(c,live.MS,item['name'])
+    m.require(all(item.get(k)==value for k,value in actual.items()),
+              '已确认刀库内容已修改，请重新选择刀库并点“确认使用”')
+
 def ensure_for_create(c,live,state):
     item=state.get('confirmed_library')
     if not item:return None # Existing users retain the native selection until explicitly confirmed.
-    actual=inspect(c,live.MS,item['name'])
-    m.require(actual['sha256']==item['sha256'],'已确认刀库内容已修改，请重新选择刀库并点“确认使用”')
     with binding.guard(live):
+        _confirmed(c,live,item)
         result=apply_config(c,live,item['name'])
     state['events'].append(dict(action_id='library_for_create',actual_provider='MOSHENG',
         lifecycle_state='CONFIRMED',library=dict(item),result=result,time=time.time()))
@@ -92,7 +96,7 @@ def status(c,live,state):
     if not item:return '当前刀库：'+(native or '未设置')+'（模圣配置，未确认）'
     try: actual=inspect(c,live.MS,item['name'])
     except (ValueError,OSError):return '当前刀库：'+item['name']+'（不可用，请重新选择）'
-    if actual['sha256']!=item['sha256']:return '当前刀库：'+item['name']+'（内容已变，请重新确认）'
+    if any(item.get(k)!=v for k,v in actual.items()):return '当前刀库：'+item['name']+'（内容已变，请重新确认）'
     if native!=item['name']:return '当前刀库：'+item['name']+'（已确认，启动时同步；模圣当前 '+native+'）'
     return '当前刀库：'+item['name']+'（已确认）'
 
@@ -105,7 +109,8 @@ def status_row(c,live,state):
 @binding.contextmanager
 def native_scope(live,state):
     import xc_part_process_config as c
-    with binding.native_scope(live,state):
+    with binding.native_scope(live,state,validate=lambda item:_confirmed(c,live,item)):
         item=state.get("confirmed_library")
         if item:apply_config(c,live,item["name"])
         yield
+        if item:_confirmed(c,live,item)

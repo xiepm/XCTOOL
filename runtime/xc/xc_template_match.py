@@ -225,25 +225,128 @@ def _shoulders(a,h):
     return out
 
 
+def single_bore_rejection(analysis, index, feature):
+    """Reject a bore fragment before either standalone table selection policy."""
+    if feature['family'] == 11 and not feature['source'].get('conical_entry'):
+        # Reconstruct the same measured input used by template evaluation. A
+        # cylinder can have full trims but still be part of a larger bore.
+        h = analysis['holes'][index-1]
+        candidate = dict(id=feature['id'], kind='through_bore', hole=h, hole_index=index,
+                         seed_face_tags=h['face_tags'], depth_mm=h['depth'],
+                         width_mm=feature['segments'][0]['diameter_mm'])
+        _, issues = _hole_inputs(analysis, dict(features=[candidate]))
+        if issues:
+            return dict(schema=holes.SCHEMA, ok=False, status='invalid', rows=[],
+                        selected_block=None, candidates=[], native_verified=False,
+                        freshness_verified=False, original_semantics_complete=False,
+                        original_winner_id=None, evidence=copy.deepcopy(holes.EVIDENCE),
+                        errors=[dict(code=issues[feature['id']], detail='Single through bore failed axial reconciliation')])
+    return None
+
+
+def _hole_inputs(a,g):
+    """Reconcile graph indices and the current body before matching any hole.
+
+    The normal identify path has the analysis here, before FBM adds its
+    observations. Carry the measured entrance in the existing descriptor so
+    the historical two-argument resolver can compare it after linking.
+    """
+    from xc_feature_coverage import axial_diagnostics
+    from xc_multiview import REJECT
+    pairs=[];issues={};indices={}
+    for f in g['features']:
+        if 'hole_index' not in f:continue
+        h=f['hole'];key=f['id']
+        reverse=h.get('top_down_diameters_nonincreasing') is False
+        kind='reverse_stepped_bore' if reverse else f['kind']
+        try:shoulder=_shoulders(a,h) if len(h['segments'])>1 else []
+        except REJECT:
+            if len(h['segments'])<2:raise
+            shoulder=[]
+            issues[key]='AXIAL_BODY_INCOMPLETE'
+        d=dict(diameter_mm=f['width_mm'],depth_mm=f['depth_mm'],segments=len(h['segments']),
+               axial_segments=copy.deepcopy(h['segments']),shoulder_face_tags=shoulder,
+               seed_face_tags=f['seed_face_tags'],cone_face_tags=[])
+        it=dict(role='hole',feature_id=key,kind=kind,descriptor=d,
+                face_tags=f['seed_face_tags']+h.get('bottom_face_tags',[])+shoulder)
+        pairs.append((f,it))
+        index=f['hole_index']
+        if type(index) is not int or not 1<=index<=len(a.get('holes',[])):
+            issues[key]='AXIAL_MAPPING_CONFLICT'
+            continue
+        source=a['holes'][index-1]
+        if index in indices:
+            issues[indices[index]]=issues[key]='AXIAL_DUPLICATE_MAPPING'
+            continue
+        indices[index]=key
+        # A conical end is classified by the existing topology adapter, not
+        # by the raw cylinder inventory. Recreate that projection from this
+        # body before comparing the graph. Never trust a supplied cone flag.
+        if source.get('kind')=='unknown' and h.get('kind') in ('through','blind'):
+            try:
+                projected=holes.normalized_hole(a,index)
+                field,label=('conical_entry','countersunk_through_bore') if h['kind']=='through' else ('conical_bottom','cone_bottom_bore')
+                cone=projected.get(field)
+                if (not cone or projected!=h or f['kind']!=h['kind']+'_bore'
+                        or key!='H_%03d'%index or f['seed_face_tags']!=source['face_tags']
+                        or f['width_mm']!=projected['segments'][0]['diameter'] or f['depth_mm']!=projected['depth']
+                        or any(type(t) is not int for t in f['seed_face_tags'])
+                        or source.get('crossing_face_tags') or source.get('conical_entry') or source.get('conical_bottom')):
+                    raise ValueError('unbound cone')
+                # Also verify the wall, both interfaces, and their identity.
+                proof=holes.feature_from_analysis(a,index)
+                if proof['id']!=key or proof['source'].get(field)!=cone:
+                    raise ValueError('unbound cylinder')
+                it['kind']=kind=label
+                source=projected
+            except REJECT:
+                issues[key]='AXIAL_MAPPING_CONFLICT'
+                continue
+        if (source['face_tags']!=h['face_tags'] or h['face_tags']!=f['seed_face_tags']
+                or 'kind' in source and (source['kind']!=h.get('kind') or f['kind']!='%s_bore'%source['kind'])):
+            issues[key]='AXIAL_MAPPING_CONFLICT'
+            continue
+        # A fresh graph owns a copy of its indexed hole. Equal diameters do
+        # not allow two user selections to exchange their topology or axis.
+        if len(source.get('segments',[]))==1:
+            if any(h.get(k)!=source.get(k) for k in (
+                    'segments','termination','through','center','depth','entry_z','bottom_z',
+                    'entry_face_tags','exit_face_tags','bottom_face_tags','top_down_diameters_nonincreasing')):
+                issues[key]='AXIAL_MAPPING_CONFLICT'
+                continue
+            if kind=='through_bore':d['entry_center_mm']=copy.deepcopy(h.get('center'))
+        if kind=='stepped_through_bore':
+            if any(source.get(k)!=h.get(k) for k in ('entry_face_tags','exit_face_tags')):
+                issues[key]='AXIAL_MAPPING_CONFLICT'
+                continue
+            if not {'center','entry_z','bottom_z','depth','through','termination',
+                    'top_down_diameters_nonincreasing'}<=source.keys():
+                issues[key]='AXIAL_BODY_INCOMPLETE'
+            else:d['entry_center_mm']=copy.deepcopy(h.get('center'))
+    for key,issue in axial_diagnostics([it for _,it in pairs],a).items():
+        if issue=='AXIAL_DUPLICATE_MAPPING' or issues.get(key) not in ('AXIAL_MAPPING_CONFLICT','AXIAL_DUPLICATE_MAPPING'):
+            issues[key]=issue
+    return pairs,issues
+
+
 def evaluate(a,g,refs,table):
     items=[];matches={};hm={}
     def add(role,ident,kind,tags,status,block,rows,**extra):
+        source=copy.deepcopy(refs[role]) if role=='hole' else refs[role]
         items.append(dict(role=role,feature_id=ident,kind=kind,face_tags=sorted(set(tags)),status=status,
-                          block=block,rows=[_row(r) for r in rows],source=refs[role],**extra))
+                          block=block,rows=[_row(r) for r in rows],source=source,**extra))
     for f in frame_features(a,g):
         m=matches[f['id']]=_frame_match(a,f,table)
         b=next((b for b in m['blocks'] if b['id']==m['selected_block_id']),{})
         add('frame',f['id'],f['kind'],f['seed_face_tags']+f['side_face_tags'],m['status'],b.get('name'),
             [r for r in m['candidates'] if r['selected']],block_line=b.get('source',{}).get('line'),
             descriptor={k:f[k] for k in ('family','subtype','island_count','length_mm','width_mm','depth_mm','inner_radius_mm','seed_face_tags','side_face_tags','entry_face_tag','exit_face_tag','dimension_basis','outer_edge_tags') if k in f})
-    for f in g['features']:
-        if 'hole_index' not in f:continue
-        shoulder=_shoulders(a,f['hole'])
-        kind=f['kind'];cones=[]
-        reverse=f['hole'].get('top_down_diameters_nonincreasing') is False
-        if reverse:kind='reverse_stepped_bore'
+    pairs,issues=_hole_inputs(a,g)
+    for f,it in pairs:
+        d=it['descriptor'];kind=it['kind'];cones=d['cone_face_tags']
         try:
-            if reverse:raise ValueError('REVERSE_SHOULDER_REQUIRES_SEPARATE_SETUP')
+            if f['id'] in issues:raise ValueError(issues[f['id']])
+            if kind=='reverse_stepped_bore':raise ValueError('REVERSE_SHOULDER_REQUIRES_SEPARATE_SETUP')
             feat=holes.feature_from_analysis(a,f['hole_index'])
             for key,label in [('conical_entry','countersunk_through_bore'),('conical_bottom','cone_bottom_bore')]:
                 if key in feat['source']:
@@ -255,17 +358,15 @@ def evaluate(a,g,refs,table):
         hm[f['id']]=m
         block=m.get('selected_block') or {}
         rows=m['rows'];status=m['status'];evidence={}
-        preview=_counterbore_preview(m,refs['hole']) if shoulder else None
+        preview=_counterbore_preview(m,refs['hole']) if d['shoulder_face_tags'] else None
         if preview:
             block,rows,limits=preview
             evidence=dict(segment_filters=limits,execution_ready=False)
             status='dimension_candidate'
-        add('hole',f['id'],kind,f['seed_face_tags']+f['hole'].get('bottom_face_tags',[])+shoulder+cones,
+        if f['id'] in issues:evidence['execution_ready']=False
+        add('hole',f['id'],kind,it['face_tags']+cones,
             status,block.get('name'),rows,block_line=block.get('source',{}).get('line'),
-            descriptor=dict(family=block.get('family') or (m.get('feature') or {}).get('family'),
-                            diameter_mm=f['width_mm'],depth_mm=f['depth_mm'],segments=len(f['hole']['segments']),
-                            axial_segments=copy.deepcopy(f['hole']['segments']),shoulder_face_tags=shoulder,
-                            seed_face_tags=f['seed_face_tags'],cone_face_tags=cones),
+            descriptor=dict(d,family=block.get('family') or (m.get('feature') or {}).get('family')),
             errors=m.get('errors',[]),**evidence)
     if 'shape' in refs:
         path=refs['shape']['path']
@@ -356,56 +457,71 @@ def attach_execution(receipt):
     inv['rows_bound']=sum(bool(r['operations']) for r in bindings.values())
     inv['rows_with_path']=sum(any(o['native_path'] for o in r['operations']) for r in bindings.values())
 
-def _three_stage_preview(item,ref):
+def _three_stage_preview(item,ref,body=None,report=None,*,issues=None):
     """V4 table preview from a confirmed three-stage axial instance.
     Geometry and row intents only. Never pass these to the legacy two-stage executor.
     """
+    from xc_feature_coverage import (axial_diagnostics,clear_three_stage_preview,hold_axial_preview,
+                                     recorded_axial_issue,three_stage_candidates,three_stage_evidence)
+    if issues is None:
+        clear_three_stage_preview(item)
+        issues=axial_diagnostics([item],body,report)
+    issue=issues.get(item.get('feature_id'))
+    if issue:
+        hold_axial_preview(item,issue)
+        return
+    if item['kind'] in ('unknown_bore','stepped_unknown_bore'):
+        if (item.get('rows') or item.get('execution_ready')
+                or item.get('status') in ('matched','selected','dimension_candidate')):
+            hold_axial_preview(item,'AXIAL_END_CONFLICT')
+        return
+    if item['kind']=='reverse_stepped_bore':
+        hold_axial_preview(item,'REVERSE_SHOULDER_REQUIRES_SEPARATE_SETUP')
+        return
+    # A local observation cannot repair a lost graph index or prove
+    # ownership uniqueness. Those need a fresh evaluate pass.
+    prior=recorded_axial_issue(item)
+    if prior and (body is None or prior in ('AXIAL_MAPPING_CONFLICT','AXIAL_DUPLICATE_MAPPING')):
+        hold_axial_preview(item,prior)
+        return
+    triple=item['kind']=='stepped_through_bore' and item['descriptor'].get('segments')==3
+    if triple or item.get('rows'):
+        source=item.get('source')
+        if (not isinstance(source,dict) or not isinstance(ref,dict)
+                or any(not ref.get(k) or source.get(k)!=ref[k] for k in ('path','sha256'))):
+            hold_axial_preview(item,'HOLE_SOURCE_RESELECT_REQUIRED')
+            return
+    if not triple:return
+    if not three_stage_evidence(item):
+        if not item.get('threads'):hold_axial_preview(item,'AXIAL_OBSERVATION_CONFLICT')
+        return
     d=item['descriptor']
-    if item['kind']!='stepped_through_bore' or d.get('segments')!=3 or item.get('threads'):return
-    if len(set(d.get('shoulder_face_tags',[])))!=2:return
-    if not any(set(g['face_tags'])==set(item['face_tags']) and
-               any(o['mode']=='Parametric' and o['type']=='STEP3HOLE' for o in g['observations'])
-               for g in item.get('nx_features',[])):return
     ss=d['axial_segments']
-    if (len(ss)!=3 or len(set(item['face_tags']))!=5 or any(s['depth']<=0 or s['diameter']<=0 or
-         abs(s['top_z']-s['bottom_z']-s['depth'])>geo.TOL for s in ss)
-        or any(a['diameter']<=b['diameter'] or abs(a['bottom_z']-b['top_z'])>geo.TOL
-               for a,b in zip(ss,ss[1:]))):return
-    table=holes.load_hole_table(ref['path'],expected_sha256=ref['sha256'],interpretation_units='mm')
-    if table['version']!=4:return
-    candidates=[]
-    for block in table['blocks']:
-        if block['family']!=13 or len(block['segments'])!=3:continue
-        checks=[];total=0.;robust=True
-        for s,rule in zip(ss,block['segments']):
-            total+=s['depth']
-            low,high=rule['diameter_range']
-            if low>high or high<=.01 or holes._outside(s['diameter'],low,high):break
-            lo,hi=rule['depth_range']
-            if hi>holes.DEPTH_ENABLE_MM and lo<=hi:
-                within=[not holes._outside(x,lo,hi) for x in (s['depth'],total)]
-                if not any(within):break
-                robust=robust and all(within)
-            if 0<rule['color']<217 or rule['attribute_title'] or rule['attribute_value']:robust=False
-            checks.append(dict(line=rule['line'],diameter_mm=s['diameter'],depth_mm=s['depth'],
-                               cumulative_mm=total,range_mm=[lo,hi]))
-        if len(checks)==3:candidates.append((block,checks,robust))
-    if not candidates:return
+    pending=['AXIAL_BODY_PENDING'] if body is None else []
     item['execution_ready']=False
+    table=holes.load_hole_table(ref['path'],expected_sha256=ref['sha256'],interpretation_units='mm')
+    candidates=list(three_stage_candidates(ss,table,holes))
+    if not candidates:return
+    if pending and pending[0] not in item.get('errors',[]):item['errors']=[*item.get('errors',[]),*pending]
     item['dimension_options']=[dict(name=b['name'],line=b['source']['line'],filters=k,depth_and_selectors_resolved=v) for b,k,v in candidates]
     if len(candidates)!=1 or not candidates[0][2]:
-        item.update(status='unknown',errors=['MULTIPLE_BLOCKS_OR_AMBIGUOUS_DEPTH'])
+        item.update(status='unknown',errors=['MULTIPLE_BLOCKS_OR_AMBIGUOUS_DEPTH']+pending)
         return
     b,e,_=candidates[0];rows=[r for r in table['rows'] if r['block_id']==b['id']]
     if not rows or any(r['fields']['hole_segment'] not in ('0','1','2','3') for r in rows):return
     item.update(status='dimension_candidate',block=b['name'],block_line=b['source']['line'],
-                rows=[_row(r) for r in rows],segment_filters=e,errors=['THREE_STAGE_SOURCE_EXECUTION_PENDING'])
+                rows=[_row(r) for r in rows],segment_filters=e,errors=['THREE_STAGE_SOURCE_EXECUTION_PENDING']+pending)
     d['family']=13
 
-def resolve_native_holes(items,ref):
+def resolve_native_holes(items,ref,body=None,report=None):
+    """Optional current Body (or analysis) and original FBM scan for standalone callers."""
+    from xc_feature_coverage import axial_diagnostics,clear_three_stage_preview
+    for it in items:
+        if it.get('role')=='hole':clear_three_stage_preview(it)
+    issues=axial_diagnostics(items,body,report)
     for it in items:
         if it['role']!='hole':continue
-        _three_stage_preview(it,ref)
+        _three_stage_preview(it,ref,body,report,issues=issues)
         if not it.get('rows'):continue
         ss=it['descriptor'].get('axial_segments',[])
         for r in it['rows']:

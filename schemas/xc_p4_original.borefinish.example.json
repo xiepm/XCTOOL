@@ -1,0 +1,75 @@
+{
+  "version": "v544",
+  "production_release": false,
+  "rows": [],
+  "operations": [
+    "CV_01_01",
+    "CV_01_02",
+    "CV_01_03",
+    "REST_BORE_01"
+  ],
+  "auxiliary": [
+    {
+      "name": "REST_BORE_01",
+      "builder": "CylinderMillingBuilder",
+      "derived_from": "CV_01_03",
+      "feature": "H_001",
+      "parent_clsf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "clsf_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "face_tags": [
+        51
+      ],
+      "retained": true,
+      "cutcom": 0,
+      "rough_entry": {
+        "radius_mm": 4.0,
+        "turns": 7.74,
+        "pitch_mm": 0.5,
+        "ramp_deg": 1.1397
+      },
+      "circle": {
+        "nominal_centerline": true,
+        "sweep_deg": 361.147,
+        "radius_mm": 24.975,
+        "diameter_mm": 59.95,
+        "overlap_mm": 0.5,
+        "tool_diameter_mm": 10.0,
+        "floor_local_mm": 19.9833,
+        "wall_arcs": 4
+      },
+      "sections": [
+        {
+          "z": 23.26,
+          "min_radius": 29.97,
+          "max_radius": 29.98,
+          "intervals": 256
+        },
+        {
+          "z": 22.57,
+          "min_radius": 29.97,
+          "max_radius": 29.98,
+          "intervals": 256
+        },
+        {
+          "z": 21.71,
+          "min_radius": 29.97,
+          "max_radius": 29.98,
+          "intervals": 256
+        },
+        {
+          "z": 20.85,
+          "min_radius": 29.97,
+          "max_radius": 29.98,
+          "intervals": 256
+        },
+        {
+          "z": 20.16,
+          "min_radius": 29.97,
+          "max_radius": 29.98,
+          "intervals": 256
+        }
+      ]
+    }
+  ],
+  "description": "仅演示派生工序的结构。摘要和截面为合成数据，非验收回执。"
+}

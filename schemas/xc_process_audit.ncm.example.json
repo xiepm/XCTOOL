@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "production_release": false,
+  "part": "SYNTHETIC_SAMPLE",
+  "operations": [
+    {
+      "id": "DEMO_REST",
+      "label": "RESTSLOT_01（示例槽补铣）",
+      "record": {
+        "d": 6.0,
+        "kind": "flat"
+      },
+      "native": [
+        {
+          "id": 225,
+          "name": "Engage Auto Helical Diameter",
+          "value": 90.0,
+          "inherited": false
+        }
+      ],
+      "unresolved": [],
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": [
+          "合成记录缺材料、实刀和设备数据，需复核。"
+        ],
+        "sources": [],
+        "ranges": {
+          "d": "刃径 D > 0 mm"
+        },
+        "derived": {},
+        "recommendation": null
+      },
+      "ncm": {
+        "via": "NcmPlanarBuilder",
+        "fields": {
+          "EngageClosedAreaBuilder.DiameterBuilder": {
+            "value": 90.0,
+            "intent": 1,
+            "unit": "%D"
+          },
+          "Root.CollisionCheck": true,
+          "ClearanceBuilder.PlaneXform": [
+            0,
+            0,
+            10,
+            0,
+            0,
+            1
+          ]
+        },
+        "unread": [
+          "EngageClosedAreaBuilder.MinRampLengthBuilder"
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "errors": 0,
+    "review": 1,
+    "references": 0,
+    "native": 1,
+    "unread": 0
+  }
+}

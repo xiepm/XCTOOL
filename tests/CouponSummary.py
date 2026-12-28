@@ -124,4 +124,25 @@ q.oninput=p.onchange=filterRows;
 </script></html>"""
     (base/'index.html').write_text(data,'utf8')
     print(n,verified,now,old,stock,count,len(attempts),len(matched))
-if __name__=='__main__':make(Path(sys.argv[1]))
+if __name__=='__main__':
+    if sys.argv[1:2]==['--serial']:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        import template_serial
+        template_serial.main(sys.argv[2:])
+    elif sys.argv[1:2]==['--migration']:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        import template_migration
+        template_migration.main(sys.argv[2:])
+    elif sys.argv[1:2]==['--retest']:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        import template_retest
+        template_retest.main(sys.argv[2:])
+    elif sys.argv[1:2]==['--r9-receipts']:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        import template_r9_receipts
+        raise SystemExit(template_r9_receipts.main(sys.argv[2:]))
+    elif sys.argv[1:2]==['--r9-reopen-preflight']:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        import template_r9_reopen
+        raise SystemExit(template_r9_reopen.main(sys.argv[2:]))
+    else:make(Path(sys.argv[1]))

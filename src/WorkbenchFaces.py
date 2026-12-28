@@ -26,11 +26,14 @@ def rollback(session,mark):
     session.DeleteUndoMark(mark,None)
 
 
-def measure(uf,body):
+def measure(uf,body,*,snapshot=None):
     fs=list(body.GetFaces())
     mass,_=uf.Modeling.AskMassProps3d([body.Tag],1,1,4,1.,1,[.999]+[0.]*10)
     faults=uf.Modeling.AskBodyConsistency(body.Tag)[0]
     kinds={int(f.Tag):int(uf.Modeling.AskFaceData(f.Tag)[0]) for f in fs}
+    if snapshot is not None:
+        import WorkbenchFaceTrace as trace
+        snapshot.extend(trace.snapshot(fs,kinds))
     edges={int(e.Tag):str(e.SolidEdgeType) for e in body.GetEdges()}
     return dict(faces=kinds,edges=edges,planes=list(kinds.values()).count(22),
                 cylinder=list(kinds.values()).count(16),faults=faults,bounds=sb.exact_bounds(body,uf),
@@ -44,7 +47,7 @@ def validate_delta(a,b,tol):
     require(abs(a['volume']-b['volume'])<=a['area']*(tol+1.e-6),'优化后体积变化超过检查范围')
 
 
-def optimize(part,nx,body,faces,tol,clean,binding):
+def optimize(part,nx,body,faces,tol,clean,binding,*,trace=None):
     """Commit an NX Optimize Face operation, leaving one user undo mark."""
     import NXOpen.Features,NXOpen.UF
     session=nx.Session.GetSession()
@@ -57,7 +60,7 @@ def optimize(part,nx,body,faces,tol,clean,binding):
     ids={int(f.Tag) for f in faces}
     require(ids and ids<=all_faces.keys(),'请选择当前工件上的面，不能选择毛坯、片体或其他工件')
     require(not clean or ids==all_faces.keys(),'局部优化时不能清理整个实体')
-    before=measure(uf,body)
+    before=measure(uf,body,snapshot=trace['before'] if trace is not None else None)
     mark=session.SetUndoMark(nx.Session.MarkVisibility.Visible,'XCTOOL 优化面')
     try:
         builder=part.Features.CreateOptimizeFaceBuilder()
@@ -71,7 +74,7 @@ def optimize(part,nx,body,faces,tol,clean,binding):
             builder.Commit()
         finally:builder.Destroy()
         require(session.UpdateManager.DoUpdate(mark)==0,'NX 更新失败')
-        after=measure(uf,body)
+        after=measure(uf,body,snapshot=trace['optimized'] if trace is not None else None)
         validate_delta(before,after,tol)
         if binding:
             refreshed=sb.capture(part,nx,binding['mcs_tag'])
@@ -121,7 +124,10 @@ def _prepare_geometry(part,nx,*,preview=False):
     # them: external curves may carry annotations or be referenced downstream.
     has_paths=bool(prior and list(part.CAMSetup.CAMOperationCollection))
     protected=has_paths or bool(WorkbenchThreads.load(part)['bindings'])
-    changed,_=optimize(part,nx,body,faces,tol,True,prior)
+    import WorkbenchFaceTrace
+    trace=dict(schema=WorkbenchFaceTrace.VERSION,scope='NX_session',part_tag=int(part.Tag),
+               body_tag=original,before=[],optimized=[])
+    changed,_=optimize(part,nx,body,faces,tol,True,prior,trace=trace)
     if changed and protected and not preview:
         raise ValueError('优化会改变已关联的加工面。请在无工序、无螺纹绑定的副本中重新分析。')
     body,binding=target(part,nx)
@@ -132,8 +138,10 @@ def _prepare_geometry(part,nx,*,preview=False):
         if prior['blank'] and prior['blank']['kind']=='auto_block':
             require(sb.offsets(prior)==sb.offsets(binding),'优化后毛坯余量变化')
     tags=sorted(int(f.Tag) for f in body.GetFaces())
+    if not changed:trace['optimized']=trace['before']  # the empty edit was rolled back
+    require(tags==[f['tag'] for f in trace['optimized']],'优化后实体面标识已变化，请重新分析')
     proof=dict(body_tag=original,before=len(faces),after=len(tags),tolerance_mm=tol,
-               changed=changed,face_tags=tags)
+               changed=changed,face_tags=tags,face_trace=trace)
     return body,binding,proof
 
 

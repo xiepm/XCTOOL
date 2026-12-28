@@ -31,26 +31,35 @@ def selections(case):
     if case['origin']=='reference' and library=='铝-自动钻孔刀库':s['tool_library']=library
     return list(s.items())
 
+def coupon_job(c):
+    job=dict(key=c['id'],part=Path(c['model']['step']).with_suffix('.prt').name,
+             kind=c['geometry']['kind'],selection=selections(c),target=c['table_sha256'])
+    if c['role']=='shape':
+        job['blank']=dict(top=1. if '示范配置' in c['table'] else 0.,
+                          side=0. if c['table']=='铝件反面-外形倒角' else 1.)
+    return job
+
 def suite(path):
     groups=defaultdict(list)
     matched=defaultdict(set)
     with (path/'match.csv').open(encoding='utf-8-sig') as f:
         for row in csv.DictReader(f):
-            if row['match'] in ('matched','selected'):matched[row['case']].add(int(row['operation_line']))
+            if row['match']=='matched' and not row['observed'].startswith('ERROR'):
+                matched[row['case']].add((row['digest'],int(row['block']),int(row['operation_line']),row['row_sha256']))
     for c in json.loads((path/'coupons/cases.json').read_bytes()):
         ops=c['operations']
-        exact=all(op['line'] in matched[c['id']] for op in ops)
+        exact=all((c['table_sha256'],c['line'],op['line'],op['sha256']) in matched[c['id']] for op in ops)
         n=c['geometry']['kind']
         priority=(not exact,not all(a['pending']for a in ops),n not in ('盲腰槽','通孔'),len(ops),c['line'])
-        job=dict(key=c['id'],part=c['model']['step'].replace('.step','.prt'),kind=n,
-                 selection=selections(c),target=c['table_sha256'])
-        if c['role']=='shape':
-            job['blank']=dict(top=1. if '示范配置' in c['table'] else 0.,
-                              side=0. if c['table']=='铝件反面-外形倒角' else 1.)
-        groups[c['table_sha256']].append((priority,job))
+        groups[c['table_sha256']].append((priority,coupon_job(c)))
     groups=[sorted(g,key=lambda u:u[0]) for g in groups.values()]
     if len(groups)!=40:raise ValueError('incomplete tables')
     queue=[g[i][1] for i in range(max(map(len,groups))) for g in groups if i<len(g)]
     for name,jobs in [('tables',queue[:40]),('all_tables',queue)]:
         (path/(name+'.json')).write_text(json.dumps(jobs,ensure_ascii=False),'utf8')
-if __name__=='__main__':suite(Path(sys.argv[1]))
+if __name__=='__main__':
+    if sys.argv[1:2]==['--queue']:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+        import template_queue
+        template_queue.main(['jobs',*sys.argv[2:]])
+    else:suite(Path(sys.argv[1]))

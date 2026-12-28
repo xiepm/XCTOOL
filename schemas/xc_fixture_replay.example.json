@@ -1,0 +1,155 @@
+{
+  "schema": "xc.fixture_replay.v1",
+  "scope": "CURRENT_SESSION",
+  "stages_sha256": "36cc50e33b7be2bdba7fea1ecaf2f0e7e26c101c8416b969a9454be9650c156e",
+  "checks_sha256": "1dc579eaca0ed16312cc7f055d5bab80e829c7714124202961668f0ec83f57dc",
+  "expected": ["MILL", "SECOND"],
+  "operations": [
+    {
+      "name": "MILL",
+      "source": {
+        "source_sha256": "50d246e677ea13e094336c45c112046bed26a8dc09e655df8d9b1c8d0167c7cf",
+        "expected_segments": 1,
+        "authority": "STAGE_CLSF",
+        "operation_tag": 1,
+        "tool_tag": 12,
+        "geometry_tag": 13,
+        "program_id": "P1",
+        "program_tag": 7,
+        "part_tags": [21],
+        "guard_tags": [22],
+        "tool_source_id": "s",
+        "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "assembly_readback_sha256": "5a9f1863cabb8a5a2b1138de09b02e5985d6e38796da0998f71625b35ad7886f",
+        "assembly_sources_recorded": true,
+        "cutter_compensation": false,
+        "native_checks_clear": true
+      },
+      "support": {"status": "REFERENCE_ONLY", "direction": [0, 0, 1], "ordinal": 1},
+      "fixture_envelope": {
+        "status": "CLEAR",
+        "reasons": [],
+        "fixture_verified": false,
+        "solid_collision_verified": false,
+        "production_release": false,
+        "physical_assembly_verified": false,
+        "physical_fixture_status": "VIRTUAL_ONLY",
+        "segment_coverage": {
+          "expected": 1,
+          "bounded": 1,
+          "status": "ALL_MODELED_COMPONENTS",
+          "unverified_ranges": [],
+          "section_counts": {"cutter": 1, "holder": 2, "shank": 1, "transition": 1},
+          "guard_tags": [22],
+          "evaluations_per_segment": 5
+        },
+        "scope": "exported_fixed_axis_clsf_guard_boxes_mm",
+        "source_sha256": "50d246e677ea13e094336c45c112046bed26a8dc09e655df8d9b1c8d0167c7cf",
+        "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "assembly_readback_sha256": "5a9f1863cabb8a5a2b1138de09b02e5985d6e38796da0998f71625b35ad7886f",
+        "tool_source_id": "s",
+        "live_stage_readback": true,
+        "parent_binding": {
+          "operation_tag": 1,
+          "tool_tag": 12,
+          "tag_sources": ["stage_tool", "assembly_builder", "index_measurement"],
+          "geometry_tag": 13,
+          "tool_source_id": "s",
+          "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "source_records": {
+            "records": {
+              "gripper": "gripper:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:42:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            },
+            "request": {
+              "gripper_id": "gripper:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:42:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "tool_dimensions_mm": {"D": 2, "FL": 3, "L": 9},
+              "stickout_mm": 7,
+              "holder_offset_mm": 1,
+              "extension_id": null,
+              "hilt_id": null,
+              "extension_length_mm": null,
+              "shank_sections": null,
+              "shank_start_mm": null
+            },
+            "shank_source_sha256": null
+          },
+          "fixture_sha256": "799597e39f8072a4603c44ac649a9357e3e22d8e32c13fc45b53cd3e1393cc7f",
+          "axis": [0, 0, 1],
+          "support": [0, 0, 1],
+          "ordinal": 1,
+          "guard_tag": 22
+        },
+        "plate_reference": {"name": "XC_VIRTUAL_TEST_PLATE", "kind": "BLOCK", "virtual": true},
+        "operation": "MILL",
+        "operation_tag": 1,
+        "tool_tag": 12,
+        "geometry_tag": 13,
+        "components": {
+          "cutter": {"section": 0, "guard_tag": 22, "segment": 1, "lower_bound_mm": 6, "motion": "LINE"},
+          "holder": {"section": 0, "guard_tag": 22, "segment": 1, "lower_bound_mm": 1, "motion": "LINE"},
+          "shank": {"section": 0, "guard_tag": 22, "segment": 1, "lower_bound_mm": 3, "motion": "LINE"},
+          "transition": {"section": 0, "guard_tag": 22, "segment": 1, "lower_bound_mm": 1, "motion": "LINE"}
+        },
+        "axis": [0, 0, 1],
+        "program_group": {"name": "P1", "tag": 7},
+        "part_tags": [21],
+        "guard_scope": "VIRTUAL_TEST_PLATE",
+        "incoming_motion_checked": false,
+        "motion_counts": {"line": 1, "arc": 0, "helix": 0},
+        "guards": [{"tag": 22, "bounds_mm": [0, 5, 9, 1, 7, 10]}],
+        "holder_start_mm": 8,
+        "segment_bounds": [
+          {
+            "segment": 1,
+            "motion": "LINE",
+            "evaluations": 5,
+            "component": "holder",
+            "section": 0,
+            "guard_tag": 22,
+            "lower_bound_mm": 1,
+            "component_lower_mm": {"cutter": 6, "holder": 1, "shank": 3, "transition": 1}
+          }
+        ],
+        "lower_bound_mm": 1,
+        "required_clearance_mm": 1,
+        "clearance_reference": "Synthetic test only"
+      },
+      "missing": []
+    },
+    {
+      "name": "SECOND",
+      "source": null,
+      "support": {"status": "MISSING"},
+      "fixture_envelope": {
+        "status": "REVIEW_REQUIRED",
+        "reasons": ["MISSING_EXPORT"],
+        "fixture_verified": false,
+        "solid_collision_verified": false,
+        "production_release": false,
+        "physical_assembly_verified": false,
+        "physical_fixture_status": "UNVERIFIED",
+        "segment_coverage": {"expected": null, "bounded": 0, "status": "NOT_CHECKED", "unverified_ranges": []},
+        "scope": "exported_fixed_axis_clsf_guard_boxes_mm"
+      },
+      "missing": [
+        "UNBOUND_SOURCE",
+        "SUPPORT_MISSING",
+        "NO_LIVE_ASSEMBLY_READBACK",
+        "NO_LIVE_GUARD_BOUNDS",
+        "MISSING_CLEARANCE_REQUIREMENT",
+        "UNCHECKED_SEGMENTS"
+      ]
+    }
+  ],
+  "status": "REVIEW_REQUIRED",
+  "recorded_segments": 1,
+  "bounded_segments": 1,
+  "unbound_operations": 1,
+  "fixture_transitions": [{"previous": "MILL", "current": "SECOND", "status": "REVIEW_REQUIRED", "reason": "UNKNOWN_SETUP"}],
+  "incoming_motion_checked": false,
+  "index_connections_checked": false,
+  "physical_fixture_verified": false,
+  "physical_assembly_verified": false,
+  "solid_collision_verified": false,
+  "production_release": false
+}

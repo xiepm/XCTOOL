@@ -52,3 +52,95 @@ def test_refuse_to_ignore_an_unsampled_face():
         value['sample_count']-=1
         value['faces']['9']['count']=0
     with pytest.raises(ValueError):audit.probe_delta(initial,other,probes)
+
+def _rear(tmp_path,monkeypatch):
+    import json
+    import WorkbenchRecut as recut
+    base=tmp_path/'original'
+    base.mkdir()
+    mesh=base/'final_ipw.json'
+    mesh.write_bytes(b'{}')
+    probes,a,b=samples()
+    a.update(offset_mm=.18,mesh_sha256=audit.sha(mesh),quality_pass=False,
+             boundary_or_nonmanifold_edges=0,triangles=55,method='test')
+    b=dict(deepcopy(a),offset_mm=recut.FINE)
+    (base/'comparison.json').write_text(json.dumps(a),'utf8')
+    (base/'fine.json').write_text(json.dumps(b),'utf8')
+    return probes,a,b
+
+
+def test_rim_tracks_both_offsets_without_dropping_moved_errors(tmp_path,monkeypatch):
+    probes,a,b=_rear(tmp_path,monkeypatch)
+    assert audit.rim_scan(tmp_path,'original',a,probes)==b
+    alt=deepcopy(b)
+    alt['faces']['9']['missing']=[0]
+    alt['faces']['7']['missing']=[]
+    assert '疑似缺料新增 1 点、减少 1 点' in audit.rim_note(b,alt,probes)
+
+
+@pytest.mark.parametrize('key,bad',[
+    ('triangles',42),('method','unbound'),('quality_pass',True),
+    ('sample_count',1),('missing',0),('offset_mm',.18),
+    ('mesh_sha256','changed'),('boundary_or_nonmanifold_edges',1),('faces',{})])
+def test_rim_rejects_unbound_or_incomplete_fine_results(tmp_path,monkeypatch,key,bad):
+    import json
+    probes,a,b=_rear(tmp_path,monkeypatch)
+    b[key]=bad
+    (tmp_path/'original/fine.json').write_text(json.dumps(b),'utf8')
+    with pytest.raises(ValueError):audit.rim_scan(tmp_path,'original',a,probes)
+
+
+def test_rim_mesh_must_be_the_current_native_export(tmp_path,monkeypatch):
+    probes,a,b=_rear(tmp_path,monkeypatch)
+    (tmp_path/'original/final_ipw.json').write_bytes(b'changed')
+    with pytest.raises(ValueError):audit.rim_scan(tmp_path,'original',a,probes)
+
+
+def test_rear_requires_isolated_hole_plan_not_a_prebore_name_alone(monkeypatch):
+    import WorkbenchCsvPilot as pilot
+    import WorkbenchCsvBores as bores
+    h=next(iter(pilot.REAR))
+    row=dict(kind='countersunk_through_bore',state='csv',source={'sha256':h})
+    setup=dict(prebore=dict(name=pilot.MARKER),resources=dict(hole={'sha256':h}))
+    plan=dict(workbench_binding=setup,process_lookup=dict(items=[row,dict(kind='exterior')]))
+    monkeypatch.setattr(bores,'independent',lambda p:False)
+    assert not pilot.rim_probes(plan)
+    monkeypatch.setattr(bores,'independent',lambda p:True)
+    assert pilot.rim_probes(plan)
+    setup['prebore']['name']='fake'
+    assert not pilot.rim_probes(plan)
+    setup['prebore']['name']=pilot.MARKER
+    row['kind']='stepped_through_bore'
+    assert not pilot.rim_probes(plan)
+
+
+@pytest.mark.parametrize('nx_failure',[False,True])
+def test_rear_never_silently_loses_coarse_samples_on_fine_containment_failure(nx_failure):
+    import WorkbenchP4 as p4
+    from types import SimpleNamespace as NS
+    class NxError(Exception):pass
+    def check(x,tag):
+        if tag==1:return 1
+        if abs(x[2])<.1:
+            if nx_failure:raise NxError()
+            return 3
+        return 2 if x[2]>0 else 1
+    model=NS(AskFaceUvMinmax=lambda tag:(0,1,0,1),AskPointContainment=check,
+             AskFaceProps=lambda tag,uv:([0.,0.,0.],None,None,None,None,[0.,0.,1.]))
+    nx=NS(NXException=NxError,UF=NS(UFSession=NS(GetUFSession=lambda:NS(Modeling=model))))
+    ctx=dict(faces={1:object()},body=NS(Tag=2),rim_probe=True,planar_probe=True)
+    with pytest.raises(ValueError,match='预钻孔口细档测点'):p4.sample(None,nx,ctx)
+    ctx['rim_probe']=False
+    assert p4.sample(None,nx,ctx)=={'1':[]}
+
+
+@pytest.mark.parametrize('key',['file_sha256','triangle_sha256'])
+def test_identical_native_ipw_does_not_count_twice(key):
+    import WorkbenchRecut as recut
+    a = dict(mesh=dict(triangle_sha256='A'*64, file_sha256='1'*64))
+    b = dict(mesh=dict(triangle_sha256='B'*64, file_sha256='2'*64))
+    recut.require_distinct(dict(repeat=a, refined=b))
+    for value in (None, '', 'X'*64, a['mesh'][key].lower()):
+        b['mesh'][key] = value
+        with pytest.raises(ValueError, match='无法区分'):
+            recut.require_distinct(dict(repeat=a, refined=b))

@@ -36,7 +36,7 @@ def expected_codes(row):
     return [1,5] if 'chamfer' in row else [1,1]
 
 def inspect(part,nx,tool,row,number,plan):
-    import complex_cam as cc,xc_tool_assembly as asm
+    import complex_cam as cc,xc_assembly_binding as binding
     require(not row['reasons'] and tool.OwningPart.Tag==part.Tag and number>0,'无效刀具')
     ct.confirm(part,nx,tool,row,number)
     uf=nx.UF.UFSession.GetUFSession()
@@ -55,11 +55,13 @@ def inspect(part,nx,tool,row,number,plan):
         actual={k:getattr(b,k).Value for k in fields}
         for k,target in fields.items():
             require(abs(actual[k]-target)<1.e-6,'参数不符 '+k+' '+repr(actual[k])+' / '+repr(target))
-        h=asm.readback_native(b,plan,part_units='mm',tolerance=.0001)
+        h=binding.profile_readback(b,plan)
     require(h['builder_readback_matches'] and h['plan_sha256']==plan['plan_sha256'],'刀柄轮廓未通过复核')
-    return dict(name=tool.Name,selected_id=row['selected_id'],codes=codes,number=number,length_register=ints[1],
+    return dict(name=tool.Name,tag=int(tool.Tag),selected_id=row['selected_id'],codes=codes,number=number,length_register=ints[1],
         radius_register=ints[2],flutes=ints[3],diameter=D,length=L,flute=FL,radius=R,
-        native_fields=actual,holder=h['plan_sha256'],holder_readback=h['holder'])
+        native_fields=actual,holder=h['plan_sha256'],holder_readback=h['holder'],
+        shank=h['shank'],straight_shank_diameter_mm=h['straight_shank_diameter_mm'],
+        shank_extent_complete=h['shank_extent_complete'],source_records=h.get('source_records'))
 
 def make(part,nx,row,prefix,plan):
     import complex_cam as cc,xc_assembly_binding as ab

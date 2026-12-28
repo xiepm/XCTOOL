@@ -1,0 +1,47 @@
+{
+  "allowed": true,
+  "simulation_only": true,
+  "production_release": false,
+  "errors": [],
+  "review": [
+    "DEMO_PROFILE · 合成示例，名义步距与分层设置仅供复核，实刀及工况待核，禁止上机。"
+  ],
+  "items": [
+    {
+      "record": {
+        "name": "DEMO_PROFILE",
+        "kind": "flat",
+        "builder": "VolumeBased25DMillingOperationBuilder",
+        "subtype": "PROFILE",
+        "tool": "DEMO_END_MILL",
+        "tool_id": "virtual:profile",
+        "d": 6,
+        "radius": 0,
+        "stepdown": 0.3,
+        "stepover_mode": "3",
+        "stepover": 3,
+        "stepover_percent": 50,
+        "profile_depth_mode": 1
+      },
+      "conditional": false,
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": [
+          "合成示例，名义步距与分层设置仅供复核，实刀及工况待核，禁止上机。"
+        ],
+        "sources": [],
+        "ranges": {},
+        "derived": {},
+        "recommendation": null
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "conditional": 0,
+    "errors": 0,
+    "review": 1,
+    "references": 0
+  }
+}

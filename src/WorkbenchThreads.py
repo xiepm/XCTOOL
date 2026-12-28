@@ -232,19 +232,54 @@ def remove(state,part,nx,session,ident):
     except Exception:session.UndoToMark(mark,None);raise
     invalidate(state);state['xc_threads']=data
 
+def _chain_label_matches(key,stage,name):
+    """Allow the publisher's numbered native role or the older key-based title."""
+    import re
+    import WorkbenchProcess as process
+    subtype={'pilot':'DRILLING','tap':'TAPPING'}.get(stage)
+    if not subtype:return False
+    entries=[{'subtype':subtype}]
+    if re.search('_'+stage.upper()+r'_\d+$',key):entries.append({})
+    for entry in entries:
+        title=process.titles([key],{key:entry},{})[key]
+        if name==title:return True
+        en,_,zh=title.partition('（')
+        match=re.fullmatch(r'([A-Z]+)_([0-9]{2,})（'+re.escape(zh),name)
+        if not match:continue
+        seq=match[2]
+        budget=31-len(('_'+seq+'（'+zh).encode('utf8'))
+        if budget>0 and int(seq)>0 and '%02d'%int(seq)==seq and match[1]==en[:budget]:return True
+    return False
+
+
 def verify_program(part,ops,nx,library):
+    from collections import Counter
+    import WorkbenchProcess as process
     resolved(part,nx,library)
     bindings=load(part)['bindings']
     expected={b['face_id']:store.request_digest(b['request']) for b in bindings}
+    ops=tuple(ops)
+    ids=[process.attr(op,process.ID) for op in ops]
+    count=Counter(raw or op.Name for raw,op in zip(ids,ops))
+    names=Counter(op.Name.strip().upper() for op in ops)
     chains={}
     for i,op in enumerate(ops):
         item=store.read(op,store.OP_CHAIN)
         if not item:continue
         m.require(item['face_id'] in expected and item['request_sha256']==expected[item['face_id']],
                   '螺纹工序与当前确认参数不一致，请重新编程：'+op.Name)
-        chains.setdefault((item['face_id'],tuple(item['order'])),[]).append((i,op.Name,item['stage']))
+        # OP_CHAIN.order is sealed before NX names are translated. Only accept
+        # a translated alias with both publisher attributes; never join by label.
+        raw=ids[i]
+        trial=process.attr(op,process.TRIAL)
+        key=raw or op.Name
+        m.require(count[key]==1 and names[op.Name.strip().upper()]==1 and
+                  ((not raw and not trial) or (raw and trial=='REVIEW' and
+                    _chain_label_matches(key,item['stage'],op.Name))),
+                  '螺纹工序标识、双语名或试算标记不一致：'+op.Name)
+        chains.setdefault((item['face_id'],tuple(item['order'])),[]).append((i,key,item['stage'],bool(raw)))
     for (ident,order),items in chains.items():
-        m.require(len(items)==2 and [x[1] for x in items]==list(order) and [x[2] for x in items]==['pilot','tap'] and items[1][0]==items[0][0]+1,
+        m.require(len(items)==2 and items[0][3]==items[1][3] and [x[1] for x in items]==list(order) and [x[2] for x in items]==['pilot','tap'] and items[1][0]==items[0][0]+1,
                   '底孔和攻丝必须成对、按顺序输出')
     m.require(len(chains)==len(expected) and set(expected)=={k[0] for k in chains},'当前程序未覆盖所有已确认螺纹孔，请重新编程')
     return dict(status='BOUND_CHAIN_MATCHED',holes=len(expected),chains=len(chains),physical_thread_fit_verified=False,production_release=False)

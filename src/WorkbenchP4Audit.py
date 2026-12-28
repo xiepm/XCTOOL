@@ -262,6 +262,33 @@ def probe_delta(base, repeated, points):
     return {key:(len(after[key]-before[key]),len(before[key]-after[key])) for key in before}
 
 
+def rim_scan(folder,stage,base,points):
+    """Read both signed outputs. The finer pass may not replace the coarser pass."""
+    import WorkbenchRecut as recut
+    dest=folder/stage
+    if (base['offset_mm']!=.18 or sha(dest/'final_ipw.json')!=base['mesh_sha256'] or
+            json.loads((dest/'comparison.json').read_bytes())!=base):
+        raise ValueError('预钻孔口原始网格、偏移或扫描记录变化')
+    second=recut.fine(folder,stage,base)
+    for scan in (base,second):
+        if (scan['quality_pass'] is not False or type(scan['boundary_or_nonmanifold_edges'])!=int or
+                scan['boundary_or_nonmanifold_edges']<0 or scan['triangles']!=base['triangles'] or
+                scan['method']!=base['method']):
+            raise ValueError('预钻孔口两档网格或采样方式不符')
+        probe_delta(scan,scan,points)
+    return second
+
+
+def rim_note(base,second,points):
+    diff=probe_delta(base,second,points)
+    note='细档 %.2f mm，原始及复查残料 %d/%d 点、疑似缺料 %d/%d 点、异常边 %d/%d 条。'%(
+        base['offset_mm'],base['stock'],second['stock'],base['missing'],second['missing'],
+        base['boundary_or_nonmanifold_edges'],second['boundary_or_nonmanifold_edges'])
+    if any(pair!=(0,0) for pair in diff.values()):
+        note+='细档残料新增 %d 点、减少 %d 点，疑似缺料新增 %d 点、减少 %d 点。'%(*diff['stock'],*diff['missing'])
+    return note
+
+
 def repeat_material(nx, folder, path, receipt):
     """Repeat the entire saved sequence in a new open, retaining raw meshes and original probes."""
     import shutil
@@ -289,6 +316,12 @@ def repeat_material(nx, folder, path, receipt):
     shutil.copyfile(samplefile,out/'samples.json')
     probes=json.loads((out/'samples.json').read_bytes())
     probe_delta(scan,scan,probes)
+    import WorkbenchCsvPilot as pilot
+    rear=not rec.get('planar_recut') and not rec['rows'] and pilot.rim_probes(plan)
+    if rear:
+        if rec['final_verification']!='original' or set(probes)!={str(face['tag']) for face in plan['analysis']['faces']}:
+            raise ValueError('预钻孔口需要原始工序和全部成品面测点')
+        fine_initial=rim_scan(folder,'original',scan,probes)
     p,ls=session.Parts.OpenBaseDisplay(str(path))
     ls.Dispose()
     try:
@@ -299,7 +332,7 @@ def repeat_material(nx, folder, path, receipt):
             raise ValueError('复查工序集合不一致')
         ops=[byname[k] for k in rec['operations']]
         if not all(mat.valid_path(op)for op in ops):raise ValueError('重开刀路无效')
-        context=dict(part=p,setup=setup,bounds=plan['analysis']['bounds'],planar_probe=bool(rec.get('planar_recut')))
+        context=dict(part=p,setup=setup,bounds=plan['analysis']['bounds'],planar_probe=bool(rec.get('planar_recut') or rear),rim_probe=rear)
         # Keep the original tolerances and all samples. Only increase the raw
         # export budget for whole jobs whose conical walls use dense Z levels.
         req=folder/'request.json'
@@ -328,6 +361,12 @@ def repeat_material(nx, folder, path, receipt):
             alt=result['residual']
             delta=probe_delta(scan,alt,probes)
             messages.append('%s残料 %d 点、疑似缺料 %d 点、网格异常边 %d 条。'%(label,alt['stock'],alt['missing'],alt['boundary_or_nonmanifold_edges']))
+            if rear:
+                fine_repeat=rim_scan(out,stage,alt,probes)
+                messages.append(rim_note(fine_initial,fine_repeat,probes))
+                if (any(v['stock'] or v['missing'] or v['boundary_or_nonmanifold_edges']
+                        for v in (scan,alt,fine_initial,fine_repeat))):
+                    messages.append('孔口偏差未清，保留两档原始结果待核。')
             if rec.get('planar_recut') and stage!='uniform_after':
                 if (not recut.exact_split(alt) or alt['missing'] or
                     any(pair!=(0,0)for pair in delta.values())):break

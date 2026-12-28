@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "simulation_only": true,
+  "production_release": false,
+  "summary": {
+    "planned": 3,
+    "actual": 3,
+    "matched": 2,
+    "missing": 0,
+    "extra": 1,
+    "conditional_not_executed": 1,
+    "tool_changes": 0,
+    "numeric_changes": 0,
+    "unread": 1,
+    "subtype_changes": 0,
+    "mapped_subtypes": 1,
+    "context_changes": 0,
+    "new_errors": 1,
+    "new_review": 1,
+    "actual_errors": 1,
+    "actual_review": 1
+  },
+  "items": [
+    {
+      "id": "DRILL_A",
+      "label": "DRILL（钻孔）",
+      "status": "matched",
+      "planned_index": 1,
+      "actual_index": 2,
+      "conditional": false,
+      "differences": [
+        {"field": "subtype", "kind": "mapped_subtype", "planned": "COUNTERBORING", "actual": "DRILLING"}
+      ],
+      "actual_only": {},
+      "new_errors": [],
+      "new_review": []
+    },
+    {
+      "id": "SHOULDER_A",
+      "label": "SHOULDER（台肩铣）",
+      "status": "matched",
+      "planned_index": 2,
+      "actual_index": 3,
+      "conditional": false,
+      "differences": [
+        {"field": "stepdown", "kind": "unread", "planned": 1.0, "actual": null}
+      ],
+      "actual_only": {"ramp_deg": 1.0},
+      "new_errors": [],
+      "new_review": ["复核分层切深"]
+    },
+    {
+      "id": "REST_A",
+      "label": "OP34969F（待核工序）",
+      "status": "conditional_not_executed",
+      "planned_index": 3,
+      "actual_index": null,
+      "conditional": true,
+      "differences": [],
+      "actual_only": {},
+      "new_errors": [],
+      "new_review": []
+    },
+    {
+      "id": "FACE_A",
+      "label": "FACE（平面铣）",
+      "status": "extra",
+      "planned_index": null,
+      "actual_index": 1,
+      "conditional": false,
+      "differences": [],
+      "actual_only": {},
+      "new_errors": ["合成示例，刀具参数无效"],
+      "new_review": []
+    }
+  ]
+}

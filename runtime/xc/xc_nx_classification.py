@@ -80,9 +80,47 @@ def _insert(items,inv,refs,kind,role,tags,d):
     return item
 
 
+def _ledge_access(body,opts):
+    """Break a tie between *observed* through-hole ends on a stepped wall.
+
+    Keep the common outer plane as the back. A recessed entry and the
+    flat back must both meet the underside of the same overhang. Never
+    construct a reversed descriptor or infer access from a bounding box.
+    """
+    if len(opts)!=2 or body.invalid:return
+    (tags,a),(other,b)=opts
+    n=tuple(a['access_axis'])
+    if (tags!=other or len(tags)!=1 or a['bottom_face_tags'] or b['bottom_face_tags']
+            or n not in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0))
+            or tuple(b['access_axis'])!=tuple(-x for x in n)
+            or not near(a['depth_mm'],b['depth_mm']) or not near(a['diameter_mm'],b['diameter_mm'])
+            or not all(near(d['nx_envelope_mm'],d['depth_mm']) for d in (a,b))
+            or not all(d['entry_face_tag']==v['exit_face_tag'] and same(d['entry_center_mm'],v['end_center_mm'])
+                       for d,v in ((a,b),(b,a)))):return
+    box=body.a.get('bounds',())
+    if len(box)!=6:return
+    for d,v in ((a,b),(b,a)):
+        front,back=d['entry_face_tag'],d['exit_face_tag']
+        axis,rev=d['access_axis'],v['access_axis']
+        f=body.faces[front]
+        if (not same(f['normal'],axis) or not same(body.faces[back]['normal'],rev)
+                or any(t!=back and g['uf_type']==22 and same(g['normal'],rev) for t,g in body.faces.items())):continue
+        limit=max(dot(axis,box[k:k+3]) for k in (0,3))
+        rear=max(dot(rev,box[k:k+3]) for k in (0,3))
+        if (limit-dot(axis,d['entry_center_mm'])<=EPS or not near(rear,dot(rev,d['end_center_mm']))):continue
+        underside={t for e,t in body.adj[back].items() if body.edges[e].get('linear') and nr.down(body.faces[t])}
+        for e,t in body.adj[front].items():
+            if t not in underside or not body.edges[e].get('linear'):continue
+            floor=body.faces[t]['bounds']
+            if (near(floor[2],f['bounds'][5]) and floor[2]-f['bounds'][2]>EPS
+                    and near(max(dot(axis,floor[k:k+3]) for k in (0,3)),limit)):
+                return d
+
+
 def _uncovered_bores(body,report,items,refs):
     scans=list(report['other_directions'].values())+report.get('inclined_queries',[])
     choices=defaultdict(list)
+    threaded={t.get('face_tag') for t in report['threads']}
     for scan in scans:
         if scan['status']!='ok' or not scan['restored']:continue
         for group in scan['features']:
@@ -90,6 +128,8 @@ def _uncovered_bores(body,report,items,refs):
             cylinders=[body.faces[t] for t in group['face_tags'] if body.faces[t]['uf_type']==16]
             if len(cylinders)!=1:continue
             d=_axis_evidence(body,cylinders[0],group,scan['direction'])
+            if any(o['type'].endswith('_THREAD') for o in group['observations']):
+                threaded.add(cylinders[0]['tag'])
             if d:choices[cylinders[0]['tag']].append((set(group['face_tags']),d))
     for tag,opts in sorted(choices.items()):
         # A through hole can be seen from both ends. Publish ONE instance
@@ -99,6 +139,8 @@ def _uncovered_bores(body,report,items,refs):
         if any(tags!=tt or not near(d['depth_mm'],v['depth_mm']) or not near(d['diameter_mm'],v['diameter_mm'])
                for tt,v in opts):continue
         axes=sorted(set(tuple(e['access_axis']) for _,e in opts))
+        if len(axes)==2 and tag not in threaded:
+            d=_ledge_access(body,opts) or d
         d['observed_axes']=[list(v) for v in axes]
         owners=[it for it in items if set(it['face_tags'])&tags]
         if any(it['kind'] not in ('unknown_bore','radial_blind_bore') or it['rows'] or
@@ -301,12 +343,42 @@ def _specific(body,it,groups,index,tm):
 
 def refine(a,items,report,layer,tm):
     """Separate the geometric result from the status of the selected CSV."""
+    from xc_feature_coverage import (segment_issues,_segment_review,eccentric_links,offset_regions,
+                                     offset_candidate,interrupted_profiles)
     body=nr.Body(a)
     index={i['feature_id']:i for i in items}
-    if len(index)!=len(items) or len(items)!=len(layer['items']):raise ValueError('特征实例不唯一')
+    if (len(index)!=len(items) or len(items)!=len(layer['items'])
+            or {r['feature_id'] for r in layer['items']}!=index.keys()):raise ValueError('特征实例不唯一或不一致')
+    invalid=segment_issues(a,items,report,body)
+    offsets=eccentric_links(body,items,report,invalid)
+    sections=offset_regions(items,report,offsets)
+    interruptions=interrupted_profiles(body,items,report,offsets,sections)
+    owned=set();repeated=set()
     selectors=[];missing=[];details=[]
     for row in layer['items']:
         it=index[row['feature_id']]
+        if it.get('role')=='hole' and it['kind'] in ('unknown_bore','stepped_unknown_bore'):
+            row.update(_segment_review())
+            row['note']='孔口或孔段尚未确认，需复核。'
+            missing.append(it['feature_id'])
+            continue
+        if it['feature_id'] in invalid:
+            row.update(_segment_review(offsets.get(it['feature_id']),interruptions.get(it['feature_id'])))
+            missing.append(it['feature_id'])
+            continue
+        # Audit only proposed coverage associations, without assigning the
+        # additional wall to the plane's original CAM template selection.
+        if offset_candidate(it,row):
+            section=sections.get(it['feature_id'])
+            if section is not None:
+                details.append(section.detail)
+                owned.add(frozenset(section.detail['face_tags']))
+                row['note']=section.note
+                if section.duplicate:repeated.update(section.detail['dimensions']['side_face_tags'])
+                continue
+            row.update(entity=None,nx_types=[],note='台肩与孔壁的当前关联证据不完整，需重新复核')
+            missing.append(it['feature_id'])
+            continue
         if not it['face_tags'] and it['kind'] in ('surface','face_selector','exterior'):
             row.update(entity=None,note='模板筛选未选中面，不计入实体特征')
             selectors.append(row['feature_id'])
@@ -329,12 +401,13 @@ def refine(a,items,report,layer,tm):
                     row.update(reason='setup_review',note='须按入口方向另核装夹，不进入当前 +Z 钻孔')
         if not row['entity']:missing.append(it['feature_id'])
     inv=report['face_inventory']
-    pending=[g for g in report['regions'] if g['axis']=='+Z' and g['link'] in ('conflict','unassigned')]
+    pending=[g for g in report['regions'] if g['axis']=='+Z' and (g['link']=='conflict'
+             or g['link']=='unassigned' and (not owned or frozenset(g['face_tags']) not in owned))]
     problems=sum(scan['status']!='ok' or not scan['restored'] for scan in report.get('inclined_queries',[]))
     totals=len(items)-len(selectors)
     layer['geometry_review']=dict(details=details,selector_ids=selectors,unresolved_ids=missing,physical_records=totals,
         classified_records=totals-len(missing),unresolved_groups=len(pending),inclined_failures=problems,
-        remaining_faces=inv['unexplained'][:],other_setup_faces=inv['other_direction_only'][:],
+        remaining_faces=inv['unexplained'][:],other_setup_faces=[t for t in inv['other_direction_only'] if t not in repeated],
         gaps_detected=bool(missing or problems or pending or inv['unexplained'] or body.invalid))
 
 

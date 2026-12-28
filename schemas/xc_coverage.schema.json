@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 逐面、分区和工序对账",
+  "description": "标识仅在同一 NX 会话、同一优化后实体和本次回执内有效。原始偏差为最终网格主档逐面探测的原始记录，保留边界复核前的数值。工序关联和采样均不构成切除证明或生产放行。",
+  "type": "object",
+  "required": ["schema", "available", "production_release", "summary", "issues"],
+  "properties": {
+    "schema": {"const": "xc.coverage/1"},
+    "available": {"type": "boolean"},
+    "production_release": {"const": false},
+    "summary": {"type": "string", "minLength": 1},
+    "issues": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "if": {"properties": {"available": {"const": true}}},
+  "then": {
+    "required": ["part_tag", "body_tag", "counts", "regions", "initial_unassigned_face_tags",
+      "reference_face_tags", "reference_links", "shared_face_tags", "unassigned_face_tags",
+      "unlinked_face_tags", "sampled_face_tags", "unsampled_face_tags", "raw_flagged_face_tags",
+      "unverified_operations"],
+    "properties": {
+      "part_tag": {"$ref": "#/$defs/tag"},
+      "body_tag": {"$ref": "#/$defs/tag"},
+      "counts": {"$ref": "#/$defs/counts"},
+      "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}},
+      "cross_checks": {
+        "description": "已计数的基准面或分区上附加的检查项，不增加特征或面数。",
+        "type": "array", "minItems": 1, "uniqueItems": true,
+        "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["key","label","face_tags","operations","confirmed"],
+          "properties": {
+            "key": {"type": "string", "minLength": 1},
+            "label": {"type": "string", "pattern": "^[A-Z_0-9]+（[^（）]+）$"},
+            "face_tags": {"$ref": "#/$defs/tags", "minItems": 1},
+            "operations": {"$ref": "#/$defs/operations", "minItems": 1},
+            "confirmed": {"type": "boolean"}
+          }
+        }
+      },
+      "initial_unassigned_face_tags": {"$ref": "#/$defs/tags"},
+      "reference_face_tags": {"$ref": "#/$defs/tags"},
+      "reference_links": {
+        "type": "array", "items": {
+          "type": "object", "required": ["tag", "operations"], "additionalProperties": false,
+          "properties": {
+            "tag": {"$ref": "#/$defs/tag"},
+            "operations": {"$ref": "#/$defs/operations", "minItems": 1}
+          }
+        }
+      },
+      "shared_face_tags": {"$ref": "#/$defs/tags"},
+      "unassigned_face_tags": {"$ref": "#/$defs/tags"},
+      "unlinked_face_tags": {"$ref": "#/$defs/tags"},
+      "sampled_face_tags": {"$ref": "#/$defs/tags"},
+      "unsampled_face_tags": {"$ref": "#/$defs/tags"},
+      "raw_flagged_face_tags": {"$ref": "#/$defs/tags"},
+      "unverified_operations": {"$ref": "#/$defs/operations"}
+    }
+  },
+  "else": {"properties": {"issues": {"minItems": 1}}},
+  "unevaluatedProperties": false,
+  "$defs": {
+    "tag": {"type": "integer", "minimum": 1},
+    "tags": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/tag"}},
+    "operations": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "counts": {
+      "type": "object", "required": ["total_faces", "initial_features", "initial_unassigned", "features",
+        "shell_groups", "linked_regions", "region_faces", "reference_faces", "unassigned_faces",
+        "unlinked_faces", "sampled_faces", "raw_flagged_faces"],
+      "maxProperties": 12,
+      "properties": {"total_faces": {"$ref": "#/$defs/tag"}},
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "region": {
+      "type": "object",
+      "required": ["feature_id", "kind", "face_tags", "operations", "linked", "region_confirmed"],
+      "additionalProperties": false,
+      "properties": {
+        "feature_id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "minLength": 1},
+        "face_tags": {"$ref": "#/$defs/tags", "minItems": 1},
+        "operations": {"$ref": "#/$defs/operations"},
+        "cut_samples": {
+          "description": "相邻 NX IPW 的双档外侧探针从有料变为无料的数量，仅为实测位置的离散证据。",
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["operation", "primary", "fine"],
+            "properties": {
+              "operation": {"type": "string", "minLength": 1},
+              "tag": {"$ref": "#/$defs/tag"},
+              "primary": {"type": "integer", "minimum": 1},
+              "fine": {"type": "integer", "minimum": 1}
+            }
+          }
+        },
+        "linked": {"type": "boolean"},
+        "region_confirmed": {
+          "description": "多面或分区材料回执的复核值。null 表示无此项证据。",
+          "type": ["boolean", "null"]
+        }
+      },
+      "dependentSchemas": {
+        "cut_samples": {"properties": {"kind": {"const": "shell"}, "linked": {"const": true},
+          "region_confirmed": {"const": true}},
+          "if": {"properties": {"face_tags": {"minItems": 2}}},
+          "then": {"properties": {"cut_samples": {"items": {"required": ["tag"]}}}}}
+      },
+      "if": {"properties": {"linked": {"const": true}}},
+      "then": {"properties": {"operations": {"minItems": 1}}}
+    }
+  }
+}

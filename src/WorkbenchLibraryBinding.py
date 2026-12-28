@@ -79,12 +79,15 @@ def guard(live):
             f.seek(0);msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
 
 @contextmanager
-def native_scope(live,state):
+def native_scope(live,state,*,validate=None):
     item=state.get('confirmed_library')
     if not item:
         yield
         return
     with guard(live):
+        # Validate the confirmed bytes under the same lock, before replacing
+        # the profile table. A name alone can now point at a different library.
+        if validate is not None:validate(item)
         path,pending,_=paths(live)
         original=path.read_bytes()
         bound,count=bind_bytes(original,item['name'])

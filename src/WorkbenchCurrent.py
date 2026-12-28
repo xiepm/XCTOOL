@@ -1,5 +1,7 @@
 """Generate native operations in the work part. No save, close or part swap."""
 import json,tempfile
+import WorkbenchProcess as process
+import WorkbenchStations as stations
 from pathlib import Path
 from contextvars import ContextVar
 
@@ -64,6 +66,66 @@ def summarize(result):
                 pending=list(csv.get('failures',{})),
                 scan={k:raw.get('residual',{}).get(k) for k in ('stock','missing','boundary_or_nonmanifold_edges')},
                 unresolved=raw.get('motion',{}).get('unresolved'))
+
+
+def verify_drilling_probes(folder,result,plan):
+    """Missing PTP probe evidence is reviewable, never a passing check."""
+    import WorkbenchRecut as rest
+    try:
+        final=result['final_verification']
+        scan=result[final]['residual']
+        fine=rest.fine(folder,final,scan)
+        faces={str(f['tag']) for f in plan['analysis']['faces']}
+        if (not faces or scan['offset_mm']!=.18 or set(scan['faces'])!=faces or
+            any(not item['count'] for item in scan['faces'].values()) or
+            scan['mesh_sha256']!=result[final]['mesh']['file_sha256']):
+            return ['孔加工双档材料复查的表面、网格或测点不完整']
+        for item in (scan,fine):
+            if any(item[k]!=0 for k in ('stock','missing','boundary_or_nonmanifold_edges')):
+                return ['孔加工 %g mm 材料探测存在偏差，需复核'%item['offset_mm']]
+        return []
+    except (OSError,ValueError,TypeError,KeyError):
+        return ['孔加工双档材料复查缺少有效数据']
+
+
+def net_blind_chains(plan):
+    """A rear-side table can include a complete tip-drilling sequence on net stock."""
+    import WorkbenchCsvBores as bores,WorkbenchCsvBlind as blind,WorkbenchRegionPlan as schedule
+    try:
+        rows=bores.sequence(plan['process_lookup'])
+        return bool(rows and 'prebore' not in plan['workbench_binding'] and blind.scope(plan)
+                    and schedule.three_step_drilling(rows) and all(blind.active(row) for row in rows)
+                    and bores.independent(plan) and bores.confirm(plan))
+    except (KeyError,TypeError,IndexError,ValueError,AttributeError,ArithmeticError,OSError):
+        return False
+
+
+def verify_hole_chain(folder,result,plan):
+    """Apply matching checks to the saved-copy worker and current route."""
+    import WorkbenchRegionPlan as schedule,WorkbenchCsvBoreMill as bm
+    rows=[item for item in (plan.get('process_lookup') or {}).get('items',()) if item.get('state')=='csv']
+    frame=result.get('csv_frame') or {}
+    steps=frame.get('steps') or []
+    # Identify the original block independently of mutable review labels.
+    if (any(bm.group(r) or any(bm.row(a) for a in r.get('stages',())) for r in rows)
+            or any(bm.row(step.get('source') or {}) for step in steps)):
+        if (result.get('rows') or not rows or not all(bm.enabled(r) for r in rows)
+                or len(steps)!=5*len(rows) or frame.get('planned')!=len(steps)
+                or not schedule.bore_milling(plan) or not result.get('prepath_sha256')):
+            return ['盲孔铣削链缺少五道工序的预检证据']
+        import WorkbenchBoreCheck as bore_check
+        return (verify_drilling_probes(folder,result,plan)+
+                bore_check.verify(folder,result,plan))
+    import WorkbenchBoreFinish as finish
+    if finish.scope(plan) or any(e.get('name')=='REST_BORE_01' for e in result.get('auxiliary',())):
+        try:finish.verify(folder,result,plan)
+        except (ValueError,OSError,KeyError,IndexError,TypeError,ArithmeticError,AttributeError) as exc:
+            return ['孔侧精修证据不完整 · '+str(exc)]
+        return verify_drilling_probes(folder,result,plan)
+    if not frame or result.get('rows'):return []
+    if result.get('prepath_sha256') and schedule.three_step_drilling(rows):
+        return verify_drilling_probes(folder,result,plan)
+    return []
 
 
 def replay_valid(name,record,body_tag):
@@ -148,25 +210,305 @@ def scope(plan):
     return ''
 
 
-def generate(ctx,nx,root,*,batch_directory=None):
+def _site_snapshot(api,selected):
+    """Read mounts independently of CAM attributes, before and after generation."""
+    from copy import deepcopy
+    import WorkbenchToolFit as fit
+    reader=api.mount_reader
+    require(callable(reader),'缺少独立现场实物回读，不能生成实刀工序')
+    return deepcopy(fit.measured_mounts(reader(),selected))
+
+
+def _same_part(api):
+    part,nx=api.part,api.nx
+    s=nx.Session.GetSession()
+    require(part.Tag==s.Parts.Work.Tag==s.Parts.Display.Tag and part.PartUnits==nx.BasePart.Units.Millimeters,
+            '实刀回读需要同一公制工作部件')
+    return s
+
+
+def verify_mounted(api,plan,ops,created,*,before_mounts=None,reopened=None):
+    """Check committed operations against independent site, source, UF and holder readbacks."""
+    import WorkbenchToolFit as fit,WorkbenchToolAudit as audit,WorkbenchXctool as xc
+    import MosmNative as native
+    import WorkbenchMountedContext as context
+    review=api.review
+    if reopened is not None:
+        from WorkbenchMountedContext import Batch
+        require(isinstance(reopened,Batch) and reopened.plan is plan and reopened.tools is created
+                and reopened.site is before_mounts,'重开回读与原验证不符')
+    require(review is not None and (review.preview is not None or reopened is not None),'实刀回读缺少已核预览')
+    api._unchanged()
+    _same_part(api)
+    screen=review.screen if reopened is None else reopened.screen
+    if screen is not None:
+        screen.verify_plan(plan)
+        extras=context.additional(plan,screen)
+        selected=context.selected_tools(screen,extras)
+        if extras:
+            keys=context.sequence(plan,screen,extras,[process.identity(o) for o in ops])
+        else:keys=[(u.key,None) for u in screen.tool_schedule]
+        ordered=[screen.operations[k] for k,_ in keys]
+        auxiliary=[step for _,step in keys]
+    else:
+        require(review.fit is not None and vars(review.fit)==review.evidence,'独立实刀证据已变化')
+        ordered=[review.fit]
+        selected={review.fit.operation['tool_id']:review.fit}
+        auxiliary=[None]
+    require(ordered and len(ordered)==len(ops) and len({int(op.Tag) for op in ops})==len(ops),
+            '实际工序数与实刀排程不符')
+    mounts=_site_snapshot(api,selected)
+    if before_mounts is not None:require(before_mounts==mounts,'生成前后实物回读已变化')
+    tools=fit.built_tools(created,mounts)
+    part,nx=api.part,api.nx
+    uf=nx.UF.UFSession.GetUFSession()
+    _,index=xc.inventory(api.c,api.state)
+    require(Path(index.library_path).resolve()==Path(api.bound['tool_library']['path']).resolve(),
+            '原生回读刀库与预览不符')
+    library=fit.Index(api.bound['tool_library']).lib
+    observed=native.inspect(ops,nx.CAM,uf,index)
+    require(len(observed)==len(ops),'缺少原生逐道回读')
+    cache={}
+    records=[]
+    used={}
+    previous=None
+    for op,checked,row,step in zip(ops,ordered,observed,auxiliary,strict=True):
+        uid=checked.operation['tool_id']
+        mount=mounts[uid]
+        saved=tools[uid]
+        item=library.read_source(uid)
+        review._check_assembly(api,uid,checked)
+        assembly=checked.assemblies[uid]['plan']
+        require(not checked.reasons(item),'装配或工况复核失败')
+        tool=op.GetParent(nx.CAM.CAMSetup.View.MachineTool)
+        require(used.setdefault(uid,int(tool.Tag))==int(tool.Tag) and len(set(used.values()))==len(used),
+                '同一实物关联了不同父刀或同一父刀串用')
+        require(row['valid'] is True and row['tag']==int(op.Tag) and op.OwningPart.Tag==part.Tag
+                and row['tool_tag']==int(tool.Tag) and (reopened is not None or int(tool.Tag)==saved['tag'])
+                and row['tool']==tool.Name==saved['name']
+                and tool.GetStringUserAttribute('XC_TOOL_SOURCE_ID',-1)==uid
+                and type(row.get('library_matches')) is int and row['library_matches']==1
+                and not row.get('library_match_error')
+                and row.get('library_match',{}).get('basis')=='original_source_fields'
+                and row['library_match'].get('source_id')==uid and not fit._test_only(row)
+                and not fit._test_only(row['library_match'])
+                and row['library_match'].get('physical_tool_verified',True) is True
+                and all(fit._number(row['library_match'].get(k)) and row['library_match'][k]==mount['diameter']
+                        for k in ('source_diameter_mm','effective_diameter_mm')),
+                '工序绑定或原库身份回读失败')
+        dims=audit.inspect(part,nx,tool,item,mount['number'],assembly)
+        require(dims['selected_id']==uid and dims['holder']==mount['holder']
+                and dims['holder_readback']==saved['assembly']['holder']
+                and fit._holder_matches(fit._holder_profile(assembly),dims['holder_readback'])
+                and dims['flute']==mount['flute'] and dims['diameter']==mount['diameter']==row['diameter'],
+                '生成后刀具尺寸、刀柄或装配回读不符')
+        regs=dict(T=dims['number'],H=dims['length_register'],D=dims['radius_register'])
+        require(row['number_enabled'] is True and all(type(n) is int and n==mount['number'] for n in regs.values())
+                and all(row.get(k)==regs and all(type(n) is int for n in row[k].values())
+                        for k in ('registers','operation_registers')),'工序与实物 T/H/D 不符')
+        # Missing or inactive inherited values are unresolved. Never substitute the source card.
+        actual=process.snapshot(part,nx,op,uf,cache,dict(tools=created),plan,{})['record']
+        require(row.get('parameters',{}).get('spindle_rpm')==checked.operation['rpm'],
+                '工序来源、单位、转速或子型待核')
+        context.check_conditions(actual,checked,process.identity(op),step)
+        for k in ('stickout','reach','tool_rpm_max','ramp_max'):
+            if k in actual:
+                require(fit._number(actual[k]) and actual[k]==checked.machine['tools'][uid].get(k),
+                        '原生刀具属性与现场装配冲突 '+k)
+        if step is not None:
+            context.native_source(op,step,screen)
+        elif screen is not None:
+            def read(key):return op.GetStringUserAttribute('XC_CSV_'+key,-1)
+            use=screen.tool_schedule[len(records)]
+            if use.process_type=='303':
+                require(previous is not None and screen.tool_schedule[len(records)-1].key[:2]==use.key[:2],
+                        '清角未找到同区域原表前序')
+                context.reference_tool(api,op,previous)
+            require(read('TOOL')==uid and read('TEMPLATE')==use.native_sha256
+                    and read('LINE')==str(use.key[2]),'原表工序绑定刀具、模板或行号冲突')
+            records.append(dict(row,feature_id=read('FEATURE'),csv_sha256=read('TABLE'),line=int(read('LINE')),
+                      row_sha256=read('HASH'),subtype=actual['subtype'],selected_id=dims['selected_id'],
+                      reference=mount['reference'],asset_id=mount['asset_id'],holder=dims['holder'],
+                      holder_readback=dims['holder_readback'],stickout=mount['stickout'],reach=mount['reach']))
+            previous=op
+    if screen is not None:
+        screen.verify_readbacks(plan,records)
+        if extras:context.verify_reserved(api,selected,mounts,tools,used,library,reopened is not None)
+    api._unchanged()
+    _same_part(api)
+
+
+def _protected_mounts(api,existing,uid):
+    """The automatic backend creates new tools only. Preserve the original mounted identities."""
+    import WorkbenchHolders as holders
+    result={}
+    setup=api.part.CAMSetup
+    for tool in setup.CAMGroupCollection:
+        tag=int(tool.Tag)
+        if tag not in existing or not isinstance(tool,api.nx.CAM.Tool):continue
+        key=holders.source_id(tool)
+        require(key not in (uid if isinstance(uid,set) else {uid}),'已有同源刀具，禁止重复建刀或替换已有装配')
+        readback=None
+        if key in api.holders:
+            binding=api.holders[key]
+            plan=holders.validate_binding(binding)
+            builder=holders.builder_for(tool,setup,binding)
+            try:readback=holders.assembly.readback_native(builder,plan,part_units='mm',tolerance=.0001)
+            finally:builder.Destroy()
+            require(readback['builder_readback_matches'] and readback['plan_sha256']==plan['plan_sha256'],
+                    '已有装配回读不符')
+        result[tag]=key,readback
+    require(result.keys()==existing,'原工程已有刀具范围不符')
+    return result
+
+
+def _unused_context_tool(api,result,existing,fresh,protected,*,number=None):
+    """Identify the backend's dedicated setup tool. It must be new, unbound and unused."""
+    import WorkbenchHolders as holders
+    cfg=result['config']
+    name=cfg['name_prefix']+'_TOOL'
+    record,=[v for v in result['created'] if v['name']==name]
+    tag=record['tag']
+    n=api.review.context_number if number is None else number
+    require(type(tag) is int and tag>0 and tag not in protected and record['kind']=='MILL'
+            and not record.get('source_id') and type(n) is int and n>0,'上下文刀具创建记录不符')
+    live,=[v for v in fresh if v['tag']==tag]
+    regs=live['registers']
+    require(live['name']==name and regs==dict(T=n,H=n,D=n) and all(type(v) is int for v in regs.values()),
+            '上下文刀具占号不符')
+    numbers={v for r in existing for v in r['registers'].values()}
+    require(n not in numbers and result['automatic_tool_number_allocation']['existing']==sorted(numbers|{n}),
+            '上下文或原有刀号与原生分配回读不符')
+    fields=result['context_readback']['tool']
+    require(fields['TlNumberBuilder']==fields['TlAdjRegBuilder']==n and
+            all(fields[field]==cfg[key] for field,key in (
+                ('TlDiameterBuilder','tool_diameter'),('TlHeightBuilder','tool_length'),
+                ('TlFluteLnBuilder','flute_length'))),'上下文刀具参数不符')
+    setup=api.part.CAMSetup
+    tool,=[t for t in setup.CAMGroupCollection if int(t.Tag)==tag]
+    require(isinstance(tool,api.nx.CAM.Tool) and tool.Name==name and tool.OwningPart.Tag==api.part.Tag
+            and holders.source_id(tool) is None and all(int(op.GetParent(
+                api.nx.CAM.CAMSetup.View.MachineTool).Tag)!=tag for op in setup.CAMOperationCollection),
+            '上下文刀具不能带有实刀身份或参与加工')
+    return tag
+
+
+def execute_mounted(api,before,dispatch):
+    """The existing automatic backend alone creates the tool, with the confirmed assembly."""
+    import WorkbenchActions as actions,WorkbenchFaces as faces
+    review=api.review
+    checked=review.fit
+    uid=checked.operation['tool_id']
+    reader=api.mount_reader
+    original=_site_snapshot(api,{uid:checked})
+    session=_same_part(api)
+    part,nx=api.part,api.nx
+    existing=actions.tool_snapshot(part.CAMSetup,nx)
+    tags={r['tag'] for r in existing}
+    protected=_protected_mounts(api,tags,uid)
+    api._unchanged()
+    require(api.mount_reader is reader and process.snapshot_ids(part)==before
+            and review._occupancy(api,{uid:checked})==existing,'生成前工序、刀号或现场证据已变化')
+    mark=session.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XCTOOL 实刀回读')
+    try:
+        result=dispatch()
+        require(result.get('ok') is True and result.get('generation_committed') is True
+                and result.get('status')=='generated' and result.get('scope_complete') is True
+                and not result.get('rolled_back') and not result.get('review_required')
+                and result.get('production_release',False) is False and not result.get('unsupported')
+                and result.get('holder_verification',{}).get('ok') is True
+                and result['holder_verification'].get('holder_checked') is True,'原生生成或刀柄检查未完成')
+        spec,=result['operations']
+        binding=checked.assemblies[uid]['plan']
+        require(spec['auto_tool']['selected_id']==uid and spec.get('tool_assembly')==binding
+                and spec.get('assembly_postread',{}).get('plan_sha256')==binding['plan_sha256']
+                and spec['assembly_postread'].get('builder_readback_matches') is True
+                and spec['assembly_postread'].get('native_verified') is True,'生成前后刀柄或实刀身份不符')
+        tools=result['automatic_tool_readback']
+        cutter,=tools
+        fresh=actions.tool_snapshot(part.CAMSetup,nx)
+        setup_tag=_unused_context_tool(api,result,existing,fresh,before[1])
+        new,=[t for t in fresh if t['tag']==cutter['tag']]
+        n=original[uid]['number']
+        allocated,=result['automatic_tool_number_allocation']['assigned']
+        require(api.mount_reader is reader and new['name']==cutter['name']
+                and new['registers']==dict(T=n,H=n,D=n) and all(type(v) is int for v in new['registers'].values())
+                and type(allocated.get('number')) is int
+                and allocated==dict(source_id=uid,name=cutter['name'],number=n),'原生分配、现场实物或占号回读不同')
+        require(cutter['tag'] not in before[1] and cutter['tag']!=setup_tag
+                and [t for t in fresh if t['tag'] not in (cutter['tag'],setup_tag)]==existing
+                and len(fresh)==len(existing)+2 and cutter['assembly']['holder']==spec['assembly_postread']['holder'],
+                '已有刀具变化或生成刀具超出实刀范围')
+        ops=process.legacy_order(part,nx,before,result,False)
+        verify_mounted(api,result,ops,tools,before_mounts=original)
+        require(_protected_mounts(api,tags,uid)==protected,'原有刀具来源或刀柄变化')
+        import WorkbenchMountedContext as context
+        batch=context.capture(api,result,ops,tools,original)
+        session.DeleteUndoMark(mark,None)
+        api.mounted_batch=batch
+        return result
+    except Exception as exc:
+        review.reset()
+        try:
+            faces.rollback(session,mark)
+            _same_part(api)
+            require(process.snapshot_ids(part)==before and actions.tool_snapshot(part.CAMSetup,nx)==existing
+                    and _protected_mounts(api,tags,uid)==protected,
+                    '工序、刀具或刀号与生成前不符')
+        except Exception as error:
+            raise ValueError('实刀生成失败 · '+str(exc)+' · 未确认完整回退 · '+str(error)) from exc
+        raise ValueError('实刀生成已回退 · '+str(exc)) from exc
+
+
+def generate(ctx,nx,root,*,batch_directory=None,bore_diagnostic=None):
+    return _generate(ctx,nx,root,batch_directory=batch_directory,
+                     **({'bore_diagnostic':bore_diagnostic} if bore_diagnostic is not None else {}))
+
+
+def generate_mounted(ctx,nx,root):
+    """Only a verified explicit selection can use the separate mounted tool factory."""
+    from WorkbenchMountedContext import MountedContext
+    mounted=MountedContext(ctx.api)
+    try:return _generate(ctx,nx,root,mounted=mounted)
+    except Exception:
+        ctx.api.review.reset()
+        raise
+
+
+def _generate(ctx,nx,root,*,batch_directory=None,mounted=None,bore_diagnostic=None):
     import WorkbenchAutoCam as auto,WorkbenchOriginal as source,WorkbenchP4Batch as jobs
     import WorkbenchWhole as piece,WorkbenchPlanar as planes
     import WorkbenchFaces as faces
     s=nx.Session.GetSession()
+    if bore_diagnostic is not None:
+        require(s.IsBatch is True and mounted is None and batch_directory is None
+                and type(bore_diagnostic) is dict and set(bore_diagnostic)=={'args'},
+                '孔铣试算仅允许独立批处理，禁止混用装配任务')
     part=ctx.part
     plan=ctx.plan
+    process.check_config(plan)
     require(not ctx.executed and not getattr(ctx,'p4_job',None),'请勿重复生成')
     require(part.Tag==s.Parts.Work.Tag==s.Parts.Display.Tag and plan['analysis']['part_tag']==part.Tag,
             '工作部件发生变化，请重新匹配')
     require(ctx.check_body(ctx.body)==plan['analysis']['body_tag'],'零件几何发生变化，请重新匹配')
     api=ctx.api
-    require(api.p4_config is not None and not api.holders,'请先核实工艺和刀柄绑定，不能替换已有刀柄')
+    import WorkbenchStrategy as strategy
+    if mounted is None:
+        require(api.p4_config is not None and not api.holders,'请先核实工艺和刀柄绑定，不能替换已有刀柄')
+        require(getattr(api,'review',None) is None and strategy.execution_selection() is None
+                and not getattr(api,'planned_holders',None),'实刀装配不能进入试算刀柄生成路径')
+        jobs.require_trial_tools(api.state,api.p4_config,plan)
+    else:
+        require(batch_directory is None and api.p4_config is not None and api.holders
+                and mounted.api is api,'当前实刀装配来源不符')
+        mounted.check(part,nx,plan)
     require(auto.resources(api.c,api.state)==api.bound and auto.setup_values(part,nx)==api.setup and
             api.threads==api.thread_resolver(),'资源、加工坐标、毛坯或螺纹发生变化，请重新匹配')
     require(plan['workbench_binding']['resources']==api.bound,'模板或刀库不一致')
-    import WorkbenchStrategy as strategy
     require(strategy.context(part,api.state)==plan['process_lookup'].get('context',{}),'机床、材料或装夹已变化，请重新匹配')
-    require(not strategy.rear(api.state),'钢件反面仅允许在预钻毛坯副本验证')
+    if strategy.rear(api.state):
+        require(batch_directory is not None and s.IsBatch and net_blind_chains(plan),
+                '钢件反面需预钻毛坯副本。净料只支持已核实的独立锥底盲孔三道链。')
     mode=scope(plan)
     require(mode,'尚未匹配到可生成的工序')
     whole=mode=='整件'
@@ -174,10 +516,13 @@ def generate(ctx,nx,root,*,batch_directory=None):
     routed=piece.route(plan) if whole else planes.project(plan) if planar else plan
     sig=jobs.signature(routed)
     csv=mode!='多面参数化' and ('frame_sha256' in sig or ('pending_sha256'in sig and not (planar or whole)))
+    if mounted is not None:mounted.begin(part,nx,routed,csv_frames=csv,planar_only=planar,whole=whole)
     setup=part.CAMSetup
     visibility={int(b.Tag):bool(b.IsBlanked) for b in part.Bodies}
+    protected_groups={int(g.Tag) for g in setup.CAMGroupCollection}
     original={int(o.Tag):(o.Name,o.AskPathExists()) for o in setup.CAMOperationCollection}
-    require(not any(name.startswith(('SRC_','XC_SRC','CV_')) for name,_ in original.values()),
+    require(not any(name.startswith(('SRC_','XC_SRC','CV_')) for name,_ in original.values()) and
+            not any(process.attr(o,process.ID) for o in setup.CAMOperationCollection),
             '当前工程已有本组 SRC 工序，请先检查已有刀路，或用 NX 撤销上一批后重新生成')
     parent=Path(root)/'reports'/'Current'
     parent.mkdir(parents=True,exist_ok=True)
@@ -199,7 +544,9 @@ def generate(ctx,nx,root,*,batch_directory=None):
         require(_active.get() is None,'当前已有生成任务')
         token=_active.set((part.Tag,folder.resolve()))
         try:
-            result,ops=source._generate(part,nx,routed,folder,csv_frames=csv,whole=whole,planar_only=planar)
+            result,ops=source._generate(part,nx,routed,folder,csv_frames=csv,whole=whole,planar_only=planar,
+                                        **({'mounted':mounted} if mounted is not None else {}),
+                                 **({'bore_diagnostic':bore_diagnostic} if bore_diagnostic is not None else {}))
             replay=replay_current(part,nx,ctx.body,ops,result,folder,visibility)
         finally:_active.reset(token)
         require(s.Parts.Work.Tag==part.Tag==s.Parts.Display.Tag,'生成时工作部件发生变化')
@@ -218,6 +565,7 @@ def generate(ctx,nx,root,*,batch_directory=None):
         require(all(actual[tag].AskPathExists() for tag in retained),'当前批次有未生成刀路的工序')
         held=[q['feature_id']for q in result['rows'] if q.get('status')!='PATH']
         detail=summarize(result)
+        detail['pending'].extend(verify_hole_chain(folder,result,routed))
         held.extend(detail['pending'])
         if result.get('stock_error'):held.append('毛坯开粗 · '+str(result['stock_error']))
         held.extend('通孔未贯通 · '+v['feature_id'] for v in result.get('passages',[]) if not v['passed'])
@@ -262,13 +610,35 @@ def generate(ctx,nx,root,*,batch_directory=None):
             if result.get('multiside',{}).get('shell') and info['fixed_axis']['simulation_clear']:
                 info['shell_faces']=len(set(result['multiside']['shell']))
         info['part_name']=str(part.Leaf)
+        process.attach(part,nx,ops,result,plan,{q['name']:q for q in source_entries(result)},
+                       folder,info,[name for name,_ in original.values()],protected_groups)
+        if bore_diagnostic is not None:
+            import WorkbenchBoreFinish as bf
+            bore_diagnostic['sealed_sha256']=bf.seal_feed_trial(bore_diagnostic['trial'],folder,info)
+        if mounted is not None:
+            import WorkbenchMountedContext as context
+            mounted.finish(ops,result,info)
+            batch=context.capture(api,routed,ops,result['tools'],mounted.mounts)
+        import WorkbenchIndexedEntry as entry
+        entry.record(folder,info,result,routed)
+        attach_coverage(folder,routed,result,info)
+        import hashlib
+        info['stages_sha256']=hashlib.sha256((folder/'stages.json').read_bytes()).hexdigest()
         info['report_sha256']=write_report(folder,info)
         (folder/'current.json').write_text(json.dumps(info,ensure_ascii=False,indent=2),'utf8')
     except Exception as exc:
-        faces.rollback(s,mark)
-        require({int(o.Tag) for o in setup.CAMOperationCollection}==set(original),'回退后工序变化，请立即检查工程')
+        try:
+            faces.rollback(s,mark)
+            require({int(o.Tag) for o in setup.CAMOperationCollection}==set(original),'回退后工序变化')
+            if mounted is not None:mounted.rolled_back()
+        except Exception as rollback_error:
+            # NX solid tool export may invalidate the original undo mark.
+            # Preserve the generating error and never claim a complete rollback.
+            notice='试算副本已失效，请勿保存或加工' if batch_directory is not None else '请检查当前工程，暂停加工'
+            raise ValueError('生成失败 · '+str(exc)+' · 未确认完整回退 · '+str(rollback_error)+' · '+notice) from exc
         raise ValueError('本次生成已回退 · '+str(exc)) from exc
     ctx.executed=True
+    if mounted is not None:api.mounted_batch=batch
     ctx.current_job=(folder,info)
     return info
 
@@ -277,8 +647,10 @@ def finish(ctx,nx):
     folder,info=ctx.current_job
     part=ctx.part
     require(nx.Session.GetSession().Parts.Work.Tag==part.Tag,'请切回生成工序的工作部件')
-    present={o.Name for o in part.CAMSetup.CAMOperationCollection if o.AskPathExists()}
-    require(set(info['operations'])<=present,'窗口关闭后未读到本批全部刀路，请核对 NX 工序导航器')
+    expected={info.get('labels',{}).get(k,k) for k in info['operations']}
+    owned=[o for o in part.CAMSetup.CAMOperationCollection if o.Name in expected and o.AskPathExists()]
+    require({o.Name for o in owned}==expected,'窗口关闭后未读到本批全部刀路，请核对 NX 工序导航器')
+    stations.confirm(part,nx,owned,info)
     if not nx.Session.GetSession().IsBatch:
         try:
             import NXOpen.UF
@@ -291,6 +663,7 @@ def finish(ctx,nx):
     lines=['已在当前工程生成 %d 道有刀路的工序 · %s范围'%(len(info['operations']),info['mode']),
            '在工序导航器 → 程序顺序查看。检查后保存，或用 NX 撤销。']
     replay=info['replay']
+    captions=stations.captions(info)
     import WorkbenchMachine as machine
     conditions=ctx.plan['process_lookup'].get('context',{})
     if 'machine' in conditions:lines.insert(1,'模拟机床 · '+machine.title(conditions))
@@ -304,14 +677,14 @@ def finish(ctx,nx):
             sum(g['changes_before'] for g in groups),sum(g['changes_after'] for g in groups)))
     lines.append('独立三维复查 %d/%d 道通过 · 保留原工序诊断'%(len(replay['passed']),len(info['operations'])))
     if replay['transient']:lines.append('临时网格检查 %d 道，已恢复网格，重开状态需另查。'%len(replay['transient']))
-    if replay['pending']:lines.append('三维复查未通过 · '+', '.join(replay['pending']))
+    if replay['pending']:lines.append('三维复查未通过 · '+', '.join(captions.get(k,k) for k in replay['pending']))
     if info['warnings']:
         lines[0]+=' · %d 道待复核'%len(info['warnings'])
         kinds={}
         for name,codes in info['warnings'].items():
             label=('特征框创建失败' if 'FEATURE_BOX_FAILED' in codes else
                    '退化三角面' if 'DEGENERATE_TRIANGLES' in codes else '检查结果待核实')
-            kinds.setdefault(label,[]).append(name)
+            kinds.setdefault(label,[]).append(captions.get(name,name))
         for label,names in kinds.items():lines.append('%s %d 道 · %s'%(label,len(names),', '.join(names)))
     lines.append('补加工 %d 道 · %s'%(info['recut_count'],info['recut']))
     if info['unresolved'] is None or info['unresolved']:lines.append('刀位或干涉复核未完成，请查看明细。')
@@ -326,9 +699,9 @@ def finish(ctx,nx):
     if info.get('fixed_axis'):
         import WorkbenchFixedReport as fixed
         c=info['fixed_axis']
-        lines[0]+=' · '+('仿真检查通过' if c['simulation_clear'] else '待复核')
+        lines[0]+=' · '+fixed.verdict(c)
         lines[1]='工作台 → 特征与工艺 → 显示本批刀路。请检查后自行保存。'
-        metrics=fixed.lines(c)
+        metrics=fixed.lines(fixed.display(c,info))
         if opposed:
             headline=[v for v in metrics if v.startswith(('近邻边界','边界复核','NX 预计','局部边界'))]
             lines[2:2]=headline
@@ -337,6 +710,20 @@ def finish(ctx,nx):
     if (ctx.plan.get('face_review') or {}).get('coverage'):
         from WorkbenchFeatureMap import completion
         lines[2:2]=opposed or completion(ctx.plan,info['held'],info.get('shell_faces',0))
+    # NX's quick command shows only the first 13 lines. Keep raw differences
+    # and the physical station count above feature narratives.
+    if info.get('fixed_axis'):
+        notice=fixed.stock_notice(info['fixed_axis'])
+        if notice:lines.insert(1,notice)
+    groups=info.get('stations') or []
+    if groups:
+        titles=['%s %d 道'%(g['label'],len(g['operations'])) for g in groups]
+        lines.insert(1,'装夹 %d 次 · '%len(titles)+' → '.join(titles[:3])+(' … 详见工序树' if len(titles)>3 else ''))
+    if info.get('micro_trials'):
+        lines.insert(1,process.micro_time(info))
+        lines.insert(1,'微刀 %d 道按参考工况试算，未核实真实材料、主轴和刀具总成。'%len(info['micro_trials']))
+    if info.get('parameter_summary'):lines.insert(1,process.headline(info['parameter_summary']))
+    if info.get('coverage_summary'):lines.append(info['coverage_summary'])
     catalog=active_catalog(folder)
     for t in catalog:
         if t['inventory']=='CUSTOM_UNVERIFIED':lines.insert(2,'定制包络试算 · '+t['name']+' · 未核实实物、导向与冷却，禁止上机')
@@ -350,6 +737,152 @@ def active_catalog(folder):
     data=json.loads(record.read_bytes())
     used={q.get('tool') for q in source_entries(data)}
     return [i['catalog'] for i in data['tools'] if i.get('catalog') and i.get('source_id') in used]
+
+
+def attach_coverage(folder,plan,result,info):
+    import hashlib
+    import WorkbenchCoverage as coverage
+    report=coverage.audit(plan,result,info,folder=folder)
+    raw=json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False).encode('utf8')
+    (folder/'coverage.json').write_bytes(raw)
+    info.update(coverage_sha256=hashlib.sha256(raw).hexdigest(),coverage_summary=report['summary'])
+
+
+def operation_index(folder,info,state,plan=None):
+    """Index committed CAM operations in program order. Derived work is not a CSV row."""
+    from html import escape
+    import re
+    import WorkbenchLabels as labels
+    names=stations.captions(info)
+    if not names:return ''
+    native_used=labels.verified_templates(folder,info,state)
+    catalog=next(('../'*level+'docs/PARAMETER_CATALOG.html' for level,base in
+                  enumerate(Path(folder).resolve().parents,1)
+                  if (base/'docs/PARAMETER_CATALOG.html').is_file()),None)
+    rows=[]
+    for key,caption in names.items():
+        step=labels._receipt(key,state or {})
+        src=step.get('source')
+        parent=step.get('derived_from')
+        title='未绑定原表行'
+        if parent:
+            origin=names.get(parent) if isinstance(parent,str) and parent!=key else None
+            title='派生工序 · '+escape(origin or '来源未核实')
+        elif isinstance(src,dict) and step.get('retained') is True:
+            table,row,line=src.get('csv_sha256'),src.get('row_sha256'),src.get('line')
+            if (all(isinstance(x,str) and re.fullmatch('[0-9a-f]{64}',x) for x in (table,row))
+                    and type(line) is int and line>0 and isinstance(src.get('template'),str)
+                    and src['template'].strip()):
+                table_title=labels.csv_origin(plan or {},src,step.get('feature'))
+                title=escape(table_title+'-L'+str(line)+' / '+labels.stage_title(src))
+                if catalog:
+                    title=f'<a href="{catalog}#row={table}-L{line}-{row}">{title}</a>'
+                title+='<br>'+escape(labels.native_origin(src) or '原生模板待核')
+        stage=step.get('stage')
+        if title=='未绑定原表行' and isinstance(stage,dict) and step.get('retained') is True:
+            native=labels.native_origin(stage)
+            if native:
+                title=escape(labels.stage_title(stage)+' · '+native+' · 未绑定原表行')
+        if key in native_used:
+            title=escape(native_used[key])+'<br>'+title
+        elif step.get('native_builder') or step.get('adapter') or info.get('parameters_sha256'):
+            title+=' · NX 工序模板回读待核'
+        if key=='REST_BORE_01' and parent=='CV_01_03' and step.get('circle') and step.get('rough_entry'):
+            c=step['circle'];h=step['rough_entry']
+            title+=('<br>精修目标 Ø%.3f mm · 刀心半径 %.3f mm · 圆周 %.3f°'
+                    '<br>粗铣螺旋半径 %.3f mm · 每转下降 %.3f mm · 刀位坡角 %.3f°'
+                    '<br>刀具允许坡角、快速进退刀净空和实机刀补仍须复核')%(
+                c['diameter_mm'],c['radius_mm'],c['sweep_deg'],h['radius_mm'],h['pitch_mm'],h['ramp_deg'])
+        rows.append('<tr><td>'+escape(caption)+'</td><td>'+title+'</td></tr>')
+    return ('<section><details><summary>逐道追溯装夹、工序及模板</summary><table>'
+            '<tr><th>装夹 / 工序 [原键]</th><th>NX 模板、原表行或派生来源</th></tr>'
+            +''.join(rows)+'</table></details></section>')
+
+
+def coverage_html(folder,info):
+    if 'coverage_sha256' not in info:return ''
+    from html import escape
+    import hashlib
+    raw=(folder/'coverage.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest()==info['coverage_sha256'],'区域回执与摘要不符')
+    audit=json.loads(raw)
+    require(audit['summary']==info['coverage_summary'] and audit['production_release'] is False,
+            '区域回执的摘要或状态不符')
+    names=info.get('labels',{})
+    fmt=lambda values:'、'.join(escape(str(x)) for x in values) or '无'
+    parts=['<section><b>从面到工序</b>　<a href="coverage.json">查看区域回执</a>',
+           '<p>'+escape(audit['summary'])+'</p>']
+    if audit.get('issues'):parts.append('<p class="review">'+fmt(audit['issues'])+'</p>')
+    if audit['available']:
+        parts.append('<details><summary>查看未覆盖面与原始探测</summary>')
+        for key,label in [('unassigned_face_tags','未归属'),('unlinked_face_tags','缺工序关联'),
+                          ('unsampled_face_tags','主档未采样'),('raw_flagged_face_tags','原始偏差涉及')]:
+            parts.append('<p>'+label+'面　'+fmt(audit[key])+'</p>')
+        parts.append('</details><details><summary>逐区域核对工序和双档检查</summary>')
+        has_cuts=any(row.get('cut_samples') for row in audit['regions'])
+        if has_cuts:
+            parts.append('<p>外形工序名后的两组数字分别为主档和精档中本工序消除的余料点数。'
+                         '仅统计相邻工序边界间的变化，重复扫过同一点不重复计数。'
+                         '开粗有留量时可能尚未越过探测位置，未标点数不能据此判为空刀。点数不能换算为去料体积。</p>')
+        parts.append('<table><tr><th>区域</th><th>类型</th><th>NX 面标记</th><th>已关联工序</th><th>区域双档</th></tr>')
+        for row in audit['regions']:
+            state={True:'已确认',False:'待核',None:'未确认'}[row['region_confirmed']]
+            ops=fmt(names.get(name,name) for name in row['operations'])
+            if row.get('cut_samples'):
+                lines=[]
+                for key in row['operations']:
+                    detail=['面 %d　主档 %d / 精档 %d'%(v.get('tag',row['face_tags'][0]),v['primary'],v['fine'])
+                            for v in row['cut_samples'] if v['operation']==key]
+                    lines.append('<br>'.join([escape(names[key]),*detail]))
+                ops='<br>'.join(lines)
+            cells=[escape(str(row['feature_id'])),escape(row['kind']),fmt(row['face_tags']),ops,state]
+            css='' if row['linked'] and row['region_confirmed'] else ' class="review"'
+            parts.append('<tr'+css+'><td>'+'</td><td>'.join(cells)+'</td></tr>')
+        parts.append('</table></details>')
+        if audit.get('cross_checks'):
+            parts.append('<details><summary>肩根与基准面复查（已包含在上述面数中）</summary>'
+                         '<table><tr><th>复查项目</th><th>NX 面标记</th><th>已关联工序</th><th>双档结果</th></tr>')
+            for row in audit['cross_checks']:
+                cells=[escape(row['label']),fmt(row['face_tags']),fmt(names[k] for k in row['operations']),
+                       '采样通过' if row['confirmed'] else '待核']
+                parts.append('<tr><td>'+'</td><td>'.join(cells)+'</td></tr>')
+            parts.append('</table></details>')
+        parts.append('<p>面标记只对应本次 NX 会话。工序关联、采样与区域确认分别核对，仍需复查实际切除量。</p>')
+    return ''.join(parts)+'</section>'
+
+
+def micro_html(folder,state,info):
+    from html import escape
+    if not info.get('micro_trials'):return ''
+    import WorkbenchMicroTrial as micro
+    audit=micro.motion_audit(folder,state)
+    for op in audit['operations']:
+        key=op['name']
+        label=info.get('labels',{}).get(key)
+        source=[s['label'] for s in info.get('stations',[]) if key in s['operations']]
+        if not label or len(source)!=1 or not source[0]:
+            reason='微刀工序名称或装夹归属不唯一 '+key
+            audit=dict(available=False,summary=reason,issues=[reason],operations=[],production_release=False)
+            break
+        op.update(label=label,station=source[0])
+    (folder/'micro_motion.json').write_text(json.dumps(audit,ensure_ascii=False,allow_nan=False,indent=2),'utf8')
+    title='<section><b>微刀工时分解</b>　<a href="micro_motion.json">分段记录</a><p>'+escape(audit['summary'])+'</p>'
+    if not audit['available']:return title+'</section>'
+    columns=[('profile','轮廓'),('engage','切入'),('depart','切出'),('transfer','转移'),
+             ('cross','跨区'),('unknown','未分类')]
+    rows=[]
+    for op in audit['operations']:
+        label=op.get('label',op['name'])
+        if op.get('station'):label=op['station']+' · '+label
+        parts=op['segments']
+        cells=[op['nx_minutes']]+[parts[k]['minutes'] for k,_ in columns]
+        cells.extend([op['unallocated_minutes'],parts['rapid']['length_mm']])
+        rows.append('<tr><td>'+escape(label)+'</td>'+''.join('<td>%.3f</td>'%v if v is not None else
+                    '<td>待核</td>' for v in cells)+'</tr>')
+    heads=['工序','NX 预计']+[v for _,v in columns]+['差额','快移 mm']
+    return (title+'<table><tr>'+''.join('<th>'+v+'</th>' for v in heads)+'</tr>'+''.join(rows)+
+            '</table><p>工时单位为分钟。快移仅报告长度。差额含未单独计时的运动，不能当作节省量。</p>'+
+            ''.join('<p>'+escape(v)+'</p>' for v in audit['issues'])+'</section>')
 
 
 def write_report(folder,info):
@@ -422,7 +955,7 @@ def write_report(folder,info):
         guard='方向底板' if axis and axis[2]<=.999999 else '测试底板'
         if name in axes:guard=axes[name]+' 模拟底板'
         if name in guards:guard=guards[name]
-        cells=[name,label,result,'一致' if q.get('path_unchanged') and q.get('matched') else '待查',
+        cells=[info.get('labels',{}).get(name,name),label,result,'一致' if q.get('path_unchanged') and q.get('matched') else '待查',
                g.get('gouges','未查'),g.get('holder_collisions','未查'),guard]
         css='err' if result!='通过' else 'review' if status else ''
         rows.append('<tr class="'+css+'">'+''.join('<td>'+escape(str(x))+'</td>' for x in cells)+'</tr>')
@@ -432,7 +965,8 @@ def write_report(folder,info):
                     [('残料点','stock'),('疑似缺料点','missing'),('IPW 异常边','boundary_or_nonmanifold_edges')])
     motion='刀位分析未见未决项' if info['unresolved']==[] else '刀位分析仍有未决项'
     import WorkbenchFixedReport as fixed
-    detail=fixed.html(info.get('fixed_axis'))
+    import WorkbenchIndexedEntry as entry
+    detail=entry.html(info)+fixed.html(fixed.display(info.get('fixed_axis'),info))
     text=f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>XCTOOL · 本批检查报告</title>
@@ -443,10 +977,10 @@ h1{{margin:5px 0 10px;font-size:25px}}section{{background:white;padding:18px 22p
 table{{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap}}
 th,td{{border-bottom:1px solid #dae4eb;padding:8px 12px}}th{{background:#e5edf5}}td:first-child{{font-family:Consolas,monospace}}
 .review{{background:#fff3d6}}.err{{background:#ffe3df}}a{{color:#0561a1}}p{{overflow-wrap:anywhere}}
-</style><main><header>XCTOOL 0.9.4　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
+</style><main><header>XCTOOL 0.9.7 Preview　/　当前工程 · {escape(info['mode'])}　/　{datetime.now():%Y-%m-%d %H:%M}
 <h1>{escape(info['part_name'])}　·　独立三维复查 {len(replay['passed'])} / {len(info['operations'])} 道通过</h1>
 原工序待复核 {len(info['warnings'])} 道　·　临时网格检查 {len(replay['transient'])} 道　·　未作生产放行</header>
-{detail}<section><b>原始偏移探测</b>　{escape(summary)}
+{process.note(info)}{micro_html(folder,executed,info)}{stations.html(info)}{operation_index(folder,info,executed,saved_plan)}{coverage_html(folder,info)}{detail}<section><b>原始偏移探测</b>　{escape(summary)}
 <p>{motion}。补加工 {info['recut_count']} 道，{escape(info['recut'])}。未完整执行的特征　{held}</p>
 这是生成时的快照。原工序列保留 NX 诊断。独立复查在本次会话导出刀位，展开支持的钻孔循环，使用原刀具、加工坐标系、工件和模拟底板做零余量检查。临时网格会恢复。尚未验证保存重开、实际装夹、控制器循环和机床运动。修改或撤销后本报告仅供追溯。</section>
 {comparison}{extra}<section><table><tr><th>工序</th><th>原工序</th><th>独立复查</th><th>刀位回读</th><th>复查过切</th><th>刀柄碰撞</th><th>模拟检查体</th></tr>
@@ -467,6 +1001,14 @@ def report_file(state,root):
     require(path.is_file() and path.resolve()==path and
             hashlib.sha256(path.read_bytes()).hexdigest()==event['result'].get('report_sha256'),
             '本批报告不存在或已改变，请核对原始回执')
+    for k,fn in [('preflight_sha256','preflight.json'),('comparison_sha256','preflight_comparison.json'),
+                 ('prepath_sha256','prepath.json'),('coverage_sha256','coverage.json'),
+                 ('stages_sha256','stages.json'),('parameters_sha256','parameters.json')]:
+        if k not in event['result']:continue
+        sidecar=folder/fn
+        require(sidecar.is_file() and sidecar.resolve()==sidecar and
+                hashlib.sha256(sidecar.read_bytes()).hexdigest()==event['result'][k],
+                '本批工艺文件不存在或已改变 '+fn)
     return path
 
 def inspection_action(action,part,session,state,root):
@@ -479,12 +1021,16 @@ def inspection_action(action,part,session,state,root):
     records=json.loads((folder/'stages.json').read_bytes())
     entries={q['name']:q for q in source_entries(records)}
     expected=info['operations']
-    ops=[v for v in part.CAMSetup.CAMOperationCollection if v.Name in expected]
-    indexed={op.Name:op for op in ops}
+    labels=info.get('labels',{})
+    ops=[v for v in part.CAMSetup.CAMOperationCollection if process.identity(v) in expected]
+    indexed={process.identity(op):op for op in ops}
     require(len(indexed)==len(ops)==len(expected) and set(indexed)==set(expected) and
-            all(valid_path(op) and op.Name in entries and
-                abs(op.GetToolpathCuttingLength()-entries[op.Name]['length'])<.0001 for op in ops),
+            all(valid_path(op) and op.Name==labels.get(k,k) and k in entries and
+                abs(op.GetToolpathCuttingLength()-entries[k]['length'])<.0001 for k,op in indexed.items()),
             '当前刀路状态或长度已变，请重新检查')
+    if info.get('stations'):
+        import NXOpen
+        stations.confirm(part,NXOpen,ops,info)
     if action=='show_current':
         for name in expected:session.CAMSession.PathDisplay.ShowToolPath(indexed[name])
         return ['已显示本批 %d 道刀路 · 可在程序顺序中点选单道回放'%len(ops)]

@@ -177,17 +177,20 @@ def preview(plan,g):
             ('来源','P4 · NX 型腔铣、特征钻孔及铣孔 · 模拟装夹，未放行')]
 
 
-def run(part,nx,r,folder,rows,result,g):
-    import WorkbenchP4 as p4
-    import WorkbenchP4Recheck as qc,WorkbenchRecut as rest
-    rough,finish=cutters(r,g)
-    result['profile']=g
-    result['fixture']=dict(model='virtual_test_plate',gap_mm=6.)
-    import WorkbenchCatalogCutters as cat
+_PRIMARY=((Z,'TOP'),(Y,'WEB'))
+_REST=((NX,'REST_LEFT'),(X,'REST_RIGHT'))
+
+
+def _targets(rows,rough):
+    """Finalize private P4 rows once, before either preview or NX execution."""
+    import WorkbenchCatalogCutters as cat,WorkbenchStations as stations
     drills=[]
     large=[]
     for row in rows:
         seg,=row['segments']
+        support=Y if row['kind']=='radial_through_bore' else Z
+        require(stations.direction(seg['axis'])==support and stations.direction(seg.get('backing',support))==support,
+                '支架孔轴或支承方向与预定装夹不符')
         if row['kind']=='radial_through_bore' and seg['diameter']>2*rough['dimensions_mm']['D']:
             large.append(row)
             continue
@@ -195,6 +198,9 @@ def run(part,nx,r,folder,rows,result,g):
                 '孔工艺序列与固定轴方案不符')
         for job in row['native']:
             target,=job['targets']
+            drill=target['segment']
+            require(stations.direction(drill['axis'])==support and stations.direction(drill.get('backing',support))==support,
+                    '支架钻孔方向与当前装夹不符')
             if row['kind']=='radial_through_bore':
                 if job['stage']['subtype']=='SPOT_DRILLING':
                     target['tool']=cat.spec('9007230040000')
@@ -206,6 +212,80 @@ def run(part,nx,r,folder,rows,result,g):
                 target['segment']['depth']+=.15
             require(tool['dimensions_mm']['FL']>target['segment']['depth']+.22,'钻头刃长不足')
             drills.append((row,job,tool,target['segment']))
+    return drills,large
+
+
+def _groups(drills,large):
+    ordered=sorted(drills,key=lambda e:(e[1]['index'],e[2]['selected_id'],e[3]['center']))
+    for axis,area in _PRIMARY:
+        bores=[('SRC_BORE_R%d'%i,row) for i,row in enumerate(large,1)] if axis==Y else []
+        yield axis,area,bores,[v for v in ordered if tuple(v[3]['axis'])==axis]
+
+
+def detailed_preview(plan,g,names,*,part=None,preflight=None):
+    """Use the same P4 recipes, tools and program order without registering templates in NX."""
+    from copy import deepcopy
+    import WorkbenchP4 as p4,WorkbenchOriginal as original,WorkbenchMachine as machine
+    import WorkbenchLabels as labels
+    from WorkbenchFixedReport import REGIONS,setup_label
+    trial=deepcopy(plan)
+    lookup=trial['process_lookup']
+    rows=p4.build(trial)
+    expected=[i['feature_id'] for i in lookup['items'] if i['level']!='REF']
+    require(expected and [v['feature_id'] for v in rows]==expected and len(set(expected))==len(expected),
+            '支架孔工序与特征清单不符')
+    context=lookup.get('context',{})
+    if 'machine' in context:
+        machine.validate(context,[v['axis'] for v in rows])
+        machine.validate(context,[Y,X,NX])
+    original.prepare(trial,rows)
+    rough,finish=cutters(trial,g)
+    drills,large=_targets(rows,rough)
+    if preflight is not None:
+        import WorkbenchBracketPreflight as bp
+        preflight.update(bp.project(part,trial,rough,finish,drills,large))
+    groups=[]
+    entries=[]
+    def add(key,tool,detail,**attrs):
+        entries.append(dict(name=key,**attrs))
+        group.append((key,' · '.join((key,tool['name'],detail))))
+    def hole(row,seg):
+        return 'P4 · %s · Ø%g · 深 %g mm'%(row['feature_id'],seg['diameter'],seg['depth'])
+    for axis,area,bores,jobs in _groups(drills,large):
+        group=[]
+        groups.append((axis,setup_label(axis)+(' · 首装' if axis==Z else ' · 另装，重新找正'),group))
+        add('SRC_'+area,rough,REGIONS[area]+' · '+labels.mill_preview('rough'),region=REGIONS[area])
+        for key,row in bores:
+            direct=labels.hole_origin(dict(template='hole_making',subtype='HOLE_MILLING'),preview=True)
+            add(key,finish,hole(row,row['segments'][0])+' · '+direct,region='螺旋铣孔')
+        for row,job,tool,seg in jobs:
+            detail=hole(row,seg)
+            source=labels.drill_preview(job['stage'])
+            add(job['name'],tool,detail+(' · '+source if source else ''),stage=job['stage'])
+    for axis,area in _REST:
+        group=[]
+        note=setup_label(axis)+' · 按双档余量决定是否追加，最终编号按实际装夹顺序'
+        if axis==X:note+=' · 未追加左侧时为 '+names.station(3,X)
+        groups.append((axis,note,group))
+        add('SRC_'+area,finish,'按余量决定 · '+REGIONS[area]+' · '+labels.mill_preview('rough'),region=REGIONS[area])
+    titles=names.legacy_operations(entries)
+    display=[]
+    for i,(axis,note,group) in enumerate(groups,1):
+        display.append((names.station(i,axis),note))
+        display.extend((titles[key],detail) for key,detail in group)
+    return titles,display
+
+
+def run(part,nx,r,folder,rows,result,g):
+    import WorkbenchP4 as p4,WorkbenchStations as stations
+    import WorkbenchP4Recheck as qc,WorkbenchRecut as rest
+    rough,finish=cutters(r,g)
+    result['profile']=g
+    result['fixture']=dict(model='virtual_test_plate',gap_mm=6.)
+    drills,large=_targets(rows,rough)
+    import WorkbenchBracketPreflight as bp, WorkbenchRegionPlan as schedule
+    pre=bp.project(part,r,rough,finish,drills,large)
+    schedule.seal(pre,folder,result)
     drill_tools=[dict(kind='tool',tools=[u[2]]) for u in drills]
     ctx=p4.context(part,nx,r,[dict(kind='tool',tools=[rough,finish])]+drill_tools,'SRC')
     require(not ctx.get('unavailable'),'来源刀具创建失败 · '+str(ctx.get('unavailable','')))
@@ -217,16 +297,24 @@ def run(part,nx,r,folder,rows,result,g):
         (folder/'stages.json').write_text(json.dumps(result,ensure_ascii=False),'utf8')
     import WorkbenchNativeDrill as native, WorkbenchOriginal as original
     import WorkbenchRegions as regions, WorkbenchPassages
-    ctx.update(region_schedule=True)
-    axes=[Z,Y]
+    # Bind through cylinders before loading operation templates. Reusing
+    # NX CAM features avoids a second scan following deleted preview tags.
+    import WorkbenchMultiside as multi
+    cylinder_rows=multi.through_segments(drills+[(row,None,None,row['segments'][0]) for row in large])
+    bound=regions.indexed_features(part,ctx['body'].Tag,cylinder_rows,nx)
+    require(set(bound)=={row['segments'][0]['face_tag'] for row in cylinder_rows},
+            '支架通孔缺少唯一加工特征')
+    ctx.update(region_schedule=True,bound_bores=bound)
+    axes=[axis for axis,_ in _PRIMARY]
     result['regions']=dict(axes=axes,slots=[])
+    schedule.bind_guard(ctx,nx,r,result,folder,pre)
     guards={Z:ctx['fixtures'][0]}
-    for axis in axes:
+    for axis,area,bores,jobs in _groups(drills,large):
         if axis not in guards:
             guards[axis]=qc.direction_guard(part,nx,ctx['body'],axis)
         guard=guards[axis]
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name='SIDE_'+str(len(ops))))
-        local=dict(local,fixtures=[guard])
+        local=dict(local,fixtures=[guard],program=stations.select(ctx,nx,axis),oriented_guard=True)
         def keep(op,tool,ev):
             ev.update(tool=tool['selected_id'],guard_tag=int(guard.Tag),axis=axis)
             flush()
@@ -241,20 +329,25 @@ def run(part,nx,r,folder,rows,result,g):
             flush()
             row=dict(axis=axis,feature_id=name,rule='FLANGE',face_tags=tags)
             keep(p4.bind(local,nx,row,tool,ev['name'],mode),tool,ev)
-        mill({Y:'WEB',Z:'TOP'}[axis],rough,'rough',[])
-        if axis==Y:
-            for i,row in enumerate(large,1):
-                seg,=row['segments']
-                ev=dict(name='SRC_BORE_R%d'%i,segment=seg,region='螺旋铣孔')
-                row.update(tools=[finish],stages=[],native=[dict(stage=dict(subtype='HOLE_MILLING'),attempts=[ev],status='CHECKED')])
-                keep(p4.bind_hole(local,nx,row,finish,ev['name'],seg),finish,ev)
-                row['status']='PATH'
-        for row,job,t,seg in sorted(drills,key=lambda e:(e[1]['index'],e[2]['selected_id'],e[3]['center'])):
-            if tuple(seg['axis'])!=axis:continue
+        mill(area,rough,'rough',[])
+        for key,row in bores:
+            seg,=row['segments']
+            stage=dict(template='hole_making',subtype='HOLE_MILLING',title='定轴铣通孔',nx_subtype=True)
+            ev=dict(name=key,index=1,stage=stage,segment=seg,region='螺旋铣孔')
+            job=dict(name=key,index=1,stage=stage,attempts=[ev],status='PLANNED')
+            row.update(tools=[finish],stages=[],native=[job])
+            keep(p4.bind_hole(dict(local,radial_trial=True),nx,row,finish,key,seg),finish,ev)
+            job['status']='CHECKED'
+            row['status']='PATH'
+        for row,job,t,seg in jobs:
             ev=dict(name=job['name'],stage=job['stage'],index=job['index'])
             job['attempts'].append(ev)
             flush()
-            op=native.make(ctx,nx,row,t,ev,seg)
+            # Reuse the selected support, guard and MCS. Reorienting the
+            # initial context would put a +Y drill back in the +Z program.
+            op=native.make(local,nx,row,t,ev,seg,prepared_axis=axis)
+            require(op.GetParent(nx.CAM.CAMSetup.View.ProgramOrder).Tag==local['program'].Tag,
+                    '支架钻孔工序未进入当前装夹')
             keep(op,t,ev)
             cls=folder/(op.Name+'_0.cls')
             ctx['setup'].OutputClsf([op],'CLSF_STANDARD',str(cls),nx.CAM.CAMSetup.OutputUnits.Metric)
@@ -274,14 +367,14 @@ def run(part,nx,r,folder,rows,result,g):
             not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before),
             '原生检查或双档材料对照未通过，停止补加工')
     seen={int(k)for s in before for k,f in s['faces'].items() if f['stock']}
-    for axis,name in ((NX,'REST_LEFT'),(X,'REST_RIGHT')):
+    for axis,name in _REST:
         tags=[f['tag'] for f in ctx['info'].values() if f['tag'] in seen and f['uf_type']==22
               and dot(f['normal'],axis)>.999999]
         if not tags:continue
         axes.append(axis)
         guard=qc.direction_guard(part,nx,ctx['body'],axis)
         local=original.orient(ctx,nx,dict(axis=axis,local_origin=ctx['cfg']['mcs_origin']),dict(name=name))
-        local=dict(local,fixtures=[guard])
+        local=dict(local,fixtures=[guard],program=stations.select(ctx,nx,axis))
         mill(name,finish,'rough',tags)
     result['retained_repair_count']=len(ops)-len(result['original_operations'])
     if result['retained_repair_count']:
@@ -292,9 +385,13 @@ def run(part,nx,r,folder,rows,result,g):
     after=regions.scans(folder,result,last,ctx)
     result['passages']=WorkbenchPassages.verify(folder,last,result)
     clear=not any(v['stock'] or v['missing'] or v['boundary_or_nonmanifold_edges'] for v in after)
-    result['planar_recut']=dict(status='clear' if clear else 'review',reason='台肩材料复核完成' if clear else '台肩或材料待复核',
+    result['planar_recut']=dict(version=1,status='clear' if clear else 'review',reason='台肩材料复核完成' if clear else '台肩或材料待复核',
                                 initial=[v['stock'] for v in before],final=[v['stock'] for v in after])
     regions.stamp(ctx,nx,result,ops)
+    # Collect only diagnostic checkpoints. A read failure leaves the surface
+    # links open for review and must not start a second toolpath calculation.
+    import WorkbenchCutWitness as witness
+    witness.collect(folder,result,ops)
     result['status']='REVIEW'
     flush()
     return result,ops

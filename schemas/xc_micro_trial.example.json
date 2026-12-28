@@ -1,0 +1,155 @@
+{
+  "allowed": true,
+  "simulation_only": true,
+  "production_release": false,
+  "errors": [],
+  "review": [
+    "DEMO_MICRO · 未提供参数 depth",
+    "DEMO_MICRO · 缺工件材料牌号，不能仅凭刀径确定切削参数",
+    "DEMO_MICRO · 冷却与排屑条件未确认",
+    "DEMO_MICRO · 碰撞检查未启用或结果未知，需复核刀柄与夹具",
+    "DEMO_MICRO · 实际悬伸与夹持长度未验证",
+    "DEMO_MICRO · 未提供完整机床转速及进给上限",
+    "DEMO_MICRO · 仅比较该规格已核表列，非刀具极限。需实测微刀跳动、悬伸及排屑",
+    "DEMO_MICRO · MSE230 Ø0.2 仅按明确开槽或铝合金侧铣工况匹配",
+    "DEMO_MICRO · 未取得适用的型号、材料与工况组合，不推定通用转速或进给",
+    "DEMO_MICRO · 未核实现场实刀、刀柄及装夹，目录几何仅供试算",
+    "DEMO_MICRO · 实际刀具总成最高转速待核",
+    "DEMO_MICRO · 此工序采用仿真对照参数，不可用作生产设定",
+    "DEMO_MICRO · 条件工序，是否执行取决于前道 IPW 余料",
+    "DEMO_MICRO · 未知材料，假设 S50C 开槽 · 08-00100-00020 · 等比试算 8.00% · 未核实装夹与排屑，禁止上机"
+  ],
+  "items": [
+    {
+      "record": {
+        "name": "DEMO_MICRO",
+        "subtype": "CAVITY_MILL",
+        "tool": "NS_MSE230_D02",
+        "tool_id": "catalog:08-00100-00020:9f392fd4fd6d58e3ad18f621de25165f46af7399895102c5f32909cb8200644f",
+        "kind": "micro",
+        "d": 0.2,
+        "fl": 0.4,
+        "length": 45,
+        "radius": 0,
+        "flutes": 2,
+        "point_angle": null,
+        "conditional": true,
+        "rpm": 4000,
+        "feed": 3.2,
+        "approach_feed": 0.8,
+        "retract_feed": 3.2,
+        "stepdown": 0.01,
+        "stepover": 0.07,
+        "allowance": 0,
+        "tolerance": 0.001,
+        "ramp_deg": 1,
+        "trial_rates": true,
+        "engage_feed": 0.8,
+        "step_feed": 3.2,
+        "departure_feed": 3.2
+      },
+      "conditional": true,
+      "assessment": {
+        "errors": [],
+        "review": [
+          "未提供参数 depth",
+          "缺工件材料牌号，不能仅凭刀径确定切削参数",
+          "冷却与排屑条件未确认",
+          "碰撞检查未启用或结果未知，需复核刀柄与夹具",
+          "实际悬伸与夹持长度未验证",
+          "未提供完整机床转速及进给上限",
+          "仅比较该规格已核表列，非刀具极限。需实测微刀跳动、悬伸及排屑",
+          "MSE230 Ø0.2 仅按明确开槽或铝合金侧铣工况匹配",
+          "未取得适用的型号、材料与工况组合，不推定通用转速或进给",
+          "未核实现场实刀、刀柄及装夹，目录几何仅供试算",
+          "实际刀具总成最高转速待核",
+          "此工序采用仿真对照参数，不可用作生产设定",
+          "条件工序，是否执行取决于前道 IPW 余料",
+          "未知材料，假设 S50C 开槽 · 08-00100-00020 · 等比试算 8.00% · 未核实装夹与排屑，禁止上机"
+        ],
+        "derived": {
+          "fn_mm_rev": 0.0008,
+          "fz_mm_tooth": 0.0004,
+          "vc_m_min": 2.5132741228718345,
+          "ap_d": 0.049999999999999996,
+          "ae_d": 0.35000000000000003,
+          "fl_d": 2
+        },
+        "sources": [
+          "https://cdn.sandvik.coromant.com/files/sitecollectiondocuments/services/metal-cutting-e-learning/formulas-and-definitions/formulas-and-deinitions-for-milling-metric-enu.pdf#page=1",
+          "https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2408_1_EN.pdf#page=109",
+          "https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2408_1_EN.pdf#page=110"
+        ],
+        "ranges": {
+          "d": "刃径 D > 0 mm",
+          "radius": "刀尖半径 0 至 D/2 mm",
+          "length": "总长 L > 0 mm",
+          "fl": "刃长 FL > 0 且 ≤ L mm",
+          "flutes": "有效刃数为正整数",
+          "rpm": "该型号已核各工况 S 最高参考 50000 r/min，不能拼配",
+          "feed": "该型号已核各工况 F 最高参考 90 mm/min，不能拼配",
+          "approach_feed": "进刀进给 > 0 mm/min，依赖进刀方式和材料接触",
+          "retract_feed": "退刀进给 > 0 mm/min，需核对退刀路径",
+          "stepdown": "该型号已核各工况 ap 最高参考 0.3 mm，不能拼配",
+          "stepover": "横向步距 > 0 mm，实际切宽 ae 取决于前道余料",
+          "allowance": "余量 mm，负值需设计依据，精加工按图纸复核",
+          "tolerance": "刀路公差 > 0 mm，需在尺寸与表面误差预算内",
+          "depth": "加工深度 > 0 mm，按有效长、毛坯和夹持复核",
+          "ramp_deg": "坡角 0 至 90°，直插须另证，允许坡角按刀型",
+          "pitch": "螺距 > 0 mm，攻丝每转进给等于导程",
+          "helix_diameter": "刀心轨道直径 > 0 mm，非成孔直径",
+          "vc_m_min": "名义圆周速度 m/min，按有效直径、材料及刀型",
+          "fn_mm_rev": "每转进给 mm/rev，按刀具和材料",
+          "fz_mm_tooth": "该型号已核各工况 fz 最高参考 0.0009 mm/齿，不能拼配",
+          "coolant": "核对供液方式、材料和内冷要求",
+          "collision_check": "需启用并核对刀柄、夹具及机床结果"
+        },
+        "recommendation": null,
+        "production_release": false
+      },
+      "micro_trial": {
+        "hypothetical": true,
+        "reference_material": "S50C",
+        "reference_mode": "SLOTTING",
+        "reference": {
+          "code": "08-00100-00020",
+          "rpm": 50000,
+          "feed_mm_min": [
+            40,
+            40
+          ],
+          "fz_mm_tooth": 0.0004,
+          "ap_mm": 0.01,
+          "ae_mm": 0.2
+        },
+        "sources": [
+          "https://cdn.sandvik.coromant.com/files/sitecollectiondocuments/services/metal-cutting-e-learning/formulas-and-definitions/formulas-and-deinitions-for-milling-metric-enu.pdf#page=1",
+          "https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2408_1_EN.pdf#page=109",
+          "https://www.ns-tool.com/en/download/pdf/CATALOG_Vol21_2408_1_EN.pdf#page=110"
+        ],
+        "simulation_only": true,
+        "production_release": false,
+        "request": {
+          "rpm": 4000,
+          "feed": 400,
+          "approach_feed": 400,
+          "retract_feed": 400,
+          "stepdown": 0.03,
+          "stepover": 0.07,
+          "engage_feed": 100
+        },
+        "reference_ratio": 0.08,
+        "input_errors": [
+          "08-00100-00020 超出已核对照，不可放行（fz 0.05 > 0.0009 mm/齿，F 400 > 90 mm/min）"
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "conditional": 1,
+    "errors": 0,
+    "review": 1,
+    "references": 0
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "production_release": false,
+  "part": "SYNTHETIC_RADIAL",
+  "operations": [
+    {
+      "id": "SRC_BORE_R1",
+      "label": "HELIXBORE（螺旋铣孔）",
+      "record": {
+        "name": "SRC_BORE_R1",
+        "d": 12,
+        "kind": "flat",
+        "subtype": "HOLE_MILLING",
+        "builder": "CylinderMillingBuilder",
+        "hole_diameter": 38.1,
+        "helix_diameter": 7.8,
+        "stepdown": 1,
+        "stepover": 4,
+        "ramp_deg": 0.9351894
+      },
+      "native": [],
+      "unresolved": [],
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": [
+          "演示一层螺旋与整圈，未核对实刀、实际切宽或机床。"
+        ],
+        "sources": [],
+        "ranges": {},
+        "derived": {},
+        "recommendation": null
+      },
+      "bracket_helix": {
+        "layers": 1,
+        "closed_orbits": 1,
+        "radius_mm": 3.9,
+        "layer_drops_mm": [
+          0.95
+        ],
+        "max_layer_mm": 0.95,
+        "turns": [
+          2.375
+        ],
+        "pitch_mm": [
+          0.4
+        ],
+        "max_pitch_mm": 0.4,
+        "angles_deg": [
+          0.9351894
+        ],
+        "max_ramp_deg": 0.9351894,
+        "radial_stepover_verified": false,
+        "requires_ipw": true
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "errors": 0,
+    "review": 1,
+    "references": 0,
+    "native": 0,
+    "unread": 0
+  }
+}

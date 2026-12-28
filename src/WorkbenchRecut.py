@@ -137,6 +137,9 @@ def recut(ctx,nx,folder,state,ops,plan,tools,flush,*,whole=False):
     if not all(gate(q,scope(plan))for q in before):
         info['reason']='精细复核检出疑似缺料或异常边'
         return
+    if not whole and not state['rows'] and state.get('csv_frame'):
+        from WorkbenchCsvFrame import finish_bound_pocket
+        if finish_bound_pocket(ctx,nx,folder,state,ops,plan,flush,before):return
     if not any(v['associated']for v in info['before']):
         info.update(status='clear',reason='原工序在两档采样下均未检出计划面残料')
         return
@@ -244,6 +247,21 @@ def final_mesh(base):
     if not stages or stages!=list(DENSE[:len(stages)]):raise ValueError('细化复核记录不完整')
     return stages[-1]
 
+def require_distinct(sessions):
+    # Compare the exported file and ordered native coordinates separately.
+    # Different digests alone do not prove stock quality or physical accuracy.
+    import re
+    rows = list(sessions.values())
+    checks = [([item['mesh'] for item in rows], key) for key in ('file_sha256','triangle_sha256')]
+    if any('triangle_multiset_sha256' in row for row in rows):
+        checks.append((rows, 'triangle_multiset_sha256'))
+    for records, key in checks:
+        digests = {r[key].lower() for r in records if isinstance(r.get(key), str)}
+        if (len(rows) < 2 or len(digests) != len(rows) or
+                not all(re.fullmatch('[0-9a-f]{64}', value) for value in digests)):
+            raise ValueError('无法区分两份原生网格，保留各档回执并停止验收')
+
+
 def verdict(folder,plan,record,receipt):
     """Report success only for the exact scoped faces, never a global CAM release."""
     import WorkbenchP4Audit as audit,WorkbenchSpindle as spindle
@@ -276,9 +294,13 @@ def verdict(folder,plan,record,receipt):
         check(sha(folder/'samples.json')==sha(base/'samples.json'),'测点发生变化')
         before=info['before']
         last=final_mesh(base)
+        sessions={}
         for stage in ('uniform_after',)+DENSE[:DENSE.index(last)+1]:
             path=base/stage
             first=read(path/'comparison.json')
+            if stage in ('uniform_after',last):
+                sessions[stage]=read(path/'material.json')
+                check(sessions[stage]['mesh']['file_sha256']==first['mesh_sha256'],'网格与材料回执不一致')
             check(sha(path/'final_ipw.json')==first['mesh_sha256'],'材料网格版本不同')
             check(sha(base/(stage+'.cls'))==sha(base/(stage+'_end.cls'))==receipt['clsf'],'复查前后刀位变化')
             for i,scan in enumerate([first,fine(base,stage,first)]):
@@ -292,6 +314,7 @@ def verdict(folder,plan,record,receipt):
                 check(scan['faces'].keys()==initial['faces'].keys() and all(
                     v['count']==initial['faces'][t]['count'] and
                     (t in tags or v['stock']==initial['faces'][t]['stock']) for t,v in scan['faces'].items()),'范围外测点发生变化')
+        require_distinct(sessions)
         return True,'平面范围复查通过'
     except Exception as exc:
         return False,'平面范围待复核 · '+str(exc)[:150]

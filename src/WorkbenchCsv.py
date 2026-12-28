@@ -3,7 +3,7 @@
 A form or operation can exist in NX before a feature-specific path is possible.
 Keep those states separate, including when the selected drill cannot reach.
 """
-import hashlib,json,math,re
+import csv,hashlib,json,math,re
 from pathlib import Path
 
 MANIFEST_SHA='997527d58b66cf4c2faf96b748df9361dd6b185a1359df4e3885c0cf15bba644'
@@ -11,17 +11,87 @@ MANIFEST_SHA='997527d58b66cf4c2faf96b748df9361dd6b185a1359df4e3885c0cf15bba644'
 def digest(buf):
     return hashlib.sha256(buf).hexdigest()
 
+def _columns(table):
+    if 'blocks' in table and table.get('domain')!='frame':
+        from xc_hole_strategy import FIELDS17,FIELDS19,FIELDS22
+        return {1:FIELDS17,3:FIELDS19,4:FIELDS22}[table['version']]
+    if table.get('source_version')==6:
+        from xc_frame_source_program import V6_FIELDS
+        return V6_FIELDS
+    from xc_ms_strategy import FIELDS
+    return FIELDS
+
 def validate_rows(meta,table,raw):
-    if digest(raw)!=meta['sha256']:raise ValueError('工艺文件已变化 '+meta['name'])
+    name=str(meta.get('name') or meta.get('path',''))
+    h=meta['sha256']
+    if digest(raw)!=h or table['source']['sha256']!=h:raise ValueError('工艺文件已变化 '+name)
     lines=raw.splitlines()
+    fields=_columns(table)
     rows={}
+    # Equal operation text is common, even within a single file. The block
+    # and physical line remain part of the identity after parsing.
+    groups={}
+    for block in table.get('blocks',[]):
+        src=block['source'];n=src['line']
+        if (type(n)!=int or not 1<=n<=len(lines) or src['sha256']!=h
+                or block['id']!=h+':'+str(n) or n in groups):
+            raise ValueError('配置块与原表不符 '+name+' '+str(n))
+        groups[n]=[]
+    last=0
     for row in table['rows']:
         q=row['source'];n=q['line']
-        if (type(n)!=int or n in rows or n<1 or n>len(lines) or q['sha256']!=meta['sha256']
-                or digest(lines[n-1])!=q['row_sha256']):
-            raise ValueError('原工序与文件行不符 '+meta['name']+' '+str(n))
+        parent=q.get('block_line')
+        prefix=h if parent is None else h+':'+str(parent)
+        if (type(n)!=int or not last<n<=len(lines) or q['sha256']!=h
+                or digest(lines[n-1])!=q.get('row_sha256') or row['id']!=prefix+':'+str(n)
+                or row.get('raw_line')!=lines[n-1].decode('gb18030')):
+            raise ValueError('原工序与文件行不符 '+name+' '+str(n))
+        if 'extra_cells' in row:
+            # V4 exterior has its own byte-trimming convention.
+            from xc_shape_source_program import _trim
+            cells=[_trim(v).decode('gb18030') for v in lines[n-1].split(b',')]
+        else:
+            cells=next(csv.reader([row['raw_line']],strict=True))
+        if (cells!=row['cells'] or len(cells)<len(fields) or dict(zip(fields,cells))!=row['fields']
+                or cells[len(fields):]!=row.get('extra_cells',[])):
+            raise ValueError('原工序参数与文件行不符 '+name+' '+str(n))
+        if 'blocks' in table:
+            if (type(parent)!=int or parent not in groups or parent>=n or row.get('block_id')!=prefix):
+                raise ValueError('原工序与配置块不符 '+name+' '+str(n))
+            groups[parent].append(n)
+        elif parent is not None or row.get('block_id') is not None:
+            raise ValueError('外形工序不应附加配置块 '+name+' '+str(n))
         rows[n]=row
+        last=n
+    for block in table.get('blocks',[]):
+        n=block['source']['line']
+        if groups[n]!=block['row_lines']:
+            raise ValueError('配置块工序缺失或错序 '+name+' '+str(n))
     return rows
+
+def validate_chain(role,table,line,preview,*,kind=None):
+    """Check one indivisible source chain before tool selection or ranking."""
+    numbers=[r.get('line') for r in preview]
+    if type(line)!=int or not numbers or any(type(n)!=int for n in numbers):
+        raise ValueError('原工序行号缺失或无效')
+    if role=='shape':
+        # A color-selected surface can stand alone. Exterior joins must keep
+        # every ordinary row and either all the selectors or none of them.
+        outer=[];selectors=[]
+        for row in table['rows']:
+            f=row['fields']
+            target=selectors if f['process_type']=='605' or f['face_color'] or f['face_attribute'] else outer
+            target.append(row['source']['line'])
+        if kind=='exterior':
+            valid=bool(outer) and line==numbers[0] and numbers in (outer,sorted(outer+selectors))
+        else:
+            valid=numbers==[line] and line in selectors
+    else:
+        block=next((b for b in table['blocks'] if b['source']['line']==line),None)
+        valid=block and numbers==block['row_lines'] and (role!='hole' or block['segments'])
+    if not valid:
+        raise ValueError('原表第 %d 行工序链缺失、跨块或错序，需重新匹配'%line)
+    if role!='shape':return block
 
 def native_map():
     path=Path(__file__).with_name('WorkbenchCsvTypes.json')
@@ -128,9 +198,16 @@ def sized_drill(row,dim,selected,profile):
 
 def bind(stage,source,row,native,db,role,dimensions,selected,profile,flags):
     f=row['fields'];meta=row['source']
-    if (meta['line']!=source['line'] or source.get('row_sha256',meta['row_sha256'])!=meta['row_sha256']
-        or any(f[k]!=source[name] for k,name in [('name','name'),('template','template'),('subtype','subtype'),('tool_name','tool')])):
-        raise ValueError('工序预览与原表不符，第 %s 行'%source['line'])
+    if (type(source.get('line'))!=int or meta['line']!=source['line'] or source.get('id')!=row['id']
+        or source.get('row_sha256')!=meta['row_sha256'] or source.get('process_type')!=f['process_type']
+        or source.get('hole_segment')!=f.get('hole_segment')
+        or any('derived_from' in v or v.get('csv_sha256',meta['sha256'])!=meta['sha256']
+               or v.get('parameter_source',f)!=f for v in (source,stage,row))
+        or stage.get('row_sha256',meta['row_sha256'])!=meta['row_sha256']
+        or type(stage.get('line'))!=int or stage['line']!=meta['line']
+        or any(f[k]!=source.get(key) or f[k]!=stage.get('title' if key=='name' else key)
+               for k,key in [('name','name'),('template','template'),('subtype','subtype'),('tool_name','tool')])):
+        raise ValueError('工序预览与原表不符，第 %s 行'%meta['line'])
     k,sub=native_key(row)
     if (k,sub)!=(f['template'],f['subtype']):
         stage.update(original_native=[f['template'],f['subtype']],template=k,subtype=sub,

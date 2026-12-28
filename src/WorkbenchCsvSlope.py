@@ -89,13 +89,14 @@ def make(ctx,nx,item,a,ev):
             op.SetUserAttribute('XC_CSV_'+k,-1,v,nx.Update.Option.Now)
         with cc._core._builder(oc.CreateBuilder(op))as b:
             require(type(b).__name__==a['nx_builder']=='ZLevelMillingBuilder','原生等高工序不符')
-            ev.update(prior=read(b,op,nx),writes={},geom_tags=[tag])
+            ev.update(builder=type(b).__name__,prior=read(b,op,nx),writes={},geom_tags=[tag])
             mill.inherit_registers(b)
             cc._core._geometry_binding(b,'PartGeometry',[body])
             cc._core._geometry(b,'CutAreaGeometry',[ctx['faces'][tag]],0.,ctx['cfg']['surface_tolerance'])
             g=b.CheckGeometry;gs=g.CreateGeometrySet();gs.Selection.Add([fixture]);g.GeometryList.Append(gs)
             cc._core._commit(b)
         with cc._core._builder(oc.CreateBuilder(op))as b:
+            require(type(b).__name__==ev['builder'],'等高爬面提交后构造器变化')
             mill.check_registers(b,tool,nx)
             check_geo(b,body,fixture,tag)
             ev['actual']=read(b,op,nx)

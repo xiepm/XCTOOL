@@ -1,4 +1,8 @@
 """Per-preview source screening, equivalence proofs and deterministic plan comparison."""
+from contextvars import ContextVar
+from contextlib import contextmanager
+from copy import deepcopy
+import hashlib
 import math
 import re
 from pathlib import Path
@@ -68,13 +72,31 @@ def conflict(meta,ctx):
     if fix and ctx.get('fixture') and (not fix<=actual or actual-fix-{'胶'}):return '装夹条件不一致'
     return ''
 
+def _positive(value):
+    return type(value) in (float,int) and 0<value<1.e100 and math.isfinite(value)
+
+
+def _clearance(dim,d):
+    if (not _positive(d.get('depth_mm')) or d['depth_mm']>dim['FL']
+            or any(not _positive(d[k]) or dim['D']>=d[k] for k in ('opening_mm','width_mm') if k in d)):
+        raise ValueError('刃长或开口宽度不满足')
+
+
+def _same_source(selected,ref):
+    return (Path(selected['path']).resolve()==Path(ref['path']).resolve()
+            and selected['sha256']==ref['sha256']
+            and all(selected[k]==ref[k] for k in ('name','origin','selection_key','record_count','version')
+                    if k in selected))
+
+
 def fingerprint(lib,t):
     raw=lib.data['records'][t['index']]
     p=t['dimensions_mm']
     fields=t['fields']
     if (t['sourcekind']!='flat' or t['reasons'] or p['R']!=0
-        or raw['child_count']['value'] or not (p['D']>0 and p['L']>=p['FL']>0)
-        or fields['2B8']['value']<=0):raise ValueError('非独立平底刀或刃部数据不全')
+        or raw['child_count']['value'] or not all(_positive(p[k]) for k in ('D','L','FL'))
+        or p['L']<p['FL'] or not _positive(fields['2B8']['value'])):
+        raise ValueError('非独立平底刀或刃部数据不全')
     signature=[f['value'] for f in raw['integers_a']]
     geometry={k:fields[k]['value'] for k in ('1B0','1B8','1D0','268','2B0','2B8','248','250')}
     if not all(math.isfinite(v) for v in geometry.values()):raise ValueError('刀具尺寸无效')
@@ -95,11 +117,12 @@ def _role(lib,t):
 
 def catalog_key(lib,t):
     """Canonical cutter plus cutting-data identity. T/H/D registers are reassigned and read back by NX."""
-    import json,hashlib
+    import json
     rec=lib.data['records'][t['index']]
     dim=t['dimensions_mm']
     if t.get('reasons') or t.get('interpretation_units')!='mm':raise ValueError('原刀字段不完整')
-    if not (dim['D']>0 and dim['L']>=dim['FL']>0 and rec['fields_by_memory_offset']['2B8']['value']>0):
+    if (not all(_positive(dim[k]) for k in ('D','L','FL')) or dim['L']<dim['FL']
+            or not _positive(rec['fields_by_memory_offset']['2B8']['value'])):
         raise ValueError('刀径、刃数或刃长无效')
     if len(lib.named[t['name']])!=1:raise ValueError('刀具名称不唯一')
     if any(rec.get(k,{}).get('count',{}).get('value') for k in ('auxiliary_a','auxiliary_b')):
@@ -145,60 +168,317 @@ def prove(origin,target,name,donor):
     sig=catalog_key(origin.lib,src)
     if sig!=catalog_key(target.lib,t):raise ValueError('源刀与目标刀不等效')
     return dict(source=src['selected_id'],target=t['selected_id'],name=name,target_name=t['name'],
-                donor=donor,spec=sig,dimensions=t['dimensions_mm'])
+                donor=donor,spec=sig,dimensions=dict(t['dimensions_mm']))
 
-def check_pair(proof,source,name):
+def check_pair(proof,source,name,*,target=None):
     import WorkbenchXctool as xc,xc_part_process_config as cfg
-    if proof.get('source')!=source or proof.get('name')!=name:return False
     try:
-        libs={r['sha256']:r for r in xc.choices(cfg,'tool_library')}
-        target=libs[proof['target'].split(':')[0]]
+        if (proof.get('source')!=source or proof.get('name')!=name
+                or not all(type(v) in (int,float) for v in proof['dimensions'].values())):return False
+        if target is None:
+            # Historical receipts bind file content only. Never infer a physical
+            # source from such a receipt; the physical path supplies its own ref.
+            target=next(r for r in xc.choices(cfg,'tool_library')
+                        if r['sha256']==proof['target'].split(':')[0])
         mapping=CutterMap(cfg,target)
-        donor=libs[source.split(':')[0]]
-        return proof==mapping.transfer(donor['name'],name,donor['sha256'])
-    except (KeyError,OSError,TypeError,ValueError,IndexError,AttributeError):
+        return proof==mapping.transfer(proof['donor'],name,source.split(':')[0])
+    except (KeyError,OSError,TypeError,ValueError,IndexError,AttributeError,StopIteration):
         return False
 
 class CutterMap:
     def __init__(self,cfg,ref):
         self.cfg=cfg
-        self.ref=ref
+        self.ref=dict(ref)
         self.libs={}
         self.index=None
         self.matches={}
-    def library(self,name,digest=None):
+    def library(self,name,digest=None,*,selected=None):
         import WorkbenchCsvTools as ct,WorkbenchXctool as xc
         if self.index is None:
             self.index={}
             for r in xc.choices(self.cfg,'tool_library'):
-                self.index.setdefault(r['name'],{})[r['sha256']]=r
+                self.index.setdefault(r['name'],{}).setdefault(r['sha256'],[]).append(r)
         sources=self.index.get(name,{})
         if digest is None:
             if len(sources)!=1:raise ValueError('声明刀库不唯一或缺失')
             digest=next(iter(sources))
         if digest not in sources:raise ValueError('声明刀库哈希不符')
-        if digest not in self.libs:self.libs[digest]=Equivalents(ct.Library(sources[digest]))
-        return self.libs[digest]
-    def transfer(self,donor,name,digest=None):
-        key=(donor,name,digest)
+        refs=sources[digest]
+        if selected is not None:
+            refs=[r for r in refs if _same_source(selected,r)]
+            if len(refs)!=1:raise ValueError('所选刀库路径、来源或版本不符')
+        ref=refs[0]
+        path=Path(ref['path'])
+        if path not in self.libs:self.libs[path]=Equivalents(ct.Library(ref))
+        elif hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError('刀库内容已变化')
+        return self.libs[path]
+    def target(self):
+        return self.library(Path(self.ref['path']).stem,self.ref['sha256'],selected=self.ref)
+    def _pair(self,donor,name,digest):
+        target=self.target()
+        origin=self.library(donor,digest)
+        key=(origin.lib.path,name,target.lib.path)
         if key not in self.matches:
-            target=self.library(Path(self.ref['path']).stem,self.ref['sha256'])
-            self.matches[key]=prove(self.library(donor,digest),target,name,donor)
-        return self.matches[key]
+            self.matches[key]=prove(origin,target,name,donor)
+        return deepcopy(self.matches[key]),origin,target
+    def transfer(self,donor,name,digest=None):
+        return self._pair(donor,name,digest)[0]
     def bind(self,meta,name,d):
         import WorkbenchCsvPocket as pk
         import WorkbenchCsvFrame as frame
         if meta['role']!='frame' or meta['sha256'] not in frame.V9|frame.FRAME6:
             raise ValueError('此原表需专用刀具核验')
-        proof=self.transfer(meta['library'],name,pk.TABLES[meta['sha256']])
+        proof,origin,target=self._pair(meta['library'],name,pk.TABLES[meta['sha256']])
         # Native frame stage builder consumes only verified independent flat mills.
-        for key in ('source','target'):
-            lib=self.libs[proof[key][:64]].lib
+        for key,lib in (('source',origin.lib),('target',target.lib)):
             fingerprint(lib,lib.read_source(proof[key]))
-        dim=proof['dimensions']
-        if not 0<d['depth_mm']<=dim['FL'] or any(not dim['D']<d[k] for k in ('opening_mm','width_mm') if k in d):
-            raise ValueError('刃长或开口宽度不满足')
+        _clearance(proof['dimensions'],d)
         return proof
+
+
+# WorkbenchMatch calls choose() both during the initial search and when a
+# deferred whole-pocket chain becomes available. Keep the same evidence for
+# both calls, outside the serializable process_lookup and the simulation path.
+_physical_search=ContextVar('xc_physical_search',default=None)
+_physical_execution=ContextVar('xc_physical_execution',default=None)
+
+
+def execution_selection(explicit=None):
+    active=_physical_execution.get()
+    if active is not None and explicit is not None and active is not explicit:
+        raise ValueError('生成期间不能切换实刀证据')
+    return active if active is not None else explicit
+
+
+class RealSelection:
+    """Screen full CSV alternatives and recheck the final result before use.
+
+    operations maps (feature_id, CSV sha256, original line) to RealToolFit.
+    Each fit carries the same complete mounted-tool audit. No result can
+    authorize NC, other tool families or an unverified fallback recipe.
+    """
+    def __init__(self,cfg,ref,operations):
+        self.mapping=CutterMap(cfg,ref)
+        self.operations=operations
+        self.tables={}
+        self._frozen=None
+        self._schedule=None
+        self._tools=()
+
+    def _table(self,source):
+        import WorkbenchCsv as csv,WorkbenchMatch as match,WorkbenchCsvPocket as pk
+        digest=source['sha256']
+        if digest not in pk.TABLES:raise ValueError('此工艺表的实物逐刀核对待完成')
+        path=Path(source['path'])
+        raw=match.checked(source)
+        if digest not in self.tables:
+            import WorkbenchXctool as xc
+            if not any(_same_source(source,r) for r in xc.choices(self.mapping.cfg,'frame')):
+                raise ValueError('工艺表来源不符')
+            table=match.source_table('frame',source)
+            meta=dict(role='frame',name=path.stem,path=str(path),sha256=digest,
+                      library=table['bound_tool_library']['raw'])
+            self.tables[digest]=meta,csv.validate_rows(meta,table,raw)
+        meta,rows=self.tables[digest]
+        if Path(meta['path']).resolve()!=path.resolve():raise ValueError('原工艺表路径不符')
+        return meta,rows
+
+    def program(self,item,ctx):
+        import WorkbenchCsv as csv,WorkbenchCsvPocket as pk,WorkbenchCsvFrame as frame
+        from WorkbenchToolFit import Index,RealToolFit,stage_tools
+        if item['state']!='csv' or not item['stages'] or item['level'] not in ('P1','P2','P3'):
+            raise ValueError('未找到完整的实刀工序，禁止使用候选包络刀')
+        source=item['source']
+        meta,rows=self._table(source)
+        digest=source['sha256']
+        if (not ctx.get('material') or conflict(meta,ctx)
+                or [s['line'] for s in item['stages']]!=[n for n,r in rows.items()
+                    if r['source'].get('block_line')==source['line']]):
+            raise ValueError('工件材料、装夹或原表工序序列不符')
+        d=item['dimensions']
+        if not _positive(d.get('depth_mm')):raise ValueError('切深待核')
+        target=Index.from_catalog(self.mapping.target())
+        transfer=digest in frame.FRAME6|frame.V9 and meta['library']!=target.lib.ref['name']
+        if item.get('transfer_required',False) is not transfer:raise ValueError('跨库标记不符')
+        donor=None
+        if transfer:
+            donor=Index.from_catalog(self.mapping.library(meta['library'],pk.TABLES[digest]))
+        elif (pk.TABLES[digest]!=target.lib.ref['sha256'] or
+              (meta['library']!=target.lib.ref['name'] and not pk.selected_main(target.lib.ref,digest))):
+            raise ValueError('原表声明刀库与实际绑定不符')
+        native=csv.native_map()
+        results=[]
+        for stage in item['stages']:
+            line=stage['line']
+            row=rows[line]
+            f=row['fields']
+            key=csv.native_key(row)
+            if (type(line) is not int or stage['csv_sha256']!=digest or stage['row_sha256']!=row['source']['row_sha256']
+                    or stage['parameter_source']!=f or stage['tool']!=f['tool_name']
+                    or stage['process_type']!=f['process_type'] or (stage['template'],stage['subtype'])!=key
+                    or stage['unique_tool'] is not True or stage['nx_subtype'] is not True
+                    or stage['nx_builder']!=native[key]['builder']
+                    or stage['native_sha256']!=native[key]['sha256']):
+                raise ValueError('原表行、刀具或模板不符 '+str(line))
+            fit=self.operations.get((item['feature_id'],digest,line))
+            if not isinstance(fit,RealToolFit) or fit.tool_audit is None:
+                raise ValueError('缺少本工序的实刀、工况或刀号回读 '+str(line))
+            proof=stage.get('equivalent')
+            if (transfer and proof!=self.mapping.bind(meta,stage['tool'],d)) or (not transfer and proof is not None):
+                raise ValueError('跨库证据缺失或与原表不符 '+str(line))
+            tool=target.lib.read(proof['target_name'] if transfer else stage['tool'])
+            uid=tool['selected_id']
+            if not transfer:_clearance(tool['dimensions_mm'],d)
+            op=fit.operation
+            if (op.get('tool_id')!=uid or op.get('depth')!=d['depth_mm']
+                    or op.get('material','').strip().upper()!=ctx['material'].strip().upper()
+                    or (not transfer and digest not in frame.FRAME6|frame.V9 and uid!=pk.uid(stage))):
+                raise ValueError('目标刀具、材料或加工深度不符 '+str(line))
+            if (float(f['stepover'])!=-1. or float(f['bottom_offset']) not in (0.,-200.)):
+                raise ValueError('原表步距或底部偏移需专项核对 '+str(line))
+            status,note=target.check('frame',f,real_fit=fit,donor=donor,equivalent=proof)
+            if status!='named':raise ValueError('第 %d 行 %s'%(line,note))
+            results.append((uid,fit))
+        stage_tools([item],self.operations)
+        return results
+
+    @staticmethod
+    def _consistent(results):
+        if not results:raise ValueError('没有已核对的实刀工序')
+        audit=results[0][1].tool_audit
+        owners={}
+        mounts={}
+        stock=set()
+        limits=set()
+        for uid,fit in results:
+            physical=fit.machine['tools'][uid]
+            asset=physical['asset_id']
+            identity=(physical,fit.assemblies[uid])
+            stock.add(tuple(fit.operation.get(k) for k in ('hardness_hb','hardness_hrc','heat_treatment')))
+            limits.add(tuple(fit.machine.get(k) for k in ('rpm_max','feed_max')))
+            if (fit.tool_audit!=audit or owners.setdefault(asset,uid)!=uid
+                    or mounts.setdefault(uid,identity)!=identity):
+                raise ValueError('跨工序实物、装配或刀号回读不一致')
+        if len(stock)>1 or len(limits)>1:raise ValueError('跨工序硬度、热处理或机床上限不一致')
+
+    def _library(self,ref):
+        if not _same_source(ref,self.mapping.target().lib.ref):
+            raise ValueError('实刀核对与所选刀库不一致')
+
+    def _stage_evidence(self,rows):
+        """Preserve each full row and fit across geometric reordering, including optional audit fields."""
+        result={}
+        from WorkbenchToolFit import RealToolFit
+        for item in rows:
+            for stage in item['stages']:
+                key=item['feature_id'],stage['csv_sha256'],stage['line']
+                fit=self.operations.get(key)
+                if key in result or not isinstance(fit,RealToolFit):
+                    raise ValueError('实刀排程有重复行或缺失逐道实物证据')
+                result[key]=(stage,vars(fit))
+        return result
+
+    def verify(self,lookup):
+        """Re-read source bytes and all evidence after ranking and before execution."""
+        import WorkbenchCsvFrame as frame
+        self._library(lookup['tool_library'])
+        if lookup['units']!='mm':raise ValueError('需要公制工序')
+        rows=[item for item in lookup['items'] if item['state']!='reference' or item['stages']]
+        if not rows or list(map(id,frame.selection(lookup)))!=list(map(id,rows)):
+            reasons=[p['reason'] for r in rows for p in r.get('ranked_plans',[]) if not p['eligible']]
+            raise ValueError('无完整实刀方案，禁止回退到试算工序 '+' / '.join(reasons[:3]))
+        results=[pair for item in rows for pair in self.program(item,lookup['context'])]
+        self._consistent(results)
+        snapshot=dict(context=lookup['context'],
+                      regions=[(r['feature_id'],r['source'],r['dimensions'],r['face_tags']) for r in rows],
+                      evidence=self._stage_evidence(rows))
+        if self._frozen is not None and self._frozen!=snapshot:raise ValueError('实刀或工况已变化，请重新匹配')
+        self._frozen=deepcopy(snapshot)
+
+    def search(self,plan,bound,context):
+        import WorkbenchMatch as match
+        if _physical_search.get() is not None or execution_selection() is not None:
+            raise ValueError('不能在实刀选刀中更换检查条件')
+        if plan.get('workbench_binding',{}).get('resources',bound)!=bound:
+            raise ValueError('实刀核对与工件绑定资源不一致')
+        self._library(bound['tool_library'])
+        token=_physical_search.set(self)
+        try:
+            lookup=match.search(self.mapping.cfg,plan,bound,context)
+            self.verify(lookup)
+            return lookup
+        finally:
+            _physical_search.reset(token)
+
+    @staticmethod
+    def _order(rows):
+        return [(r['feature_id'],r['source']['sha256'],r['source']['line'],tuple(r['face_tags']),
+                 tuple((s['line'],s['row_sha256'],s.get('equivalent',{}).get('target',s['tool']))
+                       for s in r['stages'])) for r in rows]
+
+    @property
+    def tool_schedule(self):
+        """Validated per-operation evidence, never passed in place of a native readback."""
+        return self._tools
+
+    def verify_readbacks(self,plan,records):
+        """Replay a complete, ordered set of operation and cutter readbacks for one session."""
+        from WorkbenchToolFit import verify_stage_readbacks
+        self.verify_plan(plan)
+        verify_stage_readbacks(self.tool_schedule,records)
+
+    def _unique_alternate(self,item,analysis):
+        """Source order alone cannot disambiguate a physical alternate for a rounded floor."""
+        if item['level']!='P3' or item['kind'] not in ('rounded_rectangular_pocket','capsule_slot'):return
+        import WorkbenchMatch as match,xc_template_match as templates
+        source=item['source']
+        table=match.source_table('frame',source)
+        feature=dict(item['dimensions'],id=item['feature_id'],kind=item['kind'])
+        result=templates._frame_match(analysis,feature,table)
+        chosen=[b for b in result['blocks'] if b['source']['line']==source['line']]
+        if (len(chosen)!=1 or result['status']!='matched' or result['selected_block_id']!=chosen[0]['id']):
+            raise ValueError('备选原表与当前框槽识别结果不符')
+        # Strict catalogs already reject overlapping or unknown matches.
+        # The V6 source-order policy can still report a match in that case.
+        if table.get('source_version')!=6:return
+        if not result.get('face_matches'):raise ValueError('备选原表缺少逐面证据')
+        for face in result['face_matches']:
+            tier=[v for v in face['evaluations'] if v['conditional']==chosen[0]['conditional']
+                  and v['status']!='no_match']
+            if len(tier)!=1 or tier[0]['status']!='match' or tier[0]['block_id']!=chosen[0]['id']:
+                raise ValueError('备选原表存在多个适用块或未决条件，实刀用途待核')
+
+    def verify_plan(self,plan,*,preview=False):
+        """Freeze the actual optimized order separately from the CSV lookup order."""
+        import WorkbenchCsvFrame as frame
+        from WorkbenchToolFit import stage_tools
+        if self._frozen is None or (not preview and self._schedule is None):
+            raise ValueError('尚无已核对的实刀预览')
+        q=plan['process_lookup']
+        self._library(plan['workbench_binding']['resources']['tool_library'])
+        self.verify(q)
+        ordered=frame.ordered(plan)
+        selected=frame.selection(q)
+        if (not ordered or sorted(map(id,ordered))!=sorted(map(id,selected))
+                or len({r['feature_id'] for r in ordered})!=len(ordered)):
+            raise ValueError('实刀排程缺行、重复或更换了工序')
+        current=self._order(ordered)
+        for item in ordered:self._unique_alternate(item,plan['analysis'])
+        tools=stage_tools(ordered,self.operations)
+        if self._schedule is not None and (self._schedule!=current or self._tools!=tools):
+            raise ValueError('实刀排程已变化，请重新匹配')
+        self._schedule=current
+        self._tools=tools
+
+    @contextmanager
+    def execution(self,plan):
+        if _physical_execution.get() is not None:raise ValueError('已有实刀生成任务')
+        self.verify_plan(plan)
+        token=_physical_execution.set(self)
+        try:
+            yield
+        finally:
+            _physical_execution.reset(token)
 
 def metrics(candidate,meta,ctx,previous=None):
     """Transparent proxies. Inherited NX parameters remain unknown, never assumed zero."""
@@ -229,7 +509,16 @@ def metrics(candidate,meta,ctx,previous=None):
 def choose(options,ctx,previous=None):
     # Preserve explicit table priority. Rank only whole programs, never mix their rows.
     ranked=[]
+    screening=_physical_search.get() or execution_selection()
     for item,meta,ready,reason in options:
+        if ready and screening is not None:
+            try:
+                results=screening.program(item,ctx)
+                screening._consistent(results)
+                reason='实刀候选待原生验证 · '+' / '.join(fit.references(uid) for uid,fit in results)
+            except (KeyError,OSError,TypeError,ValueError,IndexError,AttributeError,OverflowError) as exc:
+                ready=False
+                reason='实刀待核 · '+str(exc)[:140]
         m=metrics(item,meta,ctx,previous)
         rest=m['final_allowance_mm']
         key=(not ready,item['level']=='P3',-m['material_fit'],-m['fixture_fit'],not m['finish'],
@@ -240,9 +529,14 @@ def choose(options,ctx,previous=None):
                   score=m,eligible=ready,reason=reason)
         ranked.append((key,item,note))
     ranked.sort(key=lambda r:r[0])
-    chosen=next((v for _,v,n in ranked if n['eligible'] or v['level']!='P3'),None)
+    chosen=next((v for _,v,n in ranked if n['eligible'] or (screening is None and v['level']!='P3')),None)
     for _,v,note in ranked:note['selected']=v is chosen
     return chosen,[n for _,v,n in ranked]
+
+def _table_title(plan):
+    import WorkbenchLabels as labels
+    return labels.resource(plan['table'], plan.get('sha256'))
+
 
 def report(lookup):
     for r in lookup.get('items',[]):
@@ -251,7 +545,7 @@ def report(lookup):
         for n in plans:
             v=n['score']
             yield ('选用' if n['selected'] else '候选' if n['eligible'] else '待核')+' · '+r['label'],(
-                '%s / %s L%d · %d 步 · 换刀 %d · 等效 %d · %s'%(n['table'],n['block'],n['line'],
+                '%s / %s L%d · %d 步 · 换刀 %d · 等效 %d · %s'%(_table_title(n),n['block'],n['line'],
                 len(n['lines']),v['changes'],v['transfers'],n['reason']))
 
 def rear(state):
@@ -259,6 +553,16 @@ def rear(state):
 
 def optimize_chains(rows,faces):
     """Reorder only disjoint vertical, flat-bottom chains with a fixed entry and exit."""
+    ordered=_optimize_chains(rows,faces)
+    review=execution_selection()
+    if review is not None:
+        if (review._order(ordered)!=review._schedule
+                or review._stage_evidence(ordered)!=review._frozen['evidence']):
+            raise ValueError('生成时的原表排程与实刀预览不一致')
+    return ordered
+
+
+def _optimize_chains(rows,faces):
     import itertools
     from WorkbenchCsvFrame import V9,FRAME6
     if not 4<=len(rows)<=8 or len({r['level'] for r in rows})!=1:return rows
@@ -301,7 +605,7 @@ def html(lookup):
             tools=' → '.join(t if t not in target else t+'（等效 '+target[t]+'）' for t in v['tools'])
             status='选用' if v['selected'] else '候选' if v['eligible'] else '待核'
             stock=s['final_allowance_mm']
-            text=[r['label']+' · '+str(r['feature_id']),status,v['table']+' / '+v['block']+' L'+str(v['line']),
+            text=[r['label']+' · '+str(r['feature_id']),status,_table_title(v)+' / '+v['block']+' L'+str(v['line']),
                   tools,'有' if s['finish'] else '未标注','继承或未知' if stock is None else '%g'%stock,
                   str(s['min_passes']),str(s['changes']),v['reason']]
             rows.append('<tr>'+''.join('<td>'+escape(k)+'</td>'for k in text)+'</tr>')

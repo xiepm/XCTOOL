@@ -1,0 +1,89 @@
+{
+  "production_release": false,
+  "operations": [
+    "SRC_FRONT",
+    "FINISH_FRONT",
+    "SRC_DR_001_1",
+    "SRC_DR_004_1",
+    "SRC_DR_002_1",
+    "SRC_DR_003_1",
+    "SRC_DR_001_2",
+    "SRC_DR_004_2",
+    "SRC_DR_002_2",
+    "SRC_DR_003_2",
+    "SRC_DR_005_1",
+    "SRC_DR_005_2"
+  ],
+  "program": {
+    "id": "SRC_PROGRAM",
+    "label": "XC_PROGRAM（加工程序）"
+  },
+  "stations": [
+    {
+      "id": "OP10_FRONT",
+      "ordinal": 1,
+      "label": "OP10_FRONT（正面装夹）",
+      "support": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "operations": [
+        "SRC_FRONT",
+        "FINISH_FRONT",
+        "SRC_DR_001_1",
+        "SRC_DR_004_1",
+        "SRC_DR_002_1",
+        "SRC_DR_003_1",
+        "SRC_DR_001_2",
+        "SRC_DR_004_2",
+        "SRC_DR_002_2",
+        "SRC_DR_003_2"
+      ]
+    },
+    {
+      "id": "OP20_RIGHT",
+      "ordinal": 2,
+      "label": "OP20_RIGHT（右侧装夹）",
+      "support": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "operations": [
+        "SRC_DR_005_1",
+        "SRC_DR_005_2"
+      ]
+    }
+  ],
+  "labels": {
+    "SRC_FRONT": "TOPROUGH（正面开粗）",
+    "FINISH_FRONT": "TOPFINISH（正面精修）",
+    "SRC_DR_001_1": "SPOTDRILL_01（定心）",
+    "SRC_DR_004_1": "SPOTDRILL_02（定心）",
+    "SRC_DR_002_1": "SPOTDRILL_03（定心）",
+    "SRC_DR_003_1": "SPOTDRILL_04（定心）",
+    "SRC_DR_001_2": "DRILL_01（钻孔）",
+    "SRC_DR_004_2": "DRILL_02（钻孔）",
+    "SRC_DR_002_2": "DRILL_03（钻孔）",
+    "SRC_DR_003_2": "DRILL_04（钻孔）",
+    "SRC_DR_005_1": "SPOTDRILL_05（定心）",
+    "SRC_DR_005_2": "DRILL_05（钻孔）"
+  },
+  "indexed_entry": [
+    {
+      "id": "SRC_FRONT",
+      "above_blank": 0,
+      "earlier_sweep": 8,
+      "max_ramp_deg": 1.0,
+      "helix_minutes": 4.431097
+    },
+    {
+      "id": "FINISH_FRONT",
+      "above_blank": 0,
+      "earlier_sweep": 1,
+      "max_ramp_deg": 1.0,
+      "helix_minutes": 0.553887
+    }
+  ]
+}

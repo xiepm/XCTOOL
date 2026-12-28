@@ -8,7 +8,7 @@ OP='IPW_NOTCH_D10'
 RULE='XC-IPW-NOTCH'
 FEATURE='IPW_OUTER_CORNER'
 def sweep(mesh,stamp,bounds,spec):
-    raw=Path(mesh).read_bytes()
+    raw=mesh if type(mesh) is bytes else Path(mesh).read_bytes()
     require(hashlib.sha256(raw).hexdigest()==stamp['mesh_sha256'] and stamp['boundary_or_nonmanifold_edges']==0
         and stamp['face_count']==16,'材料去除网格不可验证')
     data=json.loads(raw)
@@ -79,14 +79,16 @@ def recover(ctx,nx,folder,result,ops,plan,flush):
     require(len(shared)>=2 and len({k for i,j,k in shared})>=2,'补加工条件证据不足')
     t=tool(plan['process_lookup']['tool_library'])
     require(result['csv_frame']['steps'][0]['tool']==t['selected_id'] and t['selected_id'] in ctx['tools'],'缺少原刀具')
-    row=dict(rule=RULE,feature_id=FEATURE,face_tags=area(spec,bounds),axis=[0.,0.,1.])
+    row=dict(rule=RULE,feature_id=FEATURE,face_tags=area(spec,bounds),axis=[0.,0.,1.],closed_helix_deg=1.)
     mark=session.SetUndoMark(nx.Session.MarkVisibility.Invisible,'XC isolated IPW cleanup')
-    ev=dict(name=OP,feature_id=FEATURE,tool=t['name'],mode='rough',source=RULE,retained=False)
+    ev=dict(name=OP,feature_id=FEATURE,tool=t['selected_id'],mode='rough',source=RULE,retained=False)
     result['repair']=[ev]
     try:
         op=p4.bind(ctx,nx,row,t,OP,'rough')
         oc=ctx['setup'].CAMOperationCollection
         with cc._core._builder(oc.CreateBuilder(op))as b:
+            ev['builder']=type(b).__name__
+            require(ev['builder']=='CavityMillingBuilder','缺口补铣需要原生型腔铣')
             cp=b.CutParameters
             if not row['face_tags']:cp.IpwType=nx.CAM.CutParametersIpwTypes.ThreeDimension
             for k in ('PartStock','WallStock','FloorStock'):cc._core._length_value(cp,k,.1,nx.CAM)
@@ -159,10 +161,45 @@ def signed(plan,result,folder):
     (folder/'review/exterior_stock.txt').write_text(note+'\n'+'\n'.join(trace)+'\n','utf8')
     return note
 
+def verify_repair(plan,state,read):
+    """Accept a single derived cut only with the four original mesh witnesses."""
+    from WorkbenchCsvChamfer import checked
+    from WorkbenchCoverage import _exterior
+    analysis=plan['analysis']
+    bound=plan['workbench_binding']['resources']
+    item,=plan['process_lookup']['items']
+    require(bound['shape']['sha256']==notch.HASH and
+            checked(plan,bound,item)['target']==item['face_tags'] and not state.get('auxiliary')
+            and state['retained_repair_count']==1 and state['operations']==state['original_operations']+[OP],
+            '补铣缺少完整缺口原表或原工序顺序不符')
+    model=notch.model(analysis)
+    ev,=state['repair']
+    steps=state['csv_frame']['steps']
+    require(len(steps)==5 and ev['name']==OP and ev['retained'] is True and
+            ev['tool']==steps[0]['tool']==tool(plan['process_lookup']['tool_library'])['selected_id']
+            and ev['builder']=='CavityMillingBuilder' and ev['mode']=='rough' and
+            abs(ev['top_z']-analysis['bounds'][5])<1e-5 and abs(ev['min_z']-analysis['bounds'][2]-.2)<.00011,
+            '补铣刀具、加工深度或构建器不符')
+    linked=_exterior(plan,state,{},set(f['tag'] for f in analysis['faces']),set())
+    require(linked and linked[2]==[ev],'补铣加工范围未核对')
+    for a,b in (('original','uniform_before'),('after','uniform_after')):
+        require(state[a]['clsf_sha256']==state[b]['clsf_sha256'],'补铣双档刀位不一致')
+    for key,stage in (('initial','original'),('repeat','uniform_before'),('after','after'),('fine','uniform_after')):
+        stamp=state[stage]
+        digest=stamp['residual']['mesh_sha256']
+        mesh=read(stage+'/final_ipw.json',digest)
+        proof=sweep(mesh,stamp['residual'],analysis['bounds'],model)
+        require(proof==state['notch_ipw'][key] and (key in ('initial','repeat') or
+                len(proof['web_mm'])==2 and all(abs(x-1.)<.001 for x in proof['web_mm'])),
+                '补铣网格复算与原始结果不一致 '+stage)
+    return ev
+
+
 def verify_reopen(op,nx,plan,record,folder):
     import complex_cam as cc,WorkbenchCsvFrame as frame,WorkbenchCsvMilling as mill
     v=record['notch_ipw'];repair,=record['repair']
-    require(op.Name==OP==repair['name'] and v['retained'] and repair['retained']
+    from WorkbenchProcess import identity
+    require(identity(op)==OP==repair['name'] and v['retained'] and repair['retained']
          and record['final_verification']=='after' and repair['feature_id']==FEATURE and repair['source']==RULE
          and op.GetStringAttribute('XC_P4_FEATURE')==FEATURE and op.GetStringAttribute('XC_P4_RULE')==RULE,
          '补加工工序与回执不符')

@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 装夹和工序命名回读",
+  "description": "校验 current.json 或 names.json 中的命名顺序，也校验 stages.json 中的排程和试算记录。摘要需对照原始文件字节，装夹和刀路仍需独立重开验证。",
+  "type": "object",
+  "required": ["operations", "production_release"],
+  "oneOf": [
+    {"required": ["labels", "program", "stations"]},
+    {
+      "required": ["version", "rows", "preflight", "auxiliary"],
+      "not": {"anyOf": [{"required": ["labels"]}, {"required": ["program"]}, {"required": ["stations"]}]},
+      "properties": {
+        "version": {"type": "string", "minLength": 1},
+        "rows": {"type": "array", "items": {"type": "object"}},
+        "csv_frame":{"properties":{"steps":{"items":{"$ref":"#/$defs/profile_step"}}}},
+        "auxiliary": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "allOf":[{"$ref":"#/$defs/profile_step"}],
+            "properties": {
+              "simulation_only": {"$ref": "#/$defs/rates"}
+            },
+            "if": {
+              "required": ["simulation_only", "tool"],
+              "properties": {"tool": {"type": "string", "pattern": "^catalog:08-(00100-00020|00200-01003|00200-03060):"}}
+            },
+            "then": {"properties": {"simulation_only": {"required": ["depth_per_cut"]}}}
+          }
+        },
+        "multiside": {
+          "type": "object",
+          "properties": {
+            "trial_rates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/rates"}}
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "profile_step":{
+      "properties":{"prior":{"$ref":"#/$defs/step_readback"},"actual":{"$ref":"#/$defs/step_readback"},
+        "exact_slot":{"const":true,"description":"盲腰槽启用 NX 精确定位并核对直壁起点"},
+        "start_point":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},
+      "dependentRequired":{"exact_slot":["start_point"]}
+    },
+    "step_readback":{
+      "description":"inactive_distance_mm 只存未启用的距离设定。未确认模式时不输出步距数值。旧快照仍按原字段验证。",
+      "properties":{"inactive_distance_mm":{"type":["number","null"]}},
+      "dependentRequired":{"stepover_percent":["profile_depth_mode"]},
+      "dependentSchemas":{"profile_depth_mode":{
+        "required":["stepover_percent","stepover","depth_per_cut","inactive_distance_mm","pattern"],
+        "properties":{"pattern":{"const":"7"},"profile_depth_mode":{"enum":[0,1]},
+                      "stepover_percent":{"$ref":"#/$defs/positive"},"stepover":{"$ref":"#/$defs/positive"},
+                      "depth_per_cut":{"$ref":"#/$defs/positive"}}
+      }}
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$", "maxLength": 64},
+    "positive": {"type": "number", "exclusiveMinimum": 0},
+    "rates": {
+      "description": "只记录仿真工况的转速、进给和可选切深，不授权生产。",
+      "type": "object",
+      "required": ["spindle_rpm", "cut_feed", "approach_feed", "retract_feed"],
+      "properties": {
+        "spindle_rpm": {"$ref": "#/$defs/positive"},
+        "cut_feed": {"$ref": "#/$defs/positive"},
+        "approach_feed": {"$ref": "#/$defs/positive"},
+        "retract_feed": {"$ref": "#/$defs/positive"},
+        "depth_per_cut": {"$ref": "#/$defs/positive"}
+      }
+    }
+  },
+  "properties": {
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "labels": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*（[^（）]+）$"
+      }
+    },
+    "program": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "label"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*（[^（）]+）$"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "stations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "operations",
+          "support",
+          "ordinal"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*（[^（）]+）$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "chains": {
+            "type": "array",
+            "description": "同一装夹下的原生孔工艺子组，按程序树顺序记录。每组对应连续三道工序，不增加装夹次数。",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "required": ["id", "label", "operations"],
+              "properties": {
+                "id": {"type":"string","pattern":"^XC_CHAIN_[A-F0-9]{16}$"},
+                "label": {"type":"string","pattern":"^CHAIN_[0-9]{2,}(_[0-9]{2})?（孔工艺链）$"},
+                "operations": {"type":"array","minItems":3,"maxItems":3,"uniqueItems":true,
+                  "items":{"type":"string","minLength":1}}
+              },
+              "additionalProperties": false
+            }
+          },
+          "support": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "production_release": {
+      "const": false
+    },
+    "preflight_sha256": {"$ref": "#/$defs/sha256", "description": "原始 preflight.json 文件的 SHA-256。"},
+    "prepath_sha256": {"$ref": "#/$defs/sha256", "description": "计算刀路前逐道读取 NX 构建器的 prepath.json 文件摘要。"},
+    "comparison_sha256": {"$ref": "#/$defs/sha256", "description": "原始 preflight_comparison.json 文件的 SHA-256。"},
+    "indexed_entry": {
+      "description": "限定正交分刀试算。逐工序列出封闭区螺旋前的名义刀底接近检查。无螺旋时角度及时间为零。",
+      "type":"array","minItems":1,
+      "items":{
+        "type":"object","additionalProperties":false,
+        "required":["id","above_blank","earlier_sweep","max_ramp_deg","helix_minutes"],
+        "properties":{
+          "id":{"enum":["SRC_FRONT","FINISH_FRONT","SRC_TOP","WEB_BACK","ROUGH_SIDE","FINISH_SIDE","SRC_REST_LEFT","SRC_REST_RIGHT","ROOT_YMIN","ROOT_YMAX"]},
+          "above_blank":{"type":"integer","minimum":0},
+          "earlier_sweep":{"type":"integer","minimum":0},
+          "input_ipw":{
+            "description":"肩根工序直接输入的 NX IPW。按工序边界及摘要核对网格，在刀底投影范围内保守计算接近间隙。",
+            "type":"object","additionalProperties":false,
+            "required":["after","mesh_sha256","entries","min_gap_mm"],
+            "properties":{
+              "after":{"type":"integer","minimum":1},
+              "mesh_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+              "entries":{"type":"integer","minimum":1},
+              "min_gap_mm":{"type":"number","exclusiveMinimum":0.15}
+            }
+          },
+          "max_ramp_deg":{"type":"number","minimum":0,"maximum":1.001},
+          "helix_minutes":{"type":"number","minimum":0}
+        }
+      }
+    },
+    "micro_trials": {
+      "description": "已实际生成的微刀试算说明，未触发的条件工序不计入。",
+      "type": "array",
+      "items": {"type": "string", "pattern": "\\S"}
+    },
+    "preflight_comparison": {
+      "description": "对应 preflight_comparison.json 的 summary。matched 仅表示按工序标识成对。",
+      "type": "object",
+      "required": ["planned", "actual", "matched", "missing", "extra", "conditional_not_executed",
+                   "tool_changes", "numeric_changes", "unread", "subtype_changes", "mapped_subtypes",
+                   "context_changes", "new_errors", "new_review", "actual_errors", "actual_review"],
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "preflight": {
+      "type": "object",
+      "required": [
+        "count",
+        "conditional",
+        "errors",
+        "review",
+        "references"
+      ],
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  }
+}

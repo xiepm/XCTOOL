@@ -1,0 +1,61 @@
+{
+  "samples_sha256": "175d90028d1745209f319e63df1aad174faeeac09a7066dc9a055c76990c1aeb",
+  "checkpoints": [
+    {
+      "after": 0,
+      "triangles": 12,
+      "volume_mm3": 121716.01780390638,
+      "mesh_sha256": "0f48d97d4c4b22230c2b74f0f2270b88b7f0716f68f3e371f8f5e04731d268c2",
+      "primary_sha256": "545a2298810360727e7d551376864edd7c78f11cb43d007ded5778dd78802ac2",
+      "fine_sha256": "b2f3976da13e9ba2288b25f73bd2a09fc5b9da3e457cd10b25d2ac294afd1f2a"
+    },
+    {
+      "after": 1,
+      "triangles": 500,
+      "volume_mm3": 103534.9630903974,
+      "mesh_sha256": "36d3aba19e3824a5c510dc64c112c17f122362ad4716d30121e41876d2af1785",
+      "primary_sha256": "1fb10d7c6186d711e6e0ca1aba7bcb77fdf602d4ed076b519fce0f63dce8b4f5",
+      "fine_sha256": "86e18308442cb1937e541e524f42cdeea8a79192b9802c42fa47e7eb47cb0bb8"
+    },
+    {
+      "after": 9,
+      "triangles": 46194,
+      "volume_mm3": 102486.27572113638,
+      "mesh_sha256": "3706ed260ca0e2d2993bcaf8ba7debd753a837170a5f41f18885a6b9d55edf7e",
+      "primary_sha256": "9e173c977e37ea66bc0d4b9e380f5ab15e4103261effa4a097c4a4a148ec495d",
+      "fine_sha256": "35608e50116c6ac46009b1693f3c9046e419d144bcdeb653f99e11de72c3fedd"
+    },
+    {
+      "after": 10,
+      "triangles": 38404,
+      "volume_mm3": 34058.8442727904,
+      "mesh_sha256": "f203f1b5298dad3dc41c86450eae7ec0c474fd5fddd29fec4a16026a02afe6e4",
+      "primary_sha256": "5c982d347b385c36b756f6fac0e6bfab23d4dbf0ab5a44d6cc03935c3a527157",
+      "fine_sha256": "36e9e60b62c888d9b506b6ac7ca02d21f5457ac70b166fbd60a117f51b03917a"
+    },
+    {
+      "after": 19,
+      "triangles": 48762,
+      "volume_mm3": 33784.024496820835,
+      "mesh_sha256": "c8e21b6247ac7e4cbbff6a0d058ac41a3a1b820f1b07a256fea052b279ac4b90",
+      "primary_sha256": "8dcae32fd47cd938960e528afff34386776958988f0897e3ef211ce5a90b3787",
+      "fine_sha256": "89112fdd43af18a8f1b773db942d01f96dbbbbe9f850c4ba18775ee50b3592d1"
+    },
+    {
+      "after": 20,
+      "triangles": 47510,
+      "volume_mm3": 33722.257301082354,
+      "mesh_sha256": "aaf2f965266b728d2a5e42e91bf9ebe14f83e01a1ecc4b72a73392bc60da9070",
+      "primary_sha256": "37759867386bad566a89609595cbccac5d2fbc22310fbdd3000aa353c9c2b3e0",
+      "fine_sha256": "fe54388f2d9d38f76730ee7437cd252820c909a4c6f09df6b826e3e0d709691a"
+    },
+    {
+      "after": 21,
+      "triangles": 46348,
+      "volume_mm3": 33660.4916810668,
+      "mesh_sha256": "8fc711a09f07459f8a846522329ce7febebb40034510357f0851eab927de1d21",
+      "primary_sha256": "0e2e413c1a63e12b48569e221622687dbe0096280b990314ca7408a345cba1e6",
+      "fine_sha256": "319fab24d990b64d392e3ca434b1caf8d4b9dbaf74e76f3a86c22172000a7dc0"
+    }
+  ]
+}

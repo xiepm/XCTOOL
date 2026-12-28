@@ -338,7 +338,8 @@ def make(ctx,nx,item,a,ev):
 def generate(ctx,nx,op,ev):
     import WorkbenchGouge as gx,WorkbenchMaterial as mat
     require(uid(ev['source'])==ev['tool'] and ev['builder']=='EdgeChamferBuilder','无倒角几何')
-    setup=ctx['setup'];setup.GenerateToolPath([op])
+    import WorkbenchP4 as p4
+    setup=ctx['setup'];p4.calculate(ctx,op)
     require(mat.valid_path(op),'未生成有效边倒角')
     check=gx.check(setup,op,nx,holder=True,user_stock=False,stock=0.)
     ev.update(length=op.GetToolpathCuttingLength(),gouge=check)

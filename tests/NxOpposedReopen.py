@@ -2,10 +2,62 @@
 
 Run in a fresh NX batch session. Never resave the input or emit machine code.
 """
+import hashlib
 import json
 from pathlib import Path
 import sys
 import traceback
+
+
+def check_saved_names(info,all_ops,programs,reference,export_named,normalize,report):
+    """Check the persisted display names and identity *before* changing the in-memory copy."""
+    names=info['operations']
+    observed=[o.Name for o in all_ops]
+    review=report['label_review']=dict(saved_names=observed,ids={},verified=False,
+                                       normalized_in_memory=[],named_clsf_present=reference.exists())
+    if len(set(names))!=len(names) or len(set(observed))!=len(names) or len(observed)!=len(names):
+        raise ValueError('重开工序数量或名称唯一性不符')
+    if 'labels' not in info:
+        # Old batches have no display-name map and no labelled CLSF. Never infer
+        # the association from the order in which NX enumerates its operations.
+        if reference.exists() or set(observed)!=set(names):
+            raise ValueError('缺少双语工序映射或原始工序名变化')
+        review.update(mode='legacy_logical',legacy_names_match=True)
+        return
+    labels=report['labels']=info['labels']
+    review['mode']='bilingual'
+    if (not isinstance(labels,dict) or set(labels)!=set(names) or
+            not all(isinstance(v,str) and v.strip() for v in labels.values()) or
+            set(labels.values())!=set(observed)):
+        raise ValueError('双语工序映射缺失、重复或与重开工程不符')
+    by_display={o.Name:o for o in all_ops}
+    ops=[by_display[labels[n]] for n in names]
+    for key,op in zip(names,ops):
+        review['checking']=key
+        identity=op.GetStringUserAttribute('XC_PROCESS_ID',-1)
+        review['ids'][key]=identity
+        if identity!=key:raise ValueError(key+' 的 XC_PROCESS_ID 与逻辑工序不符')
+    review.pop('checking',None)
+    prog=ops[0].GetParent(programs).GetParent()
+    actual=review['saved_order']=[o.Name for g in prog.GetMembers() for o in g.GetMembers()]
+    if actual!=[labels[n] for n in names]:
+        raise ValueError('重开双语程序顺序变化')
+    if reference.exists():
+        expected=reference.read_bytes()
+        if not expected:raise ValueError('双语刀位基准为空')
+        review['source_sha256']=hashlib.sha256(expected).hexdigest()
+        actual=export_named(ops).read_bytes()
+        review['reopened_sha256']=hashlib.sha256(actual).hexdigest()
+        review['named_clsf_equal']=actual==expected
+        if not review['named_clsf_equal']:raise ValueError('重开后双语刀位原始字节变化')
+    review['verified']=True
+    # The remaining regeneration checks operate on the original logical IDs.
+    # The caller opens a fresh batch part, closes without saving and rehashes it.
+    for key,op in zip(names,ops):
+        normalize(op,key)
+        if op.Name!=key or op.GetStringUserAttribute('XC_PROCESS_ID',-1)!=key:
+            raise ValueError(key+' 内存工序名还原或标识回读失败')
+        review['normalized_in_memory'].append(key)
 
 
 def verify(root,prt,batch,out):
@@ -29,6 +81,12 @@ def verify(root,prt,batch,out):
     state=json.loads((batch/'stages.json').read_bytes())
     info=json.loads((batch/'current.json').read_bytes())
     plan=json.loads((batch/'plan.json').read_bytes())
+    trials={}
+    if state.get('preflight_sha256'):
+        pre=batch/'preflight.json'
+        require(sha(pre)==state['preflight_sha256']==info['preflight_sha256'] and
+                sha(batch/'preflight_comparison.json')==info['comparison_sha256'],'预检或工艺对比已变化')
+        trials={v['record']['name']:v['record'] for v in json.loads(pre.read_bytes())['items'] if v.get('micro_trial')}
     src=state[state['final_verification']]
     require(state.get('multiside',{}).get('strategy')=='opposed','Expected an opposed-face run')
     digest=report['saved_sha256']=sha(prt)
@@ -45,11 +103,25 @@ def verify(root,prt,batch,out):
         programs=nx.CAM.CAMSetup.View.ProgramOrder
         machines=nx.CAM.CAMSetup.View.MachineTool
         all_ops=list(setup.CAMOperationCollection)
+        import WorkbenchStations as stations
+        if 'stations' in info:
+            require(info['stations'],'装夹映射为空')
+            stations.confirm(part,nx,all_ops,info)
+            report['saved_stations']=[g['label'] for g in info['stations']]
+        def export_named(ordered):
+            target=out/'reopened_named.cls'
+            require(not target.exists(),'双语刀位复核输出已存在')
+            setup.OutputClsf(ordered,'CLSF_STANDARD',str(target),nx.CAM.CAMSetup.OutputUnits.Metric)
+            return target
+        def normalize(op,logical):
+            nx.UF.UFSession.GetUFSession().Obj.SetName(op.Tag,logical)
+        check_saved_names(info,all_ops,programs,batch/'named.cls',export_named,normalize,report)
+        flush()
         indexed={o.Name:o for o in all_ops}
         require(set(indexed)==set(names) and len(names)==len(all_ops),'工序清单不符')
         ops=[indexed[n] for n in names]
         prog=ops[0].GetParent(programs).GetParent()
-        report['stations']=[g.Name for g in prog.GetMembers()]
+        report['stations']=[stations.identity(g) for g in prog.GetMembers()]
         require(report['stations']==['OP10_FRONT','OP20_BACK'],'装夹组变化')
         order=report['order']=[o.Name for g in prog.GetMembers() for o in g.GetMembers()]
         report['frames']={op.Name:op.GetParent(nx.CAM.CAMSetup.View.Geometry).Name for op in ops}
@@ -80,9 +152,28 @@ def verify(root,prt,batch,out):
                 require(row['builder']==op.GetStringUserAttribute('XC_PARAMETRIC_BUILDER',-1)
                         ==ev['native_builder'],op.Name+' 构建器绑定变化')
                 import complex_cam as cc
+                if op.Name in trials:
+                    import WorkbenchMicroTrial as micro
+                    r=trials[op.Name]
+                    require(uid==r['tool_id'],'微刀与预检不符')
+                    cfg=dict(spindle_rpm=r['rpm'],cut_feed=r['feed'],approach_feed=r['approach_feed'],
+                             retract_feed=r['retract_feed'],depth_per_cut=r['stepdown'],stepover=r['stepover'])
+                    micro.verify(builder,nx.CAM,cc,cfg,'rough' if r['subtype']=='CAVITY_MILL' else 'steep_finish')
+                    row['micro_verified']=True
                 if op.Name.startswith('REST_FLAT_') or ev.get('ramp_degrees'):
                     require(builder.DepthPerRevolution==nx.CAM.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle
                             and abs(builder.RampAngle.Value-1.)<1.e-6,op.Name+' 螺旋切入角变化')
+                if ev.get('prebore_mm') is not None:
+                    require(builder.CutPattern==nx.CAM.CylinderMillingBuilder.CutPatternTypes.Spiral
+                            and abs(builder.StartDiameter.Value-ev['prebore_mm'])<1.e-6
+                            and str(builder.BlankDiameter)==ev['blank_mode']
+                            and (builder.BlankDiameter==nx.CAM.CylinderMillingBuilder.BlankDiameterTypes.Diameter
+                                 or (ev['blank_mode']=='2' and abs(builder.HelixDiameter.Value-ev['prebore_mm'])<1.e-6))
+                            and builder.CollisionCheck and builder.NonCuttingBuilder.CollisionCheck,
+                            op.Name+' 台肩预孔直径、碰撞检查或分层铣模式改变')
+                if op.Name=='FINISH_BACK' and state['multiside'].get('open_back'):
+                    require(builder.CutPattern.CutPattern==nx.CAM.CutPatternBuilder.Types.FollowPart,
+                            '反面沿零件轮廓精修未保留')
                 if op.Name=='REST_BEVEL':
                     params=nx.UF.UFSession.GetUFSession().Param
                     require(params.AskIntValue(op.Tag,350)==3 and abs(params.AskDoubleValue(op.Tag,384)-.75)<1.e-6,

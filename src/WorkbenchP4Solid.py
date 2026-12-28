@@ -330,12 +330,12 @@ def inspect_binding(op,nx,folder,meta,binding,*,same_session):
     require(shot['ref']==ref and shot['href']==info['after']['href'],'重开后刀具或刀柄库引用不一致')
     return path,info
 
-def check(ctx,nx,folder,ev,op):
+def check(ctx,nx,folder,ev,op,*,same_session=True):
     import WorkbenchGouge as gx
     sid=ev['tool']
     meta,=[t for t in ctx['tool_readback']if t['source_id']==sid]
     binding=ctx['solid_kits'][sid]
-    path,kit=inspect_binding(op,nx,folder,meta,binding,same_session=True)
+    path,kit=inspect_binding(op,nx,folder,meta,binding,same_session=same_session)
     setup=ctx['setup']
     class Native:
         done=False

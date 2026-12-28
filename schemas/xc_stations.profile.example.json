@@ -1,0 +1,37 @@
+{
+  "version": "demo",
+  "production_release": false,
+  "operations": [
+    "DEMO_PROFILE"
+  ],
+  "rows": [],
+  "preflight": {
+    "count": 1,
+    "conditional": 0,
+    "errors": 0,
+    "review": 1,
+    "references": 0
+  },
+  "auxiliary": [],
+  "csv_frame": {
+    "steps": [
+      {
+        "name": "DEMO_PROFILE",
+        "exact_slot": true,
+        "start_point": [9.0, 0.0, -2.0],
+        "prior": {
+          "inactive_distance_mm": 70,
+          "stepover": null
+        },
+        "actual": {
+          "inactive_distance_mm": 70,
+          "stepover": 3,
+          "stepover_percent": 50,
+          "depth_per_cut": 0.3,
+          "profile_depth_mode": 1,
+          "pattern": "7"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "scope", "part_tag", "body_tag", "before", "optimized"],
+  "properties": {
+    "schema": {"const": "xc.face_trace/1"},
+    "scope": {"const": "NX_session"},
+    "part_tag": {"type": "integer", "minimum": 1},
+    "body_tag": {"type": "integer", "minimum": 1},
+    "before": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "uf_type", "edge_tags"],
+        "properties": {
+          "tag": {"type": "integer", "minimum": 1},
+          "uf_type": {"type": "integer"},
+          "edge_tags": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 1},
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "optimized": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "uf_type", "edge_tags"],
+        "properties": {
+          "tag": {"type": "integer", "minimum": 1},
+          "uf_type": {"type": "integer"},
+          "edge_tags": {
+            "type": "array",
+            "items": {"type": "integer", "minimum": 1},
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  }
+}

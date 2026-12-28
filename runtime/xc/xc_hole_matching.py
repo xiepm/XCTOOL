@@ -166,6 +166,11 @@ def _candidate(block, feature, d, depth, observed):
     if block['family'] != feature['family']:
         out['diagnostics'].append('FAMILY_MISMATCH')
         return out
+    if not block['segments']:
+        # There is no declared predicate to evaluate. Keep its rows visible
+        # for review without turning it into a wildcard for this entire family.
+        out['diagnostics'].append('MISSING_SOURCE_SEGMENTS')
+        return out
     if feature['family']==13:
         if len(block['segments'])!=2:
             out['diagnostics'].append('SEGMENT_COUNT_MISMATCH');return out
@@ -197,11 +202,8 @@ def _candidate(block, feature, d, depth, observed):
         return out
     low, high = s['depth_range']
     out['depth_filter_enabled'] = high > DEPTH_ENABLE_MM and low <= high
-    if out['depth_filter_enabled'] and feature.get('source',{}).get('conical_entry'):
-        out.update(status='unknown',tier='generic')
-        out['diagnostics'].append('CONICAL_ENTRY_DEPTH_FILTER_UNQUALIFIED')
-        return out
-    if out['depth_filter_enabled'] and _outside(depth, low, high):
+    pending_depth = out['depth_filter_enabled'] and 'conical_entry' in feature.get('source',{})
+    if out['depth_filter_enabled'] and not pending_depth and _outside(depth, low, high):
         out['diagnostics'].append('DEPTH_OUT_OF_RANGE')
         return out
     color_enabled = 0 < s['color'] < 217
@@ -209,10 +211,12 @@ def _candidate(block, feature, d, depth, observed):
     _text(title, 'source attribute title')
     _text(value, 'source attribute value')
     attr_enabled = bool(title) and bool(value)
-    out.update(tier='conditional' if color_enabled or attr_enabled else 'generic',
+    out.update(tier='conditional' if color_enabled or title or value else 'generic',
                predicates=dict(color_enabled=color_enabled, attribute_enabled=attr_enabled,
                                color=s['color'], attribute_title=title, attribute_value=value))
     failures, unknowns = [], []
+    if bool(title) != bool(value):
+        unknowns.append('INCOMPLETE_SOURCE_ATTRIBUTE_SELECTOR')
     if color_enabled:
         if observed.get('color') is None:
             unknowns.append('COLOR_NOT_OBSERVED')
@@ -231,6 +235,18 @@ def _candidate(block, feature, d, depth, observed):
                 'STRING_ATTRIBUTE_MISSING' if observed['attributes_complete'] else 'ATTRIBUTE_ENUMERATION_INCOMPLETE')
         elif attrs[title] != value:
             failures.append('ATTRIBUTE_VALUE_MISMATCH')
+        elif not observed['attributes_complete']:
+            unknowns.append('ATTRIBUTE_ENUMERATION_INCOMPLETE')
+    if pending_depth:
+        # A conical entry needs a separate depth proof. Do not discard
+        # conflicting or unread selectors just because depth is unresolved.
+        if not feature['source']['conical_entry']:
+            unknowns.append('MISSING_CONICAL_ENTRY_EVIDENCE')
+        if not (failures or unknowns):
+            # Existing dedicated adapters consume this unresolved geometry
+            # tier and separately recheck selectors against the cylinder.
+            out['tier']='generic'
+        unknowns.append('CONICAL_ENTRY_DEPTH_FILTER_UNQUALIFIED')
     out['diagnostics'] = failures + unknowns
     out['status'] = 'rejected' if failures else ('unknown' if unknowns else 'matched')
     return out
@@ -273,8 +289,9 @@ def match_hole(feature, *, source_profile, selection_policy='strict'):
             rows_by_block.setdefault(row['block_id'], []).append(row)
         for block in table['blocks']:
             c = _candidate(block, feature, d, depth, observed)
-            c['row_ids'] = [r['id'] for r in rows_by_block.get(block['id'],[])]
-            if not c['row_ids'] and c['status']!='rejected':
+            rows=rows_by_block.get(block['id'],[])
+            c['row_ids'] = [r['id'] for r in rows]
+            if c['status']!='rejected' and (not rows or [r['source']['line'] for r in rows]!=c['row_lines']):
                 c['status']='unknown'
                 c['diagnostics'].append('MISSING_STRATEGY_ROWS')
             result['candidates'].append(c)
@@ -441,6 +458,48 @@ def _conical_bottom(analysis, h):
     return out
 
 
+def _entry_interfaces(a,h,wall,cone,top,upper,lower):
+    """Bind all three complete UF circles to this bore's solid and planes."""
+    from xc_nx_bore_groups import ring
+    tol=1.e-6
+    # A transverse cut can leave all three rims intact. Only the neck and
+    # exit may bound this wall. Shared support planes can have other holes.
+    if h.get('crossing_face_tags') or len(wall['edge_tags'])!=2:return False
+    seg,=h['segments']
+    x,y,z=h['center']
+    bottom,=[face for face in a['faces'] if face['tag']==h['exit_face_tags'][0]]
+    if bottom['uf_type']!=22 or math.dist(bottom['normal'],(0.,0.,-1.))>=tol:return False
+    if math.dist(top['normal'],(0.,0.,1.))>=tol:return False
+    for side in (wall,cone):
+        if math.dist(side['point'][:2],(x,y))>=tol or min(
+                math.dist(side['direction'],(0.,0.,sign)) for sign in (-1.,1.))>=tol:return False
+    r=seg['diameter']/2
+    high=top['point'][2]
+    low=bottom['point'][2]
+    if not (high>z>low and r>0 and abs(wall['radius']-r)<tol and
+            abs(z-low-seg['depth'])<tol and abs(low-seg['bottom_z'])<tol):return False
+    large=r+(high-z)*math.tan(cone['radius2'])
+    if abs(cone['radius']-r-(cone['point'][2]-z)*math.tan(cone['radius2']))>=tol:return False
+    used=set()
+    for left,right,height,radius,expected in (
+            (top,cone,high,large,upper['edge_tag']),
+            (cone,wall,z,r,lower['edge_tag']),
+            (wall,bottom,low,r,None)):
+        eid,=set(left['edge_tags']).intersection(right['edge_tags'])
+        if type(eid) is not int or eid in used or (expected is not None and eid!=expected):return False
+        used.add(eid)
+        edge,=[e for e in a['edges'] if e['tag']==eid]
+        owners=sorted([left['tag'],right['tag']])
+        if (edge['body_tag']!=a['body_tag'] or sorted(edge['face_tags'])!=owners or
+                sorted(f['tag'] for f in a['faces'] for tag in f['edge_tags'] if tag==eid)!=owners):
+            return False
+        ring(edge,(0.,0.,1.),(x,y,height),radius,tolerance=tol)
+    # Check incoming references too. An incomplete face inventory must not
+    # hide an extra interface still recorded on a neighbouring edge.
+    sides={wall['tag'],cone['tag']}
+    return not any(e['tag'] not in used and sides.intersection(e.get('face_tags') or ()) for e in a['edges'])
+
+
 def normalized_hole(analysis, hole_index):
     """Admit the source220 axial45-degree entry cone above one through bore.
 
@@ -452,6 +511,10 @@ def normalized_hole(analysis, hole_index):
     Complete native edges and reciprocal faces are needed.
     """
     h=analysis['holes'][hole_index-1]
+    # The cone belongs in the graph projection, never in the raw inventory.
+    # Direct lookups must not reuse a projection from a different snapshot.
+    if isinstance(h,dict) and h.get('conical_entry') is not None:
+        _fail('UNSUPPORTED_GEOMETRY','conical entry must be qualified from raw topology')
     if not isinstance(h,dict) or h.get('kind')!='unknown':return h
     bottom=_conical_bottom(analysis,h)
     if bottom.get('kind')!='unknown':return bottom
@@ -490,6 +553,10 @@ def normalized_hole(analysis, hole_index):
     if not top or top['uf_type']!=22 or upper['edge_tag'] not in top['edge_tags'] or not near(top['normal'][2],1.) or not near(top['point'][2],upper['z']):return h
     if not all(near(c['bounds'][j],v) for j,v in [(0,cx-upper['diameter']/2),(1,cy-upper['diameter']/2),(3,cx+upper['diameter']/2),(4,cy+upper['diameter']/2)]):return h
     if not near(c['radius'],lower['diameter']/2+c['point'][2]-lower['z']):return h
+    try:
+        if not _entry_interfaces(analysis,h,f,c,top,upper,lower):return h
+    except (KeyError,IndexError,TypeError,ValueError,OverflowError):
+        return h
     out=copy.deepcopy(h)
     out.update(kind='through',termination='through',through=True,entry_face_tags=[c['tag']],
         conical_entry=dict(face_tag=c['tag'],large_edge_tag=upper['edge_tag'],small_edge_tag=lower['edge_tag'],
@@ -566,6 +633,40 @@ def source_omitted_expansions(analysis):
     if len({p['upper_hole_index'] for p in proof})!=len(proof):
         _fail('SOURCE_OMISSION_UNQUALIFIED','multiple expansions on one upper cylinder')
     return proof
+
+
+def replay_feature_from_analysis(analysis, original):
+    """Reproduce an existing native hole snapshot after JSON round-trip.
+
+    complex_cam._classify indexes the very same face dictionaries in planes
+    and cylinders. The existing identity routine copies that object graph
+    before normalizing signed zeros in face UV bounds. JSON separates the
+    indices, so rebuild only the exact native projections. Never edit the
+    receipt, substitute a hash, or normalize other geometry here.
+    """
+    saved = original['feature']
+    if hashlib.sha256(_json_bytes(saved)).hexdigest() != original['feature_sha256']:
+        _fail('INVALID_IDENTITY', 'recorded hole feature digest differs')
+    view = analysis
+    order = analysis.get('source_body_face_order') or {}
+    if order.get('api') == 'UF_MODL_ask_body_faces':
+        faces = analysis['faces']
+        tags = [_tag(f['tag'], 'native face') for f in faces]
+        if (order.get('body_tag') != analysis['body_tag'] or order.get('part_tag') != analysis['part_tag']
+                or len(set(tags)) != len(tags) or sorted(order['face_tags']) != sorted(tags)):
+            _fail('INVALID_IDENTITY', 'native face order or body membership differs')
+        view = dict(analysis)
+        for key, kind in (('planes', 22), ('cylinders', 16)):
+            index = [f for f in faces if f['uf_type'] == kind]
+            recorded = analysis.get(key)
+            if (not isinstance(recorded, list) or len(recorded) != len(index)
+                    or any(_json_bytes(a) != _json_bytes(b) for a, b in zip(recorded, index))):
+                _fail('INVALID_IDENTITY', 'native face index differs: ' + key)
+            view[key] = index
+    fresh = feature_from_analysis(view, saved['source']['hole_index'])
+    if _json_bytes(fresh) != _json_bytes(saved):
+        _fail('INVALID_IDENTITY', 'hole feature or analysis digest differs')
+    return fresh
 
 
 def feature_from_analysis(analysis, hole_index):

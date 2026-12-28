@@ -5,6 +5,7 @@ The counterbore model bounds the 118 degree pilot by a cylinder inside a prior b
 """
 from copy import deepcopy
 import hashlib,json,math
+from pathlib import Path
 
 V9='f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f'
 PREFIX='XC_CATALOG_'
@@ -15,14 +16,26 @@ def require(flag,message):
     if not flag:raise ValueError(message)
 
 
+def _positive(v):
+    return type(v) in (int,float) and 0<v<1.e100
+
+
+def _source_attributes(tool,identity):
+    require(tool.GetStringUserAttribute('XC_TOOL_SOURCE_ID',-1)==identity,'刀具来源不符')
+    if hasattr(tool,'GetUserAttributes'):
+        titles=[item.Title for item in tool.GetUserAttributes() if item]
+        require(titles.count('XC_TOOL_SOURCE_ID')==1 and not {'XC_TEST_TOOL','XC_TEST_VENDOR'}.intersection(titles),
+                '刀具来源重复或含仿真标记')
+
+
 # Dormer Pramet, Solid Carbide Drills 2023, R100 (two-flute, 120 deg).
 R100='https://api.dormerpramet.com/medias/SOLID-CARBIDE-DRILLS-2023-EN.pdf?context=bWFzdGVyfHJvb3R8NDIxOTgzMXxhcHBsaWNhdGlvbi9wZGZ8YURjNEwyZzNNQzg0T1RrMU1qY3pNekV3TWpNNEwxTlBURWxFSUVOQlVrSkpSRVVnUkZKSlRFeFRJREl3TWpNZ1JVNHVjR1JtfGNmZDU2NWMyMzI2MGI0ZWEzOWMxOTVjNTQyN2FlOGM4MDgwMDcwZWE3YzlkYTQ3OTg3MmE4MzA5NGYxOGVjY2Q#page=42'
 PORT_DRILLS={'R1003.6':(3.6,39.,70.),'R1005.1':(5.1,52.,86.)}
 
 
 def port_drill(diameter,depth):
-    """Supplement a proven through port only. Never round a missing size up."""
-    require(math.isfinite(depth) and depth>0.,'无效底孔深度')
+    """Simulation geometry only. The flute test cannot establish usable drilling depth."""
+    require(_positive(diameter) and _positive(depth),'无效底孔直径或深度')
     for code,(d,fl,_) in PORT_DRILLS.items():
         if abs(diameter-d)<1.e-6:
             t=spec(code)
@@ -116,7 +129,7 @@ CODES=tuple(PORT_DRILLS)+('08-00100-00020','08-00200-03060','08-00200-01003','87
 def stacked(segs):
     if len(segs)!=2:return False
     a,b=segs
-    return (all(list(x['axis'])==[0.,0.,1.] for x in segs)
+    return (all(list(x['axis'])==[0.,0.,1.] and _positive(x['depth']) for x in segs)
             and any(abs(a['diameter']-top)<1.e-6 and abs(b['diameter']-base)<1.e-6 and b['depth']>tip
                     for top,base,tip in [(18.,10.,1.6),(20.,12.,1.8)])
             and 0<a['depth']<=18.
@@ -135,6 +148,7 @@ def supplement_drills():
 
 
 def verify_supplement(tool,identity,diameter):
+    _source_attributes(tool,identity)
     source=supplement_drills()
     rows=[t for t in source['tools'] if t['selected_id']==identity]
     require(len(rows)==1 and tool.Name=='P4_'+rows[0]['name'],'补充钻头身份不符')
@@ -153,13 +167,29 @@ def verify_supplement(tool,identity,diameter):
     return t
 
 
+def _drill_source(catalog):
+    """Recheck even an empty candidate set before considering the secondary source."""
+    import xc_hole_tools as ht
+    require(catalog.get('sha256') in (V9,SUPPLEMENT_DRILLS) and catalog.get('source'),
+            '缺少已核对的钻头库来源')
+    fresh=ht.catalog(catalog['source'])
+    require(fresh==catalog,'钻头库内容、标识或记录已变化')
+    return fresh['tools']
+
+
 def _tip_drills(catalog,d,h,angle):
-    return [t for t in catalog['tools'] if t['family']=='drill' and not t['reasons']
+    import xc_hole_tools as ht
+    def consistent(t):
+        try:ht.check_drill_label(t['name'].removesuffix('合金钻'),t['dimensions_mm']['D'])
+        except ValueError:return False
+        return not ht.spot_designation(t['name'])
+    if not all(_positive(v) for v in (d,h,angle)) or angle>=180:return []
+    return [t for t in _drill_source(catalog) if t['family']=='drill' and not t['reasons']
             and t['sha256']==catalog['sha256'] and abs(t['dimensions_mm']['D']-d)<1.e-6
             and h+1.<=t['dimensions_mm']['FL']<=t['dimensions_mm']['L']
             and t['fields']['2B8']['value'] in (2,4)
             and abs(t['fields']['230']['value']-angle)<1.e-6
-            and t['fields']['1B8']['value'] in (0.,t['dimensions_mm']['D'])]
+            and t['fields']['1B8']['value'] in (0.,t['dimensions_mm']['D']) and consistent(t)]
 
 
 def cone_pair(ref,row,segs,catalog,faces):
@@ -171,11 +201,13 @@ def cone_pair(ref,row,segs,catalog,faces):
     if len(tags)!=1 or list(seg['axis'])!=[0,0,1]:return None
     cone=faces[tags[0]]
     d=seg['diameter'];h=seg['depth']
+    if not _positive(d) or not _positive(h) or not _positive(cone['radius2']):return None
+    if ref.get('path') and Path(ref['path']).resolve()!=Path(catalog['source']).resolve():return None
     angle=math.degrees(2*cone['radius2'])
     if (cone['uf_type']!=17 or cone['sense']!=-1 or min(abs(angle-118.),abs(angle-120.))>1.e-6 or h<1.
-            or math.dist(cone['point'][:2],seg['center'][:2])>1.e-6):return None
+            or not math.dist(cone['point'][:2],seg['center'][:2])<=1.e-6):return None
     tip=d/2/math.tan(math.radians(angle/2))
-    if abs(seg['center'][2]-h-tip-(cone['point'][2]-cone['radius']/math.tan(cone['radius2'])))>1.e-6:return None
+    if not abs(seg['center'][2]-h-tip-(cone['point'][2]-cone['radius']/math.tan(cone['radius2'])))<=1.e-6:return None
     choices=_tip_drills(catalog,d,h+tip,angle)
     if not choices:
         # A library mismatch cannot change the tip geometry. Permit a secondary
@@ -187,7 +219,8 @@ def cone_pair(ref,row,segs,catalog,faces):
                 or any(not f.get('attributes_complete') or f.get('attributes')
                        or abs(f['uv_bounds'][1]-f['uv_bounds'][0]-math.tau)>1.e-6
                        or abs(abs(f['direction'][2])-1.)>1.e-6 for f in (wall,cone))):return None
-        choices=_tip_drills(supplement_drills(),d,h+tip,angle)
+        try:choices=_tip_drills(supplement_drills(),d,h+tip,angle)
+        except (OSError,ValueError):return None
     if len(choices)!=1:return None
     drill=choices[0]
     return {'SPOT_DRILLING':(spec('9007230040000'),min(1.,.2*h,.4*d)),
@@ -200,10 +233,11 @@ def axial_pair(ref,row,segs,catalog,mills):
             or [s['subtype'] for s in row['stages']]!=['SPOT_DRILLING','DRILLING']):return None
     s=segs[0]
     d,h=s['diameter'],s['depth']
-    if list(s['axis'])!=[0,0,1] or not (1.<=d<=16 and h>=1. and math.isfinite(h)):return None
+    if list(s['axis'])!=[0,0,1] or not (_positive(d) and _positive(h) and 1.<=d<=16 and h>=1.):return None
     drill=None
     if row['kind']=='through_bore':
-        candidates=[t for t in catalog['tools'] if t['family']=='drill' and t['sha256']==V9
+        if ref.get('path') and Path(ref['path']).resolve()!=Path(catalog['source']).resolve():return None
+        candidates=[t for t in _drill_source(catalog) if t['family']=='drill' and t['sha256']==V9
                     and not t['reasons'] and t['name']=='Z%g'%d and abs(t['dimensions_mm']['D']-d)<1.e-6
                     and t['dimensions_mm']['FL']>h+d and t['fields']['2B8']['value']==2
                     and t['fields']['230']['value'] in (118.,120.) and t['fields']['1B8']['value'] in (0.,d)]
@@ -223,6 +257,8 @@ def axial_pair(ref,row,segs,catalog,mills):
                  and t['dimensions_mm']['FL']>=h+1.]
         if len(choices)!=1:return None
         drill=choices[0]
+        if ref.get('path') and Path(ref['path']).resolve()!=Path(drill['source']).resolve():return None
+        _flat_pilot(drill,d,h+1.)
         tip=0.
     return {'SPOT_DRILLING':(spec('9007230040000'),min(1.,.2*h,.4*d)),
             'DRILLING':(drill,h+tip)}
@@ -236,25 +272,45 @@ def route(ref,row,segs):
         return (stages==['SPOT_DRILLING','DRILLING'] and len(segs)==1 and list(segs[0]['axis'])==[0,0,1]
                 and abs(segs[0]['diameter']-8.)<1.e-6 and 5.<=segs[0]['depth']<=24.)
     return (row['kind']=='radial_blind_bore' and stages==['SPOT_DRILLING','DRILLING']
-            and len(segs)==1 and abs(segs[0]['diameter']-8.)<1e-6 and segs[0]['depth']>=5.
+            and len(segs)==1 and abs(segs[0]['diameter']-8.)<1e-6 and _positive(segs[0]['depth']) and segs[0]['depth']>=5.
             and tuple(segs[0]['axis']) in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0)))
+
+
+def _flat_pilot(cutting,diameter,depth):
+    import xc_auto_tools as mills
+    require(_positive(diameter) and _positive(depth) and cutting and cutting.get('sha256')==V9
+            and cutting.get('source') and cutting.get('name') and isinstance(cutting.get('dimensions_mm'),dict)
+            and cutting.get('selected_id','').startswith(V9+':') and cutting.get('sourcekind')=='flat'
+            and abs(cutting['dimensions_mm']['D']-diameter)<1.e-6 and cutting['dimensions_mm']['FL']>=depth
+            and not mills.side_mill_issue(cutting['name'],diameter),
+            '底孔要求对应的 V9 等径平底刀及足够刃长')
+    mills.native_mill_metadata(cutting)
+    for key in ('stickout','reach'):
+        if key in cutting:
+            require(_positive(cutting[key]) and depth<=cutting[key]<cutting['dimensions_mm']['L'],
+                    '底孔刀具悬伸或可达长度不符')
+    if 'stickout' in cutting:
+        require(max(cutting.get('reach',depth),cutting['dimensions_mm']['FL'])<=cutting['stickout'],
+                '底孔刀悬伸与刃长或可达长度冲突')
+    return cutting
 
 
 def select(row,sub,segment,cutting):
     if sub=='SPOT_DRILLING':
-        require(abs(segment['depth']-1.)<1e-6,'点钻深度未核实')
+        require(_positive(segment['depth']) and abs(segment['depth']-1.)<1e-6,'点钻深度未核实')
         return spec('9007230040000')
     if sub in ('COUNTERBORING','BORING'):
         require(stacked(row['segments']),'沉孔导向段必须在已贯通的底孔内')
         pair=('VAPDSCBD1780','VAPDSCBD1800') if row['segments'][0]['diameter']<19 else ('VAPDSCBD1980','VAPDSCBD2000')
         t=spec(pair[int(sub=='BORING')])
+        require(all(segment.get(key)==row['segments'][0][key] for key in ('diameter','axis','center','depth'))
+                and _positive(segment['depth']) and segment['depth']+t['projection_mm']<=t['dimensions_mm']['FL'],
+                '沉孔直径、孔段或导头伸入深度与原工序不符')
         segment['shoulder_depth']=segment['depth']
         segment['depth']+=t['projection_mm']
         return t
-    require(sub=='DRILLING' and cutting['selected_id'].startswith(V9+':')
-            and cutting['sourcekind']=='flat' and abs(cutting['dimensions_mm']['D']-segment['diameter'])<1.e-6
-            and cutting['dimensions_mm']['FL']>=segment['depth'],'底孔要求对应的 V9 等径平底刀及足够刃长')
-    return cutting
+    require(sub=='DRILLING','未核实的孔加工刀具用途')
+    return _flat_pilot(cutting,segment['diameter'],segment['depth'])
 
 
 def fields(t):
@@ -275,7 +331,7 @@ def fields(t):
 
 def verify(tool,t):
     require(t==spec(t['catalog_code']) and tool.Name==PREFIX+t['name'],'厂家刀具标识不符')
-    require(tool.GetStringUserAttribute('XC_TOOL_SOURCE_ID',-1)==t['selected_id'],'厂家刀具来源不符')
+    _source_attributes(tool,t['selected_id'])
     for key,field in [('XC_CATALOG_CODE','catalog_code'),('XC_CATALOG_URL','source'),('XC_CATALOG_STATUS','inventory')]:
         require(tool.GetStringUserAttribute(key,-1)==t[field],'厂家目录属性不符 '+key)
     b=getattr(tool.OwningPart.CAMSetup.CAMGroupCollection,t['builder'])(tool)

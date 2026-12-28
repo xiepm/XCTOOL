@@ -13,7 +13,7 @@ def run(base,jobs,name,nx_dir,custom,first,stride):
     journal=Path(__file__).resolve().with_name('NxCouponCam.py')
     for job in cases[first::stride]:
         dest=out/job['key']
-        if (dest/'run.json').is_file():continue
+        if dest.exists():raise FileExistsError('Use a fresh output for isolated drilling: '+str(dest))
         folder=dest/'reports'/'Current'/'XC_batch'
         folder.mkdir(parents=True,exist_ok=False)
         env=dict(os.environ,UGII_BASE_DIR=str(nx_dir),UGII_USER_DIR=str(user),

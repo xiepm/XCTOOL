@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "stages.json 可选的 stock_steps 工序材料边界",
+  "type": "object", "additionalProperties": false,
+  "oneOf": [
+    {"required": ["samples_sha256", "checkpoints"], "not": {"required": ["error"]}},
+    {"required": ["error"], "maxProperties": 1}
+  ],
+  "properties": {
+    "error": {"type": "string", "minLength": 1},
+    "samples_sha256": {"$ref": "#/$defs/hash"},
+    "checkpoints": {
+      "description": "after 为严格递增的已执行工序数。0 为初始毛坯，最后一项为整件最终 IPW。",
+      "type": "array", "minItems": 2, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["after", "mesh_sha256", "primary_sha256", "fine_sha256", "triangles", "volume_mm3"],
+        "properties": {
+          "after": {"type": "integer", "minimum": 0},
+          "mesh_sha256": {"$ref": "#/$defs/hash"},
+          "primary_sha256": {"$ref": "#/$defs/hash"},
+          "fine_sha256": {"$ref": "#/$defs/hash"},
+          "triangles": {"type": "integer", "minimum": 1},
+          "volume_mm3": {"type": "number", "exclusiveMinimum": 0}
+        }
+      }
+    }
+  },
+  "$defs": {"hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+}

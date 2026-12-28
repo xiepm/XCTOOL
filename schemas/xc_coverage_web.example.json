@@ -1,0 +1,436 @@
+{
+  "schema": "xc.coverage/1",
+  "available": true,
+  "summary": "几何 9 项 + 补充分区 5 组 · 工序关联 14/14 项 · 分区 21 面、基准 6 面、未归属 0 面 · 主档采样 27/27 面，原始偏差涉及 0 面 · 关联不证明实际切除",
+  "production_release": false,
+  "cross_checks": [
+    {
+      "key": "SHOULDER_62972",
+      "label": "SRC_REST_LEFT（左肩清根复查）",
+      "face_tags": [
+        62888,
+        62892
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE",
+        "SRC_REST_LEFT"
+      ],
+      "confirmed": true
+    },
+    {
+      "key": "SHOULDER_62921",
+      "label": "SRC_REST_RIGHT（右肩清根复查）",
+      "face_tags": [
+        62888,
+        62920
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE",
+        "SRC_REST_RIGHT"
+      ],
+      "confirmed": true
+    },
+    {
+      "key": "WEB_TOP",
+      "label": "TOP_CHECK（顶面复查）",
+      "face_tags": [
+        62896,
+        62899,
+        62905,
+        62906,
+        62916
+      ],
+      "operations": [
+        "SRC_TOP"
+      ],
+      "confirmed": true
+    },
+    {
+      "key": "WEB_REAR",
+      "label": "REAR_CHECK（背面复查）",
+      "face_tags": [
+        62902
+      ],
+      "operations": [
+        "WEB_BACK"
+      ],
+      "confirmed": true
+    }
+  ],
+  "part_tag": 62634,
+  "body_tag": 62719,
+  "counts": {
+    "total_faces": 27,
+    "initial_features": 9,
+    "initial_unassigned": 10,
+    "features": 9,
+    "shell_groups": 5,
+    "linked_regions": 14,
+    "region_faces": 21,
+    "reference_faces": 6,
+    "unassigned_faces": 0,
+    "unlinked_faces": 0,
+    "sampled_faces": 27,
+    "raw_flagged_faces": 0
+  },
+  "regions": [
+    {
+      "feature_id": "H_001",
+      "kind": "cone_bottom_bore",
+      "face_tags": [
+        62891,
+        62897
+      ],
+      "operations": [
+        "SRC_DR_001_1",
+        "SRC_DR_001_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "H_002",
+      "kind": "cone_bottom_bore",
+      "face_tags": [
+        62901,
+        62904
+      ],
+      "operations": [
+        "SRC_DR_002_1",
+        "SRC_DR_002_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "H_003",
+      "kind": "through_bore",
+      "face_tags": [
+        62884
+      ],
+      "operations": [
+        "SRC_DR_003_1",
+        "SRC_DR_003_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "H_004",
+      "kind": "through_bore",
+      "face_tags": [
+        62917
+      ],
+      "operations": [
+        "SRC_DR_004_1",
+        "SRC_DR_004_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_62883",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        62883
+      ],
+      "operations": [
+        "SRC_DR_005_1",
+        "SRC_DR_005_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_62887",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        62887
+      ],
+      "operations": [
+        "SRC_DR_006_1",
+        "SRC_DR_006_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_62898",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        62898
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_62911",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        62911
+      ],
+      "operations": [
+        "SRC_DR_007_1",
+        "SRC_DR_007_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "GEO_62919",
+      "kind": "radial_through_bore",
+      "face_tags": [
+        62919
+      ],
+      "operations": [
+        "SRC_DR_008_1",
+        "SRC_DR_008_2"
+      ],
+      "linked": true,
+      "region_confirmed": true
+    },
+    {
+      "feature_id": "SHELL_台肩底面",
+      "kind": "shell",
+      "face_tags": [
+        62888
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE",
+        "SRC_REST_LEFT",
+        "SRC_REST_RIGHT"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "FINISH_SIDE",
+          "primary": 130,
+          "fine": 130,
+          "tag": 62888
+        },
+        {
+          "operation": "SRC_REST_LEFT",
+          "primary": 3,
+          "fine": 3,
+          "tag": 62888
+        },
+        {
+          "operation": "SRC_REST_RIGHT",
+          "primary": 3,
+          "fine": 3,
+          "tag": 62888
+        }
+      ]
+    },
+    {
+      "feature_id": "SHELL_外轮廓侧壁",
+      "kind": "shell",
+      "face_tags": [
+        62892,
+        62920
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE",
+        "SRC_REST_LEFT",
+        "SRC_REST_RIGHT"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "FINISH_SIDE",
+          "primary": 210,
+          "fine": 210,
+          "tag": 62892
+        },
+        {
+          "operation": "SRC_REST_LEFT",
+          "primary": 18,
+          "fine": 18,
+          "tag": 62892
+        },
+        {
+          "operation": "FINISH_SIDE",
+          "primary": 210,
+          "fine": 210,
+          "tag": 62920
+        },
+        {
+          "operation": "SRC_REST_RIGHT",
+          "primary": 18,
+          "fine": 18,
+          "tag": 62920
+        }
+      ]
+    },
+    {
+      "feature_id": "SHELL_外缘斜面",
+      "kind": "shell",
+      "face_tags": [
+        62896,
+        62899,
+        62905,
+        62906
+      ],
+      "operations": [
+        "SRC_TOP"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225,
+          "tag": 62896
+        },
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225,
+          "tag": 62899
+        },
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225,
+          "tag": 62905
+        },
+        {
+          "operation": "SRC_TOP",
+          "primary": 225,
+          "fine": 225,
+          "tag": 62906
+        }
+      ]
+    },
+    {
+      "feature_id": "SHELL_腹板面",
+      "kind": "shell",
+      "face_tags": [
+        62900
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "FINISH_SIDE",
+          "primary": 159,
+          "fine": 159,
+          "tag": 62900
+        }
+      ]
+    },
+    {
+      "feature_id": "SHELL_外凸圆弧",
+      "kind": "shell",
+      "face_tags": [
+        62907,
+        62912
+      ],
+      "operations": [
+        "ROUGH_SIDE",
+        "FINISH_SIDE"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "cut_samples": [
+        {
+          "operation": "FINISH_SIDE",
+          "primary": 180,
+          "fine": 210,
+          "tag": 62907
+        },
+        {
+          "operation": "FINISH_SIDE",
+          "primary": 180,
+          "fine": 210,
+          "tag": 62912
+        }
+      ]
+    }
+  ],
+  "initial_unassigned_face_tags": [
+    62888,
+    62892,
+    62896,
+    62899,
+    62900,
+    62905,
+    62906,
+    62907,
+    62912,
+    62920
+  ],
+  "reference_face_tags": [
+    62885,
+    62890,
+    62895,
+    62902,
+    62909,
+    62916
+  ],
+  "shared_face_tags": [],
+  "reference_links": [
+    {
+      "tag": 62902,
+      "operations": [
+        "WEB_BACK"
+      ]
+    },
+    {
+      "tag": 62916,
+      "operations": [
+        "SRC_TOP"
+      ]
+    }
+  ],
+  "unassigned_face_tags": [],
+  "unlinked_face_tags": [],
+  "sampled_face_tags": [
+    62883,
+    62884,
+    62885,
+    62887,
+    62888,
+    62890,
+    62891,
+    62892,
+    62895,
+    62896,
+    62897,
+    62898,
+    62899,
+    62900,
+    62901,
+    62902,
+    62904,
+    62905,
+    62906,
+    62907,
+    62909,
+    62911,
+    62912,
+    62916,
+    62917,
+    62919,
+    62920
+  ],
+  "unsampled_face_tags": [],
+  "raw_flagged_face_tags": [],
+  "unverified_operations": [],
+  "issues": []
+}

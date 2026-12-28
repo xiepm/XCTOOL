@@ -477,7 +477,17 @@ def _plan_manual(part, config=None, _analysis=None):
             raise Unsupported('Ball flute must cover body height plus top stock')
         if c['rough_tool'] is not None and c['rough_tool']['flute_length'] < a['size'][2]+c['stock_top']:
             raise Unsupported('Rough flute must cover body height plus top stock')
-        faces = {f["tag"]: f for f in a["faces"]}
+        # The manual analyzer returns face edge IDs. Use the same current
+        # body/arc capture as the automatic path, once per fresh snapshot.
+        # An injected snapshot must stand on its own; never mix two captures.
+        if (_analysis is None and "holes" in c["operations"] and "edges" not in a
+                and any(_holes._manual_candidate(h) for h in a["holes"])):
+            import xc_native_features
+            body, = [b for b in part.Bodies if int(b.Tag) == a["body_tag"]]
+            xc_native_features.enrich(body, a)
+        # A hole-only snapshot without faces must retain the per-hole
+        # diagnostics from plan_holes instead of failing a floor lookup.
+        faces = {} if c["operations"] == ["holes"] else {f["tag"]: f for f in a["faces"]}
         hp = _holes.plan_holes(a, c) if "holes" in c["operations"] else None
         for kind in c["operations"]:
             if kind == "shallow_finish":

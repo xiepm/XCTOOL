@@ -10,6 +10,10 @@ def match(analysis,index,profile):
     if profile is None:return None
     if profile!='ms_hole_demo_v1':raise ValueError('Unknown explicit hole strategy profile')
     f=matching.feature_from_analysis(analysis,index)
+    from xc_template_match import single_bore_rejection
+    rejection = single_bore_rejection(analysis, index, f)
+    if rejection is not None:
+        return rejection
     return matching.match_hole(f,source_profile={'path':str(strategy.SOURCE),'sha256':strategy.SOURCE_SHA256,'units':'mm'})
 
 

@@ -1,7 +1,7 @@
 """Versioned corrections for conflicting measured tool geometry. The vendor catalog stays read-only."""
 from pathlib import Path
 from collections import defaultdict
-import csv,hashlib,io,math,re,struct
+import csv,hashlib,io,math,re,struct,unicodedata
 import WorkbenchCsvTools as ct
 
 HEADER=('刀库','原库SHA256','原库序号','记录偏移','刀名','刀型','直径mm','校订字段','原值mm','实测值mm','实测依据')
@@ -10,6 +10,20 @@ def require(ok,msg):
     if not ok:raise ValueError(msg)
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
+
+def evidence_issue(reference):
+    """Veto explicit test/unknown markers. Free text alone never verifies a tool."""
+    if not isinstance(reference,str):return '缺少依据'
+    text=unicodedata.normalize('NFKC',reference).casefold()
+    text=''.join(c for c in text if unicodedata.category(c)!='Cf')
+    words=' '.join(re.findall(r'[^\W_]+',text))
+    if words in ('','n a','none','null','unknown','tbd','未知','待核','未确认','无'):
+        return '缺少依据'
+    if (re.search(r'\b(?:virtual|simulat(?:ed|ion)|sim only|test fixture|test only|mock|no measurement|'
+                  r'not measured|unverified|placeholder|xc test (?:tool|vendor))\b',words)
+            or re.search('仿真|模拟|虚拟|未实测|未测量|未核实|占位|仅供测试',words.replace(' ',''))):
+        return '仿真或未核实的依据'
+    return ''
 
 def form(lib,rec):
     """Only allow conflicting geometry. A changed drill diameter also changes the point length."""
@@ -63,8 +77,7 @@ def set_field(raw,rec,field,value):
 def derive(c,rows):
     import WorkbenchXctool as xc
     require(rows and all(len(r)==len(HEADER) for r in rows),'实测记录缺失')
-    require(xc.MEASURE_ROOT!=xc.XC/'workbench/XCWB_measurements' or
-            all(r[-1]!='NX test fixture only - no measurement' for r in rows),'仿真表不能作为实测刀库')
+    require(not any(evidence_issue(r[-1]) for r in rows),'仿真表或缺少依据的记录不能作为实测刀库')
     name=rows[0][0]
     require(all(r[0]==name for r in rows),'每个校订版本只对应一份原库')
     ref=xc.item(c,'tool_library','installed::'+name)
@@ -150,7 +163,7 @@ def resolve(c,key):
 def import_table(c,data,*,write=False):
     groups=defaultdict(list)
     for row in decode(data):
-        require(row[-1]!='NX test fixture only - no measurement','仿真样本不能导入为实测刀具')
+        require(not evidence_issue(row[-1]),'仿真样本或缺少依据的记录不能导入为实测刀具')
         # Spreadsheet editors may serialize 1.0 as 1. Keep the exact value check in derive().
         for i in (6,8):row[i]=str(float(row[i]))
         groups[row[0]].append(row)

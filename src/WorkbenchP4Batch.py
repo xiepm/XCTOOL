@@ -154,6 +154,195 @@ def bind_order(plan,order):
         raise ValueError('绑定工艺顺序后校验不一致')
     return bound
 
+def _display_entries(record,original):
+    """Only retained operations may own a displayed process and its parameters."""
+    if original:
+        from WorkbenchCurrent import source_entries
+        candidates=source_entries(record)
+    else:
+        candidates=[record.get('stock') or {}]
+        candidates.extend(q for row in record['rows'] for q in row['attempts'])
+        candidates.extend(record.get('repair',[]))
+        candidates.extend(record.get('thread_trials',[]))
+    expected=set(record['operations'])
+    entries={}
+    for item in candidates:
+        name=item.get('name')
+        if name not in expected or item.get('error'):continue
+        if name in entries:raise ValueError('工序记录重复 '+name)
+        entries[name]=item
+    if not expected or len(expected)!=len(record['operations']) or set(entries)!=expected:
+        raise ValueError('验证记录与保留工序不一致')
+    return entries
+
+
+def _display_order(part,nx,expected,labels=None):
+    import WorkbenchProcess as process
+    from WorkbenchMaterial import valid_path
+    setup=part.CAMSetup
+    def walk(group):
+        for member in group.GetMembers():
+            if isinstance(member,nx.CAM.Operation):yield member
+            elif isinstance(member,nx.CAM.NCGroup):yield from walk(member)
+    ops=list(walk(setup.GetRoot(nx.CAM.CAMSetup.View.ProgramOrder)))
+    tags=[int(op.Tag) for op in ops]
+    if (len(tags)!=len(set(tags)) or sorted(tags)!=sorted(int(o.Tag) for o in setup.CAMOperationCollection)
+            or [process.identity(op) for op in ops]!=expected):
+        raise ValueError('展示副本的工序集合或程序顺序与验证记录不一致')
+    for key,op in zip(expected,ops):
+        if not valid_path(op):raise ValueError('展示副本刀路无效 '+key)
+        if labels is None:
+            if op.Name!=key or process.attr(op,process.ID):raise ValueError('原工序标识异常 '+key)
+        elif (op.Name!=labels[key] or process.attr(op,process.ID)!=key or
+                process.attr(op,process.TRIAL)!='REVIEW'):
+            raise ValueError('展示副本的名称或试算属性未保留 '+key)
+    return ops
+
+
+def _display_reservations(part,nx,ops):
+    """Reserve names outside the retained P4 program using this open part only.
+
+    The source had no operations, but may already have nested empty groups.
+    Its saved creation tags cannot identify the new program in another session.
+    """
+    setup=part.CAMSetup
+    view=nx.CAM.CAMSetup.View.ProgramOrder
+    top={g.Tag for g in setup.GetRoot(view).GetMembers()}
+    parents=[op.GetParent(view) for op in ops]
+    stations={g.Tag for g in parents}
+    if not stations:raise ValueError('展示副本没有装夹工序')
+    owned=stations.copy()
+    if not stations<=top:
+        programs={g.GetParent().Tag for g in parents}
+        if stations&top or len(programs)!=1 or not programs<=top:
+            raise ValueError('展示副本的装夹不属于同一顶层程序')
+        owned.update(programs)
+    groups=getattr(setup,'CAMGroupCollection',None)
+    if groups is None:
+        # A flat program-only view has no other group names to reserve.
+        if stations==top:return {}
+        raise ValueError('无法核对展示副本中的既有组')
+    return {g.Tag:g.Name.strip().upper() for g in groups if g.Tag not in owned}
+
+
+def _save_display(nx,folder,plan,receipt,hashes):
+    """Open only a private clone. Never save or rename the validated PRT."""
+    import WorkbenchProcess as process
+    s=nx.Session.GetSession()
+    if not s.IsBatch or s.Parts.Work is not None:raise ValueError('仅允许独立空白批处理会话')
+    original=receipt is not None
+    target=folder/'P4_TEST.prt'
+    record_path=folder/('stages.json' if original else 'native.json')
+    if original:
+        saved_receipt=json.loads((folder/'review'/'receipt.json').read_bytes())
+        if (hashes[target]!=receipt['sha256'] or hashes[record_path]!=receipt['native_sha256'] or
+                any(saved_receipt.get(k)!=receipt.get(k) for k in ('sha256','native_sha256','clsf','complete','production_release'))):
+            raise ValueError('验证副本、复查回执或原工艺记录已变化')
+    record=json.loads(record_path.read_bytes())
+    entries=_display_entries(record,original)
+    names=record['operations']
+    stage=record.get('final_verification','original' if original else 'before')
+    if stage not in ('original','before','after','cleanup','threaded'):raise ValueError('未知刀位阶段')
+    cls=folder/(stage+'.cls')
+    hashes[cls]=digest(cls)
+    if hashes[cls]!=record[stage]['clsf_sha256'] or (original and receipt.get('clsf',hashes[cls])!=hashes[cls]):
+        raise ValueError('验证刀位文件与原始摘要不一致')
+    dest=folder/'display'
+    dest.mkdir()
+    if record.get('preflight'):
+        pre=folder/'preflight.json'
+        hashes[pre]=digest(pre)
+        if pre.resolve()!=folder.resolve()/'preflight.json' or hashes[pre]!=record.get('preflight_sha256'):
+            raise ValueError('预检文件与原验证文件不一致')
+        (dest/'preflight.json').write_bytes(pre.read_bytes())
+    if record.get('prepath_sha256'):
+        effective=folder/'prepath.json'
+        hashes[effective]=digest(effective)
+        if effective.resolve()!=folder.resolve()/'prepath.json' or hashes[effective]!=record['prepath_sha256']:
+            raise ValueError('刀路计算前有效参数记录不一致')
+        (dest/'prepath.json').write_bytes(effective.read_bytes())
+    view=dest/'XC_VIEW.prt'
+    with view.open('xb') as out:out.write(target.read_bytes())
+    if digest(view)!=hashes[target]:raise ValueError('复制后的零件摘要不一致')
+    info=dict(operations=names,part_name=view.name,production_release=False,status='review')
+    for reopen in (False,True):
+        part,load=s.Parts.OpenBaseDisplay(str(view))
+        try:
+            load.Dispose()
+            if Path(part.FullPath).resolve()!=view.resolve() or s.Parts.Work.Tag!=part.Tag:
+                raise ValueError('未打开独立展示副本')
+            if not s.IsCamSessionInitialized():s.CreateCamSession()
+            ops=_display_order(part,nx,names,info.get('labels'))
+            reserved=_display_reservations(part,nx,ops)
+            if not reopen:
+                options={'protected':set(reserved)} if reserved else {}
+                process.attach(part,nx,ops,record,plan,entries,dest,info,**options)
+                if digest(dest/'before_labels.cls')!=hashes[cls]:
+                    raise ValueError('展示副本刀位与原验证文件不一致')
+                _display_order(part,nx,names,info['labels'])
+                saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
+                saved.Dispose()
+            else:
+                import WorkbenchStations as stations
+                stations.confirm(part,nx,ops,info)
+                published=[info.get('program'),*info['stations']]
+                if any(g and g['label'].strip().upper() in reserved.values() for g in published):
+                    raise ValueError('重开后展示副本与既有程序组或装夹名称冲突')
+                after=dest/'reopened.cls'
+                part.CAMSetup.OutputClsf(ops,'CLSF_STANDARD',str(after),nx.CAM.CAMSetup.OutputUnits.Metric)
+                if digest(after)!=info['named_cls_sha256'] or digest(dest/'named.cls')!=info['named_cls_sha256']:
+                    raise ValueError('双语展示副本保存重开后刀位变化')
+        finally:
+            part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+        if not reopen:view_hash=digest(view)
+    if digest(view)!=view_hash or digest(dest/'parameters.json')!=info['parameters_sha256']:
+        raise ValueError('展示副本或参数记录已变化')
+    summary=process.headline(info['parameter_summary'])
+    import WorkbenchLabels as captions
+    native_used=captions.verified_templates(dest,info,record)
+    lines=['仅供仿真复核，禁止上机。原验证结果及未通过项保持不变。',summary,
+           'SHA-256',*[p.relative_to(folder).as_posix()+'  '+h for p,h in hashes.items()],
+           'display/XC_VIEW.prt  '+view_hash,'display/named.cls  '+info['named_cls_sha256'],
+           'display/parameters.json  '+info['parameters_sha256'],
+           '原程序组或装夹标识\t展示名称\t所属工序',
+           *(g['id']+'\t'+g['label']+'\t'+', '.join(g.get('operations',[]))
+             for g in [info.get('program'),*info.get('stations',[])] if g),
+           '原工序标识\t展示名称',
+           *(key+'\t'+info['labels'][key] for key in names)]
+    if native_used:
+        lines.extend(['原工序标识\tNX 工序模板回读',*(key+'\t'+native_used[key] for key in names if key in native_used)])
+    return '\n'.join(lines)+'\n',info
+
+
+def display_copy(nx,folder,plan,receipt=None):
+    """An optional presentation failure must not promote or invalidate a trial."""
+    files=[folder/'P4_TEST.prt',folder/('stages.json' if receipt is not None else 'native.json')]
+    if receipt is not None:files.append(folder/'review'/'receipt.json')
+    hashes={}
+    try:
+        hashes={p:digest(p) for p in files}
+        evidence,info=_save_display(nx,folder,plan,receipt,hashes)
+        (folder/'display'/'evidence.txt').write_text(evidence,'utf8')
+        return info
+    except Exception:
+        (folder/'display_error.txt').write_text(traceback.format_exc(),'utf8')
+    finally:
+        if any(digest(p)!=h for p,h in hashes.items()):raise ValueError('制作展示副本期间原验证文件已变化')
+
+
+def _display_links(folder):
+    if (folder/'display_error.txt').is_file():
+        return '<p><a href="display_error.txt">双语展示副本未完成，查看失败记录</a>。请以原工艺验证记录为准。</p>'
+    dest=folder/'display'
+    if not all((dest/f).is_file() for f in ('XC_VIEW.prt','evidence.txt','parameters.html')):return ''
+    summary=(dest/'evidence.txt').read_text('utf8').splitlines()[1]
+    return ('<section style="padding:12px;background:#fff0d8"><b>双语展示副本 · 原验证结论不变</b>'
+            '<br>'+html.escape(summary)+'<br><a href="display/XC_VIEW.prt">打开 XC_VIEW.prt</a> · '
+            '<a href="display/parameters.html">逐道参数与核对依据</a> · '
+            '<a href="display/evidence.txt">名称对照与文件摘要</a><br>NX 打开路径：'
+            +html.escape(str(dest/'XC_VIEW.prt'))+'</section>')
+
+
 def status(folder,title,msg,active=False):
     page=folder/'status.html'
     links=''.join('<p><a href="'+file.relative_to(folder).as_posix()+'">'+html.escape(label)+'</a></p>' for file,label in
@@ -186,7 +375,9 @@ def status(folder,title,msg,active=False):
                    (folder/'review/thread_study/sources.csv','螺纹复核文件与摘要'),(folder/'review/thread_study/THREAD_DESIGN.prt','详细螺纹参考件（无加工工序）'),(folder/'stages.json','原模板逐步回执'),(folder/'review/reopen.json','保存重开与刀具检查'),(folder/'review/receipt.json','整件复查与原始诊断'),(folder/'native.json','逐项刀路和质量检查'),(folder/'alternate.json','非参数刀具复查'),(folder/'error.txt','失败详情')]if not active and file.is_file() and (file.parent.name!='thread_study' or ((file.parent/'sources.csv').is_file() and not (folder/'review/thread_study_error.txt').exists())) and (file.suffix!='.prt' or title.startswith(('P4 验证结束','平面试算结束','整件试算结束'))))
     body=('<!doctype html><meta charset="utf-8">'+('<meta http-equiv="refresh" content="8">' if active else '')+
          '<title>XC · P4</title><body style="font:17px/1.8 Microsoft YaHei;margin:6%;color:#15395a">'
-         '<h1>'+html.escape(title)+'</h1><p>'+html.escape(msg)+'</p>'+links+
+         '<h1>'+html.escape(title)+'</h1>'+
+         (_display_links(folder) if not active and title.startswith(('P4 验证结束','平面试算结束','整件试算结束','原表验证结束')) else '')+
+         '<p>'+html.escape(msg)+'</p>'+links+
          '<p>普通验证仅试算 P4。原模板模式另试算符合条件的 V4 虎钳或吸盘外形、V6 四壁与倒角、V6/V9 框槽、V9 直孔、NX12 锥口及示范库 D3.5 通孔循环和指定颜色曲面。测试刀柄、分方向虚拟底板与采样结果不用于生产放行。原件未修改。</p>')
     temp=folder/'status.tmp'
     temp.write_text(body,'utf8')
@@ -197,7 +388,21 @@ def status(folder,title,msg,active=False):
             if retry==11:raise
             time.sleep(.12)
 
+def require_trial_tools(*sources):
+    """A copy worker cannot reconstruct site evidence or carry a physical assembly."""
+    fields=('xc_tool_assemblies','tool_assemblies','tool_assembly','planned_holders')
+    for source in sources:
+        if source is None:continue
+        if not isinstance(source,dict):raise ValueError('刀具绑定信息格式不符')
+        for item in (source,source.get('workbench_binding',{}),source.get('config',{}),
+                     *(source.get('operations') or ())):
+            if isinstance(item,dict) and (any(item.get(k) for k in fields) or any(
+                    item.get(k) is not None for k in ('real_operations','real_fit','mount_reader'))):
+                raise ValueError('当前验证只支持独立测试刀柄，保留已有刀柄绑定，不会代换。')
+
+
 def request(folder,part_path,plan,choices,config,*,original=False,planar=False,whole=False):
+    require_trial_tools(plan,config)
     part=Path(part_path)
     if not part.is_file() or part.suffix.lower()!='.prt':raise ValueError('请先保存本地 NX 零件')
     data=dict(source=str(part.resolve()),sha256=digest(part),signature=signature(plan),choices=choices,
@@ -225,6 +430,8 @@ def request(folder,part_path,plan,choices,config,*,original=False,planar=False,w
     return path
 
 def start(path,nx_dir):
+    data=json.loads(Path(path).read_bytes())
+    require_trial_tools(data,data.get('config'))
     runner=Path(nx_dir)/'NXBIN/run_journal.exe'
     if not runner.is_file():raise ValueError('无法定位 NX 批处理程序')
     folder=path.parent
@@ -233,7 +440,7 @@ def start(path,nx_dir):
     dirs.write_text(XC.as_posix()+'\n','ascii')
     env={**os.environ,'UGII_BASE_DIR':str(nx_dir),'UGII_CUSTOM_DIRECTORY_FILE':str(dirs)}
     for k in ('UGII_USER_DIR','PYTHONHOME','PYTHONPATH'):env.pop(k,None)
-    if json.loads(Path(path).read_bytes()).get('mode')=='original_templates':
+    if data.get('mode')=='original_templates':
         import WorkbenchP4Solid as solid
         solid.prepare_env(folder,nx_dir,env)
     with (folder/'journal.log').open('wb') as log:
@@ -243,12 +450,15 @@ def start(path,nx_dir):
 def launch(context,state,root,*,original=False,planar=False,whole=False):
     # NX FBM preview itself dirties an otherwise clean part. Capture the saved
     # revision before showing the modal selector and verify it again in the child.
+    api=context.api
+    if api.holders or getattr(api,'planned_holders',None) or getattr(api,'review',None) is not None:
+        raise ValueError('当前验证只支持独立测试刀柄，保留已有刀柄绑定，不会代换。')
+    require_trial_tools(state,getattr(api,'state',None),context.plan,api.p4_config)
     snapshot=getattr(context,'p4_saved',None)
     if not snapshot:raise ValueError('请先保存零件，再重新打开自动编程。验证只读取已保存的副本。')
     if snapshot!=(context.part.FullPath,digest(context.part.FullPath)):
         raise ValueError('预览期间文件已变化，请重新打开自动编程')
     if list(context.part.CAMSetup.CAMOperationCollection):raise ValueError('为保护已有刀路，请使用无工序的零件副本进行 P4 验证。')
-    if context.api.holders:raise ValueError('当前验证只支持独立测试刀柄，保留已有刀柄绑定，不会代换。')
     root=Path(root)/'reports'/'P4'
     root.mkdir(parents=True,exist_ok=True)
     path=Path(tempfile.mkdtemp(prefix='P4_',dir=root))
@@ -276,6 +486,8 @@ def edge_note(folder):
     return ''.join(messages)
 
 def worker(job):
+    data=json.loads(job.read_bytes())
+    require_trial_tools(data,data['config'])
     import NXOpen as nx,NXOpen.CAM,NXOpen.UF,NXOpen.Features,NXOpen.Layer
     folder=job.parent
     sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -285,7 +497,6 @@ def worker(job):
     import WorkbenchAutoCam as auto,WorkbenchXctool as xc,xc_part_process_config as cfg,WorkbenchP4 as p4
     s=nx.Session.GetSession()
     if not s.IsBatch or s.Parts.Work is not None:raise ValueError('只能在独立的 NX 批处理会话中验证')
-    data=json.loads(job.read_bytes())
     source=Path(data['source']);target=folder/'P4_TEST.prt'
     buf=source.read_bytes()
     if hashlib.sha256(buf).hexdigest()!=data['sha256']:raise ValueError('源文件已变化')
@@ -307,7 +518,10 @@ def worker(job):
     config['name_prefix']=ctx.prefix
     plan=json.loads(ctx.api.invoke('plan',json.dumps(config)))
     if not plan.get('process_lookup'):raise ValueError('副本未能重新匹配 '+str(plan.get('errors',[]))[:240])
-    if signature(plan)!=data['signature']:raise ValueError('副本几何、坐标系或工艺库不一致')
+    actual=signature(plan)
+    if actual['setup']!=data['signature'].get('setup'):
+        raise ValueError('磁盘副本的毛坯、零点或安全平面与预览不一致。请另存已设置的无工序零件，再重新预览。')
+    if actual!=data['signature']:raise ValueError('副本几何、装夹条件或工艺库与预览不一致，请重新核对')
     if not data['signature']['rows'] and (data.get('mode')!='original_templates' or not standalone(plan)):
         raise ValueError('独立外形、框槽或孔加工原表验证条件不符')
     if 'p4_order' in data:
@@ -349,14 +563,21 @@ def worker(job):
     status(folder,'正在生成平面刀路并按残料自动补加工' if planar else '正在生成整件刀路并自动补加工' if whole else '正在生成并检查刀路',source.name,True)
     if data.get('mode')=='original_templates':
         import WorkbenchOriginal as source_steps
+        existing_bodies={int(b.Tag) for b in p.Bodies}
         if whole:
             result,ops=source_steps.run(p,nx,plan,folder,csv_frames='frame_sha256' in signature(plan),whole=True)
         elif planar:
             result,ops=source_steps.run(p,nx,plan,folder,csv_frames='frame_sha256' in signature(plan),planar_only=True)
         else:
             result,ops=source_steps.run(p,nx,plan,folder,csv_frames=any(k in data['signature']for k in ('frame_sha256','pending_sha256')))
+        from WorkbenchCurrent import verify_hole_chain
+        reasons=verify_hole_chain(folder,result,plan)
+        if reasons:raise ValueError('独立孔加工复核未通过 · '+' / '.join(reasons))
         if digest(source)!=data['sha256']:raise ValueError('源文件版本变化，已停止验证')
         if ops:
+            if not result.get('rows') and result.get('csv_frame') and actual.get('only_holes'):
+                import WorkbenchCsvCycles as cycles
+                cycles.hide_new_net_boxes(plan,p,nx,existing_bodies)
             saved=p.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
             saved.Dispose()
         p.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
@@ -399,12 +620,13 @@ def worker(job):
             speed=WorkbenchSpindle.summary(folder/'review',receipt,result)
         import WorkbenchCsvExterior as exterior
         replay=exterior.stock_note(plan,result)+replay
+        shown=display_copy(nx,folder,plan,receipt) if receipt is not None else None
         if whole:
-            detail=piece.report(folder,plan,result,receipt)
+            detail=piece.report(folder,plan,result,receipt,shown)
             status(folder,'整件试算结束 · 未放行',detail+speed+replay)
             return
         if planar:
-            detail=region.report(folder,full,result,receipt)
+            detail=region.report(folder,full,result,receipt,shown)
             status(folder,'平面试算结束 · 未放行',region.message(region.preview(full))+detail+' 实际保留 %d 道。'%len(ops)+
                  '仅核对计划内工序，整件残料可能含未编程区域。'+source_steps.summary(result,receipt)+speed+replay)
             return
@@ -437,6 +659,7 @@ def worker(job):
         len(result.get('thread_zones',{}).get('within_symbolic_thread',[])))
     if result.get('stock_error'):detail+=' · 整件开粗未完成，'+str(result['stock_error'])[:120]
     if result.get('thread_error'):detail+=' · '+result['thread_error']
+    display_copy(nx,folder,plan)
     status(folder,'P4 验证结束，未放行',source.name+' · 有刀路 %d / %d 项 · 保留 %d 道工序 · 补加工 %d 道 · 残料采样 %s · 缺料采样 %s'%(
         sum(row['status']=='PATH'for row in result['rows']),len(result['rows']),len(ops),result.get('retained_repair_count',0),
         scan.get('stock','未验证'),scan.get('missing','未验证'))+detail)

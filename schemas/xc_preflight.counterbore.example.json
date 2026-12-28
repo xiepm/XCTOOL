@@ -1,0 +1,52 @@
+{
+  "allowed": true,
+  "simulation_only": true,
+  "production_release": false,
+  "errors": [],
+  "review": [
+    "DEMO_SHOULDER · 合成示例，目录尺寸与导头包络仅供复核，实刀及工况待核，禁止上机。"
+  ],
+  "items": [
+    {
+      "record": {
+        "name": "DEMO_SHOULDER",
+        "kind": "long",
+        "builder": "HoleDrillingBuilder",
+        "subtype": "DRILLING",
+        "tool_id": "catalog:VAPDSCBD1780:c3465e91a09101325174a89babad239b505e788df790b471cc41728ddb8d1c07",
+        "tool": "XC_CATALOG_MMC_VAPDSCBD1780",
+        "d": 17.8,
+        "length": 134.6,
+        "fl": 63,
+        "flutes": 2,
+        "radius": 0,
+        "uf_point_angle_deg": 0,
+        "catalog_face_deg": 180,
+        "catalog_pilot_deg": 118,
+        "pilot_diameter_mm": 6.5,
+        "pilot_projection_mm": 1.6
+      },
+      "conditional": false,
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": [
+          "合成示例，目录尺寸与导头包络仅供复核，实刀及工况待核，禁止上机。"
+        ],
+        "sources": [
+          "https://data.mmc-carbide.com/7217/0065/3618/zh-13.pdf#page=154"
+        ],
+        "ranges": {},
+        "derived": {},
+        "recommendation": null
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "conditional": 0,
+    "errors": 0,
+    "review": 1,
+    "references": 0
+  }
+}

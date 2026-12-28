@@ -70,6 +70,29 @@ def result_status(result):
     return status
 
 
+def _titles(rows):
+    """Decorate display text without changing lookup keys, paths or reference names."""
+    from xc_direct_names import workbench
+    with workbench(ROOT) as (labels, _, _):
+        used = set()
+        for row in rows:
+            value = labels.template(row["name"])
+            caption, number = value, 1
+            while caption.casefold() in used:
+                number += 1
+                caption = value.replace("（", "_%02d（" % number, 1)
+            row["caption"] = caption
+            used.add(caption.casefold())
+
+
+def _identity(operation):
+    try:
+        process = operation.GetStringUserAttribute("XC_PROCESS_ID", -1)
+    except Exception:
+        process = ""
+    return dict(tag=int(operation.Tag), name=str(operation.Name), process_id=process or "")
+
+
 def explicit_scope(operations, selected_tags=None, prefix=None):
     """Keep collection order and reject empty/ambiguous scope; never all by default."""
     if (selected_tags is None) == (prefix is None):
@@ -78,7 +101,11 @@ def explicit_scope(operations, selected_tags=None, prefix=None):
         if not isinstance(prefix, str) or not prefix.strip() or any(c in prefix for c in "*?\r\n"):
             raise ValueError("请输入非空的字面前缀，不使用通配符")
         prefix = prefix.strip()
-        chosen = [r for r in operations if r["name"].startswith(prefix + "_")]
+        visible = [r for r in operations if r["name"].startswith(prefix + "_")]
+        original = [r for r in operations if r.get("process_id", "").startswith(prefix + "_")]
+        if visible and original and visible != original:
+            raise ValueError("名称和原编号匹配到不同工序，请在列表中明确选择")
+        chosen = original or visible
     else:
         tags = list(selected_tags)
         if not tags or len(set(tags)) != len(tags):
@@ -132,7 +159,7 @@ class CommandModel:
             reference = self.reference_catalog.list_resources() if self.reference_catalog is not None else None
             warnings = list(reference["warnings"]) if reference else []
             try:
-                result = self.invoke("templates/list", {'user_dirs':REFERENCE_TEMPLATE_DIRS})
+                result = self.invoke("templates/list", {'user_dirs':REFERENCE_TEMPLATE_DIRS + [str(ROOT / "Application/templates")]})
                 if not isinstance(result, list) or any(not isinstance(p, str) for p in result):
                     raise ValueError("模板列表回执无效")
             except Exception as exc:
@@ -151,6 +178,7 @@ class CommandModel:
                                    warnings=warnings, reference_status=reference["status"],
                                    reference_count=len(reference["resources"]), native_template_count=len(result))
             self.guard()
+            _titles(self.rows)
         else:
             result = self.invoke("tools/list", {})
             if not isinstance(result, dict) or not isinstance(result.get("operations"), list):
@@ -161,7 +189,17 @@ class CommandModel:
                     self.identity["part_tag"], self.identity["part_path"]):
                 raise ValueError("刀具目录来源与当前部件不一致；" + result_status(result))
             field = "tools" if self.command == "tools" else "operations"
-            self.rows = [dict(row, key=row["tag"]) for row in result[field]]
+            fresh = [dict(row, key=row["tag"]) for row in result[field]]
+            if field == "operations":
+                live = self.guard()["operations"]
+                by_tag = {r["tag"]: r for r in live}
+                if (len(by_tag) != len(live) or len(by_tag) != len(fresh)
+                        or {r["tag"] for r in fresh} != set(by_tag)
+                        or any(r["name"] != by_tag[r["tag"]]["name"] for r in fresh)):
+                    raise ValueError("工序目录与当前工程不符，请刷新")
+                for row in fresh:
+                    row["process_id"] = by_tag[row["tag"]].get("process_id", "")
+            self.rows = fresh
         return self.rows
 
     def act(self, keys):
@@ -191,7 +229,9 @@ class CommandModel:
             chosen = explicit_scope(self.rows, selected_tags=keys)
             # Re-resolve from fresh NX wrappers; name equality alone is not sufficient.
             fresh = explicit_scope(current["operations"], selected_tags=[r["tag"] for r in chosen])
-            if [(r["tag"], r["name"]) for r in chosen] != [(r["tag"], r["name"]) for r in fresh]:
+            def signature(rows):
+                return [(r["tag"], r["name"], r.get("process_id", "")) for r in rows]
+            if signature(chosen) != signature(fresh):
                 raise ValueError("工序身份或顺序已变化，请刷新后重新选择")
             return self.invoke("verify" if self.command == "verify" else "export_clsf",
                                {"operation_names": [r["name"] for r in chosen]})
@@ -260,7 +300,7 @@ class CommandDialog:
         if self.model_command_operations() and p is not None and self.session.IsCamSessionInitialized():
             setup = p.CAMSetup
             if setup is not None:
-                result["operations"] = [dict(tag=int(o.Tag), name=str(o.Name)) for o in setup.CAMOperationCollection]
+                result["operations"] = [_identity(o) for o in setup.CAMOperationCollection]
         return result
 
     def model_command_operations(self):
@@ -281,7 +321,7 @@ class CommandDialog:
                 tools="当前毫米制部件的实际刀具与关联工序；未支持参数不填造。",
                 verify="选择工序后点击检查；更新验证状态，不重算刀路。",
                 export="选择工序后导出新 CLSF；CLSF 不是生产 NC。")[command]
-            self.blocks["stringFilter"].Label = "工序前缀（匹配 前缀_）" if command in ("verify", "export") else "名称 / 路径筛选"
+            self.blocks["stringFilter"].Label = "名称或原编号前缀（匹配 前缀_）" if command in ("verify", "export") else "名称 / 路径筛选"
             self.blocks["stringFilter"].Value = ""
             self.blocks["buttonRefresh"].Label = "刷新列表 / 清除选择"
             self.blocks["buttonScope"].Label = "按前缀明确选中" if command in ("verify", "export") else "筛选列表"
@@ -297,7 +337,7 @@ class CommandDialog:
                 return
             columns = (["来源", "名称", "路径"] if self.model.command == "templates" else
                        ["刀具", "类型", "直径 mm", "刃长 mm", "总长 mm", "圆角 mm", "刀号", "状态"]
-                       if self.model.command == "tools" else ["工序", "Tag", "关联刀具", "关联状态"])
+                       if self.model.command == "tools" else ["工序", "原编号", "Tag", "关联刀具", "关联状态"])
             for i, title in enumerate(columns):
                 self.blocks["treeItems"].InsertColumn(i, title, 500 if title == "路径" else
                                                      250 if i == 0 or title == "名称" else 100)
@@ -326,14 +366,14 @@ class CommandDialog:
         self.clear(tree, self.nodes)
         for row in rows:
             if self.model.command == "templates":
-                values = [row.get("source_label", "NX模板"), row["name"], row["path"]]
+                values = [row.get("source_label", "NX模板"), row["caption"], row["path"]]
             elif self.model.command == "tools":
                 p = row.get("parameters", {})
                 values = [row["name"], row.get("kind") or row.get("cutter_type_name"), p.get("diameter_mm"),
                           p.get("flute_length_mm"), p.get("tool_length_mm"), p.get("corner_radius_mm"),
                           row.get("tool_number"), row.get("status")]
             else:
-                values = [row["name"], row["tag"], row.get("tool_name"), row.get("status")]
+                values = [row["name"], row["process_id"], row["tag"], row.get("tool_name"), row.get("status")]
             self.nodes.append((self.row(tree, values), row["key"]))
         if self.nodes:
             tree.SelectNodes([n for n, _ in self.nodes], False, True)
@@ -361,7 +401,7 @@ class CommandDialog:
         else:
             value = value.strip().casefold()
             rows = [r for r in self.model.rows if value in (
-                r["name"] + " " + str(r.get("path", "")) + " " + r.get("source_label", "")).casefold()]
+                r["name"] + " " + r.get("caption", "") + " " + str(r.get("path", "")) + " " + r.get("source_label", "")).casefold()]
             self.populate(rows)
             self.blocks["labelStatus"].Label = "显示 %s 行；请选一行检视" % len(rows)
 

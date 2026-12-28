@@ -196,6 +196,21 @@
       "properties": {
         "motion": {
           "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "clsf_tip_min_mm": {
+                    "type": "number",
+                    "description": "固定正交刀轴下最深 CLSF 端点沿刀轴的绝对投影，单位 mm。含非切削移动。",
+                    "examples": [-36.0]
+                  }
+                }
+              }
+            }
+          },
           "required": [
             "operations",
             "unresolved",

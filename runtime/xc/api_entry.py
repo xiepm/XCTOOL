@@ -4,13 +4,19 @@ import os
 import sys
 import importlib.util
 import hashlib
+from contextvars import ContextVar
 from datetime import datetime
+
+# Per invocation, never a configuration switch. BoundApi has its own state
+# and completion hook. Batch evidence must retain the original identifiers.
+_workbench_names = ContextVar('xc_workbench_names', default=False)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 LOCAL_DEPENDENCIES = {
+    "template_assistant": ("template_catalog",),
     "xc_part_autocam_ui": ("xc_setup_binding", "xc_process_presets", "xc_tool_presets", "xc_ms_strategy", "xc_hole_tools", "xc_process_selection_ui", "xc_threadmill_route", "xc_queue_edit"),
     "xc_process_selection_ui": ("xc_part_process_config",),
     "xc_2d_cam": ("xc_2d_recognition", "xc_auto_tools", "auto_cam", "profile_planar", "cam_verification"),
@@ -146,6 +152,32 @@ def _backend(part, config, block):
     return complex_module, config, "complex"
 
 
+def _operation_names(operations, names, prefix):
+    """Look up renamed operations by immutable IDs, rejecting stale or copied IDs."""
+    pairs = []
+    for op in operations:
+        try:
+            key = op.GetStringUserAttribute("XC_PROCESS_ID", -1) or op.Name
+        except Exception:
+            key = op.Name
+        pairs.append((key, op.Name))
+    if names is None:
+        if not isinstance(prefix, str) or not prefix:
+            raise ValueError("name_prefix must be a nonempty string")
+        names = [key for key, _ in pairs if key.startswith(prefix + "_")]
+    if not isinstance(names, list):
+        raise ValueError("operation_names must be a list")
+    result = []
+    for name in names:
+        matches = [actual for key, actual in pairs if name in (key, actual)]
+        if len(matches) != 1:
+            raise ValueError("Missing or ambiguous operation ID " + str(name))
+        result.append(matches[0])
+    if len(set(result)) != len(result):
+        raise ValueError("Duplicate operation selection")
+    return result
+
+
 def invoke(action, config_json="{}"):
     """Return a JSON string; only explicit execute/create actions modify CAM."""
     try:
@@ -169,7 +201,13 @@ def invoke(action, config_json="{}"):
             elif action == "plan":
                 result = backend.plan(part, active_config)
             else:
-                result = backend.generate(part, dict(active_config, execute=True))
+                def generate():
+                    return backend.generate(part, dict(active_config, execute=True))
+                if _workbench_names.get() or NXOpen.Session.GetSession().IsBatch:
+                    result = generate()
+                else:
+                    import xc_direct_names
+                    result = xc_direct_names.generate(part, NXOpen, generate, os.path.dirname(__file__))
             if 'template_inventory' in result:
                 try:backend._automatic.template_match.attach_execution(result)
                 except Exception as exc:
@@ -189,8 +227,7 @@ def invoke(action, config_json="{}"):
             template_assistant = _local_module("template_assistant")
             result = template_assistant.get_capabilities(config.get("template_type"))
         elif action == "templates/create":
-            template_assistant = _local_module("template_assistant")
-            result = template_assistant.create_operation(config)
+            raise NotImplementedError("模板浏览器只提供查询，请在 XCTOOL 自动编程中预览并生成工序。")
         elif action in ("tools/list", "tools/export_json", "tools/export_csv", "tools/select"):
             tool_module = _local_module("cam_tool_catalog")
             catalog = tool_module.catalog(part)
@@ -213,12 +250,7 @@ def invoke(action, config_json="{}"):
         elif action in ("verify", "inspect_paths", "export_clsf"):
             verification = _local_module("cam_verification")
             names = config.get("operation_names")
-            if names is None:
-                prefix = config.get("name_prefix", "XC")
-                if not isinstance(prefix, str) or not prefix:
-                    raise ValueError("name_prefix must be a nonempty string")
-                names = [op.Name for op in part.CAMSetup.CAMOperationCollection
-                         if op.Name.startswith(prefix + "_")]
+            names = _operation_names(part.CAMSetup.CAMOperationCollection, names, config.get("name_prefix", "XC"))
             if action == "export_clsf":
                 result = _local_module("cam_export").export_clsf(part, names)
             else:

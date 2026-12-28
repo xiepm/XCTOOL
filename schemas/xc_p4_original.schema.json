@@ -7,6 +7,51 @@
     "rows"
   ],
   "properties": {
+    "auxiliary": {
+      "type": "array",
+      "items": {
+        "if": {"type": "object", "required": ["name"], "properties": {"name": {"const": "REST_BORE_01"}}},
+        "then": {
+          "required": ["derived_from","feature","builder","parent_clsf_sha256","clsf_sha256","face_tags","cutcom","retained","circle","sections","rough_entry"],
+          "not": {"required": ["source"]},
+          "properties": {
+            "derived_from": {"const": "CV_01_03"},
+            "builder": {"const": "CylinderMillingBuilder"},
+            "parent_clsf_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "clsf_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "face_tags": {"type":"array","minItems":1,"maxItems":1,"items":{"type":"integer","minimum":1}},
+            "cutcom": {"const": 0},
+            "retained": {"const": true},
+            "rough_entry": {
+              "type":"object","required":["radius_mm","turns","pitch_mm","ramp_deg"],
+              "properties":{
+                "radius_mm":{"type":"number","exclusiveMinimum":0},
+                "turns":{"type":"number","exclusiveMinimum":0},
+                "pitch_mm":{"type":"number","exclusiveMinimum":0},
+                "ramp_deg":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":90}
+              }
+            },
+            "circle": {
+              "type": "object",
+              "required": ["nominal_centerline","sweep_deg","radius_mm","diameter_mm","overlap_mm","floor_local_mm","tool_diameter_mm","wall_arcs"],
+              "properties": {
+                "nominal_centerline":{"const":true}, "sweep_deg":{"type":"number","minimum":360},
+                "radius_mm":{"type":"number","exclusiveMinimum":0}, "diameter_mm":{"type":"number","exclusiveMinimum":0},
+                "overlap_mm":{"type":"number","minimum":0}, "tool_diameter_mm":{"const":10},
+                "floor_local_mm":{"type":"number"}, "wall_arcs":{"const":4}
+              }
+            },
+            "sections": {
+              "type":"array","minItems":5,"maxItems":5,"uniqueItems":true,
+              "items":{
+                "type":"object","required":["z","min_radius","max_radius","intervals"],
+                "properties":{"z":{"type":"number"},"min_radius":{"type":"number","exclusiveMinimum":0},"max_radius":{"type":"number","exclusiveMinimum":0},"intervals":{"type":"integer","minimum":3}}
+              }
+            }
+          }
+        }
+      }
+    },
     "version": {
       "enum": [
         "v542",
@@ -88798,6 +88843,11 @@
               "additionalProperties": {
                 "type": "object",
                 "properties": {
+                  "clsf_tip_min_mm": {
+                    "type": "number",
+                    "description": "固定正交刀轴下最深 CLSF 端点沿刀轴的绝对投影，单位 mm。含非切削移动。",
+                    "examples": [-36.0]
+                  },
                   "helix": {
                     "type": "object",
                     "required": [

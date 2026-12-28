@@ -1,0 +1,14 @@
+{
+  "schema": "xc.face_trace/1",
+  "scope": "NX_session",
+  "part_tag": 11,
+  "body_tag": 20,
+  "before": [
+    {"tag": 1, "uf_type": 22, "edge_tags": [91, 92]},
+    {"tag": 2, "uf_type": 16, "edge_tags": [92, 93]}
+  ],
+  "optimized": [
+    {"tag": 1, "uf_type": 22, "edge_tags": [91, 94]},
+    {"tag": 5, "uf_type": 16, "edge_tags": [93, 94]}
+  ]
+}

@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "XCTOOL current-session operation snapshot",
+  "description": "兼容早期逻辑名回执、双语回读、按装夹分组及计算前参数复核。结构校验不等于文件摘要、引用关系、工序顺序或探测结果的实际验证。禁止据此放行生产。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +25,96 @@
   "$defs": {
     "hash": {
       "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "pattern": "^[a-f0-9]{64}$",
+      "maxLength": 64
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$",
+      "maxLength": 64
+    },
+    "count": {"type": "integer", "minimum": 0},
+    "text": {"type": "string", "pattern": "\\S"},
+    "title": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*（[^（）\\r\\n]+）$"},
+    "tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "integer", "minimum": 1}
+    },
+    "deviation": {
+      "anyOf": [
+        {"properties": {"stock": {"minimum": 1}}},
+        {"properties": {"missing": {"minimum": 1}}}
+      ]
+    },
+    "probeCounts": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {"properties": {"offset_mm": {"const": 0.18}}},
+        {"properties": {"offset_mm": {"const": 0.06}}}
+      ],
+      "items": false,
+      "allOf": [{
+        "items": {
+          "type": "object",
+          "required": ["offset_mm", "stock", "missing"],
+          "additionalProperties": false,
+          "properties": {
+            "offset_mm": {"type": "number"},
+            "stock": {"$ref": "#/$defs/count"},
+            "missing": {"$ref": "#/$defs/count"}
+          }
+        }
+      }]
+    },
+    "probeEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "confirmed", "oblique_ok", "production_release"],
+      "properties": {
+        "scope": {"const": "local probe segments only"},
+        "production_release": {"const": false},
+        "confirmed": {"$ref": "#/$defs/count"},
+        "oblique_ok": {"type": "boolean"},
+        "oblique_checked": {"$ref": "#/$defs/tags"},
+        "oblique_open": {"$ref": "#/$defs/tags"},
+        "edge_probe": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["edges", "straight", "queries", "limit", "passed"],
+          "properties": {
+            "edges": {"type": "integer", "minimum": 1},
+            "straight": {"$ref": "#/$defs/count"},
+            "queries": {"type": "integer", "minimum": 1},
+            "limit": {"const": 0.06},
+            "passed": {"type": "boolean"}
+          }
+        },
+        "raw": {"$ref": "#/$defs/probeCounts"},
+        "unresolved": {"$ref": "#/$defs/probeCounts"},
+        "samples_sha256": {"$ref": "#/$defs/hash"},
+        "mesh_sha256": {"$ref": "#/$defs/hash"},
+        "detail_sha256": {"$ref": "#/$defs/hash"},
+        "detail": {"const": "edge_review.json"},
+        "guard_mm": {"const": 0.0001},
+        "segments": {"const": 32},
+        "error": {"type": "string"}
+      }
+    },
+    "verifiedProbe": {
+      "description": "仅接受 WorkbenchProbeReview.validated 所需的完整双档证据。原始点数、明细和摘要文件的一致性仍由运行时复核。",
+      "type": "object",
+      "required": ["edge_probe", "raw", "unresolved", "oblique_checked", "oblique_open",
+                   "samples_sha256", "mesh_sha256", "detail_sha256", "detail", "guard_mm", "segments"],
+      "not": {"required": ["error"]},
+      "properties": {
+        "oblique_ok": {"const": true},
+        "oblique_open": {"maxItems": 0},
+        "edge_probe": {"properties": {"passed": {"const": true}}},
+        "unresolved": {"items": {"properties": {"stock": {"const": 0}, "missing": {"const": 0}}}}
+      }
     },
     "names": {
       "type": "array",
@@ -150,6 +240,73 @@
     },
     "report_sha256": {
       "$ref": "#/$defs/hash"
+    },
+    "labels": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/text"},
+      "additionalProperties": {"$ref": "#/$defs/title"}
+    },
+    "label_encoding": {"enum": ["utf8", "gb18030"]},
+    "named_cls_sha256": {"$ref": "#/$defs/hash"},
+    "stages_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$","minLength":64,"maxLength":64},
+    "parameters_sha256": {"$ref": "#/$defs/hash"},
+    "parameter_summary": {
+      "type": "object",
+      "required": ["count", "errors", "review", "references", "native", "unread"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "program": {
+      "type": ["object", "null"],
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "label": {"$ref": "#/$defs/title"}
+      }
+    },
+    "stations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "ordinal", "support", "operations"],
+        "properties": {
+          "id": {"$ref": "#/$defs/text"},
+          "label": {"$ref": "#/$defs/title"},
+          "ordinal": {"type": "integer", "minimum": 1},
+          "support": {
+            "type": ["array", "null"],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {"type": "number", "minimum": -1, "maximum": 1}
+          },
+          "operations": {"$ref": "#/$defs/names", "minItems": 1}
+        }
+      }
+    },
+    "opposed_summary": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "preflight": {
+      "type": "object",
+      "required": ["count", "conditional", "errors", "review", "references"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "preflight_sha256": {"$ref": "#/$defs/digest"},
+    "coverage_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "coverage_summary": {"type":"string","minLength":1},
+    "prepath_sha256": {
+      "$ref": "#/$defs/digest",
+      "description": "计算刀路前逐道读取 NX 构建器的 prepath.json 文件摘要。"
+    },
+    "comparison_sha256": {"$ref": "#/$defs/digest"},
+    "micro_trials": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "preflight_comparison": {
+      "type": "object",
+      "required": ["planned", "actual", "matched", "missing", "extra", "conditional_not_executed",
+                   "tool_changes", "numeric_changes", "unread", "subtype_changes", "mapped_subtypes",
+                   "context_changes", "new_errors", "new_review", "actual_errors", "actual_review"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
     },
     "recut": {
       "type": "string"
@@ -332,6 +489,10 @@
               "length_mm": {
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "nx_minutes": {
+                "type": "number",
+                "exclusiveMinimum": 0
               }
             },
             "required": [
@@ -462,6 +623,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "edge_review": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/probeEvidence"}]
+        },
+        "edge_validated": {"type": "boolean"},
         "galleries": {
           "type": "array",
           "items": {
@@ -521,7 +686,50 @@
       ],
       "additionalProperties": false,
       "title": "XCTOOL current.json fixed_axis, local simulation only",
+      "dependentRequired": {
+        "edge_review": ["edge_validated"],
+        "edge_validated": ["edge_review"]
+      },
       "allOf": [
+        {
+          "if": {
+            "required": ["edge_validated"],
+            "properties": {"edge_validated": {"const": true}}
+          },
+          "then": {
+            "if": {"properties": {"checks": {"contains": {"$ref": "#/$defs/deviation"}}}},
+            "then": {
+              "properties": {
+                "edge_review": {
+                  "properties": {
+                    "confirmed": {"minimum": 1},
+                    "raw": {"contains": {"$ref": "#/$defs/deviation"}}
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "edge_review": {
+                  "properties": {
+                    "confirmed": {"const": 0},
+                    "raw": {"not": {"contains": {"$ref": "#/$defs/deviation"}}}
+                  }
+                }
+              }
+            },
+            "properties": {
+              "edge_review": {"$ref": "#/$defs/verifiedProbe"},
+              "checks": {
+                "prefixItems": [
+                  {"properties": {"offset_mm": {"const": 0.18}}},
+                  {"properties": {"offset_mm": {"const": 0.06}}}
+                ],
+                "allOf": [{"items": {"properties": {"boundary_or_nonmanifold_edges": {"const": 0}}}}]
+              }
+            }
+          }
+        },
         {
           "if": {
             "properties": {
@@ -531,19 +739,26 @@
             }
           },
           "then": {
+            "if": {
+              "required": ["edge_validated"],
+              "properties": {"edge_validated": {"const": true}}
+            },
+            "else": {
+              "properties": {
+                "edge_review": {"type": "null"},
+                "checks": {
+                  "items": {"properties": {"stock": {"const": 0}, "missing": {"const": 0}}}
+                }
+              }
+            },
             "properties": {
               "virtual": {
                 "const": 0
               },
+              "custom": {"const": 0},
               "checks": {
                 "items": {
                   "properties": {
-                    "stock": {
-                      "const": 0
-                    },
-                    "missing": {
-                      "const": 0
-                    },
                     "boundary_or_nonmanifold_edges": {
                       "const": 0
                     }
@@ -659,6 +874,23 @@
         ]
       }
     }
+  },
+  "dependentRequired": {
+    "coverage_sha256": ["coverage_summary"],
+    "coverage_summary": ["coverage_sha256"],
+    "labels": ["label_encoding", "named_cls_sha256", "parameter_summary", "parameters_sha256"],
+    "label_encoding": ["labels"],
+    "named_cls_sha256": ["labels"],
+    "parameter_summary": ["labels"],
+    "parameters_sha256": ["labels"],
+    "program": ["stations", "labels"],
+    "stations": ["program", "labels"],
+    "opposed_summary": ["station_review", "fixed_axis"],
+    "preflight_comparison": ["preflight", "preflight_sha256", "comparison_sha256", "micro_trials", "labels"],
+    "preflight_sha256": ["preflight_comparison"],
+    "prepath_sha256": ["preflight_comparison"],
+    "comparison_sha256": ["preflight_comparison"],
+    "micro_trials": ["preflight_comparison"]
   },
   "allOf": [
     {

@@ -512,8 +512,16 @@ def plan(part,config,core):
                 cs=countersink.plan_all(a,c);hole_specs.extend(cs['operations'])
                 out['unsupported'].extend(cs['unsupported']);out['automatic_tool_decisions'].extend(cs['decisions'])
                 out['countersink_features']=cs['features'];feature_rows=[]
+            # The numeric and milling paths must not rescue a fragment rejected
+            # by the original table. Reconcile before selecting any tool.
+            singles=[f for f in feature_rows if f.get('kind')=='through_bore' and 'hole_index' in f]
+            _, axial_issues=template_match._hole_inputs(a,dict(features=singles))
             for feature in feature_rows:
                 if not feature['id'].startswith('H_'):continue
+                if feature['id'] in axial_issues:
+                    out['unsupported'].append(dict(kind='holes',feature_id=feature['id'],
+                        code=axial_issues[feature['id']]))
+                    continue
                 if feature['id'] in thread_bindings:
                     chain=hole_intents.plan(feature,thread_bindings[feature['id']],c,len(hole_specs)+1,reach)
                     hole_specs.extend(chain['operations']);out['automatic_tool_decisions'].extend(chain['decisions'])

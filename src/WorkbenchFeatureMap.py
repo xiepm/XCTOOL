@@ -6,10 +6,11 @@ import math
 
 def axis(v):
     if not isinstance(v,(tuple,list)) or len(v)!=3 or not all(
-            isinstance(x,(float,int)) and math.isfinite(x) for x in v) or abs(math.hypot(*v)-1)>1.e-6:
+            type(x) in (float,int) and math.isfinite(x) for x in v) or abs(math.hypot(*v)-1)>1.e-6:
         return ''
     for i,k in enumerate('XYZ'):
-        if abs(abs(v[i])-1)<1.e-8:return ('+' if v[i]>0 else '-')+k
+        if abs(abs(v[i])-1)<1.e-8 and all(abs(x)<1.e-8 for j,x in enumerate(v) if i!=j):
+            return ('+' if v[i]>0 else '-')+k
     return '(%+.5f,%+.5f,%+.5f)'%tuple(0. if abs(x)<.000005 else x for x in v)
 
 
@@ -119,12 +120,89 @@ def patterns(entries):
     return found
 
 
+def _crossings(a,faces,records,links,cross):
+    """Reconcile each pair of holes, including split walls and multiple edges.
+
+    One edge can be only part of the intersection. Conversely the same face
+    pair can share multiple edges, which do not represent additional holes.
+    """
+    if len(cross)<2 and not any(cross.values()):return False
+    owner={t:next(iter(ids)) for t,ids in links.items() if len(ids)==1 and ids<=cross.keys()}
+    declared=defaultdict(set);touching=defaultdict(set)
+    pending=set();invalid=set()
+    for key,tags in cross.items():
+        if not isinstance(tags,(tuple,list)):
+            pending.add(key)
+            continue
+        for t in tags:
+            peer=owner.get(t) if type(t) is int else None
+            if not peer or peer==key:
+                pending.add(key)
+                continue
+            if t in declared[key,peer]:invalid.add(tuple(sorted((key,peer))))
+            declared[key,peer].add(t)
+    if 'edges' in a:
+        count=Counter(e.get('tag') for e in a['edges'])
+        incidence=defaultdict(set)
+        for t,face in faces.items():
+            for tag in face.get('edge_tags',()):incidence[tag].add(t)
+        proven=set()
+        for edge in a['edges']:
+            pair=edge.get('face_tags',[])
+            if len(pair)!=2:continue
+            s,t=pair
+            first,second=owner.get(s),owner.get(t)
+            if not first or not second or first==second:continue
+            tag=edge.get('tag')
+            if (edge.get('body_tag')!=a['body_tag'] or type(tag) is not int or tag<=0 or count[tag]!=1
+                    or incidence[tag]!={s,t}
+                    or any(type(x) is not int or faces[x].get('edge_tags',()).count(tag)!=1 for x in pair)):
+                invalid.add(tuple(sorted((first,second))))
+                continue
+            proven.add(tag)
+            touching[first,second].add(t)
+            touching[second,first].add(s)
+        # Losing one of two joint edges can leave the same face set. Check
+        # the reverse inventory as well as the descriptors and forward table.
+        for tag in incidence.keys()-proven:
+            ids={owner[t] for t in incidence[tag] if t in owner}
+            if len(ids)==2:invalid.add(tuple(sorted(ids)))
+            elif len(ids)>2:pending.update(ids)
+    else:
+        # Older descriptor-only reviews can display mutual claims, but do
+        # not supply any edge verification or permission to machine.
+        touching=declared
+    peers=defaultdict(set)
+    pairs={tuple(sorted(key)) for key in declared.keys()|touching.keys()} | invalid
+    for left,right in pairs:
+        if (left,right) in invalid or not all(
+                declared[key] and declared[key]==touching[key] for key in ((left,right),(right,left))):
+            pending.update((left,right))
+            continue
+        peers[left].add(right)
+        peers[right].add(left)
+    for row in records:
+        key=row['id']
+        row['intersects']=sorted(peers[key])
+        if key in pending:
+            row['description']+=' · 交边与相交面清单待核'
+    return bool(pending)
+
+
 def build(plan):
     a=plan['analysis'];fr=plan['face_review'];nr=plan.get('nx_feature_recognition',{})
     faces={f['tag']:f for f in a['faces']};tags=set(faces)
-    if fr['body_tag']!=a['body_tag'] or len(tags)!=len(a['faces']):raise ValueError('特征复核实体或面标识不一致')
+    if (fr['body_tag']!=a['body_tag'] or len(tags)!=len(a['faces'])
+            or any(type(t) is not int or t<=0 for t in tags)):raise ValueError('特征复核实体或面标识不一致')
+    pending_trace=False
+    if 'face_trace' in plan:
+        import WorkbenchFaceTrace
+        changes,revived=WorkbenchFaceTrace.details(plan['face_trace'],fr['preparation'],a)
+        pending_trace=bool(revived or any(row[4] for row in changes))
     geo=(plan.get('feature_coverage') or {}).get('geometry_review',{})
     inv=nr.get('face_inventory',{})
+    from xc_multiview import _active, missing_views, conflicting_views, inclined_axis
+    conflicts=conflicting_views(nr)
     refs=set(inv.get('reference_faces',[]))
     unproven=set(geo.get('unresolved_ids',[]))
     selectors=set(geo.get('selector_ids',[]))
@@ -134,6 +212,21 @@ def build(plan):
            'cone_bottom_bore':'锥底盲孔','blind_bore':'盲孔','through_bore':'通孔','filleted_slot':'槽底带圆角的直槽'}
     links=defaultdict(set);records=[];centers=[];cross={};questions=set()
     holes={}
+    items=plan.get('template_matches',[])
+    if len({it['feature_id'] for it in items})!=len(items):raise ValueError('重复的特征标识')
+    from xc_feature_coverage import segment_issues,eccentric_links,offset_regions,offset_candidate
+    invalid=segment_issues(a,items,nr)
+    unproven.update(invalid)
+    reviewed={r['feature_id']:r for r in (plan.get('feature_coverage') or {}).get('items',[])}
+    sections={}
+    if invalid and any(offset_candidate(it,reviewed.get(it['feature_id'],{})) for it in items):
+        from xc_nx_regions import Body
+        from xc_multiview import REJECT
+        try:sections=offset_regions(items,nr,eccentric_links(Body(a),items,nr,invalid))
+        except REJECT+(AttributeError,):pass
+    # Distinct identifiers on one hole wall are an ownership conflict, not
+    # independent holes or evidence that either tool assignment is valid.
+    bore_sets=Counter(frozenset(it.get('face_tags',[])) for it in items if it.get('role')=='hole')
     if a.get('edges') and any(it['kind']=='countersunk_through_bore' for it in plan.get('template_matches',[])):
         from xc_nx_regions import Body
         from xc_multiview import sink_groups
@@ -143,7 +236,9 @@ def build(plan):
         key=it['feature_id'];kind=it['kind'];d=it.get('descriptor',{})
         ids=set(it.get('face_tags',[]))
         if key in selectors:continue
-        if (key in unproven or kind.startswith('unknown') or not ids or not ids<=tags or not geo):
+        if (key in unproven or kind.startswith('unknown') or not ids or not ids<=tags or not geo
+                or len(ids)!=len(it['face_tags']) or any(type(t) is not int for t in ids)
+                or (it.get('role')=='hole' and bore_sets[frozenset(ids)]>1)):
             questions.add(key);continue
         if kind=='exterior' and d.get('region','').startswith('top reference only'):
             refs.update(ids)
@@ -157,29 +252,56 @@ def build(plan):
         direction,note,point=detail(measured,faces)
         row=dict(id=key,kind=kind,label=extra.get(key,{}).get('label') or codes.get(kind,kind),
                  direction=direction,description=note,face_tags=sorted(ids),intersects=[])
+        # Display the verified physical pair once. Never edit template faces,
+        # count the conflicted terminal wall or infer additional sampling.
+        if offset_candidate(it,reviewed.get(key,{})):
+            section=sections.get(key)
+            if section is None or section.detail!=extra.get(key):
+                questions.add(key)
+                continue
+            ids=set(section.detail['face_tags'])
+            row.update(face_tags=sorted(ids),description=section.note)
         records.append(row)
-        if it.get('role')=='hole':centers.append((row,point,d))
+        if it.get('role')=='hole':
+            centers.append((row,point,d))
+            cross[key]=d.get('crossing_face_tags',[])
         for t in ids:links[t].add(key)
-        cross[key]=set(d.get('crossing_face_tags',[]))
     remaining=set(geo.get('other_setup_faces',[]))
     if remaining:
         from WorkbenchRegions import side_relief_shape,enclosed_side_shape
         candidates={'open_pocket':(side_relief_shape,'侧向开口倒扣'),
                     'planar_region':(enclosed_side_shape,'侧向封闭轮廓倒扣')}
         source={v['feature_id']:v for v in plan.get('template_matches',[])}
+        proposals=[]
+        views=defaultdict(list)
+        for g in nr.get('regions',[]):
+            group=frozenset(g['face_tags'])
+            if (g.get('link')!='conflict' and len(group)==len(g['face_tags'])
+                    and _active(nr,g['axis']) and (g['axis'],group) not in conflicts):
+                views[g['axis']].append(group)
         for row in records:
             if row['kind'] not in candidates:continue
             identify,title=candidates[row['kind']]
             it=source[row['id']]
             if not it.get('descriptor') or not set(it['descriptor'].get('seed_face_tags',[]))<=set(it['face_tags']):continue
-            slot=identify(dict(it,dimensions=it['descriptor']),faces,a['bounds'])
+            try:slot=identify(dict(it,dimensions=it['descriptor']),faces,a['bounds'])
+            except (KeyError,TypeError,IndexError,ValueError,ArithmeticError):continue
             if not slot:continue
             old=set(row['face_tags'])
             new=set(slot['tags'])
+            if not new<=tags:continue
+            if row['kind']=='planar_region' and any(
+                faces[t]['uf_type']==16 and faces[t].get('sense')!=-1 for t in new):continue
             added=new-old
-            if not added or not added<=remaining.intersection(inv.get('other_direction_only',[])):continue
+            if (not added or not added<=remaining.intersection(inv.get('other_direction_only',[]))
+                    or not any(added<=group<=new for group in views[axis(slot['axis'])])):continue
             if any(links.get(t,set())-{row['id']} for t in new):continue
             if not all(outer(faces[t],a['bounds']) for t in old-new):continue
+            proposals.append((row,title,slot,old,new))
+        owners=Counter(t for _,_,_,_,new in proposals for t in new)
+        for row,title,slot,old,new in proposals:
+            if any(owners[t]!=1 for t in new):continue
+            added=new-old
             for t in old-new:
                 links[t].discard(row['id'])
                 if not links[t]:del links[t]
@@ -188,10 +310,7 @@ def build(plan):
             remaining-=added
             row.update(label=title,direction=axis(slot['axis']),face_tags=sorted(new),
                        description='深 %g · 高 %g'%(slot['depth'],slot['height']))
-    for row in records:
-        hits={x for tag in cross[row['id']] for x in links.get(tag,())}
-        row['intersects']=sorted(x for x in hits if x!=row['id'] and
-                                cross.get(x,set()).intersection(row['face_tags']))
+    pending_cross=_crossings(a,faces,records,links,cross)
     reference=[]
     for t in sorted((refs&tags)-links.keys()):
         face=faces[t];direction=outer(face,a['bounds'])
@@ -205,19 +324,29 @@ def build(plan):
     observed=set()
     recovered=set()
     failed=set(fr.get('failed_seeds',[]))
+    inconsistent=not failed<=tags or len(failed)!=len(fr.get('failed_seeds',[]))
     for g in fr['groups']:
         region=set(g['face_tags']);seeds=set(g['seeds'])
-        if g.get('inconsistent') or not region<=tags or not seeds-failed or not seeds<=region:continue
+        if (g.get('inconsistent') or (g.get('parameters') or {}).get('errors') or not region<=tags
+                or len(region)!=len(g['face_tags']) or len(seeds)!=len(g['seeds'])
+                or not seeds-failed or not seeds<=region):
+            inconsistent=True
+            continue
         observed.update(region)
         if not failed.intersection(region):continue
         for t in failed.intersection(region):
             if len(links.get(t,()))==1 and any(region<=set(row['face_tags']) and row['id'] in links[t]
                                               for row in records):
                 recovered.add(t)
+    if 'other_directions' in nr or fr.get('schema')=='xc.face_review/1':
+        inconsistent |= bool(missing_views(nr))
+    inconsistent |= any(not inclined_axis(scan) or scan.get('status')!='ok' or scan.get('restored') is not True
+                        for scan in nr.get('inclined_queries',[]))
     return dict(records=records,references=reference,patterns=patterns(centers),total_faces=len(tags),
                 feature_faces=len(links),suggested_faces=len(observed),recovered_seeds=sorted(recovered),
                 unassigned=sorted(tags-covered),shared=sorted(k for k,v in links.items() if len(v)>1),
-                questions=sorted(questions),native_review=bool(nr.get('status')!='ok' or not nr.get('restored')
+                questions=sorted(questions),native_review=bool(nr.get('status')!='ok' or nr.get('restored') is not True
+                    or conflicts or inconsistent or pending_trace or pending_cross or questions or tags-covered
                     or not geo or geo.get('gaps_detected') or geo.get('inclined_failures')
                     or any(v.get('status')!='ok' or not v.get('restored') for v in nr.get('other_directions',{}).values())
                     or remaining or failed-recovered or len(fr['errors'])!=len(failed)
@@ -258,7 +387,7 @@ def summary(m):
         rows.append(('直线孔阵列 · '+p['direction'],'沿 %s · %d 孔 · Ø%g · 间距 %g mm'%(
             p['along'],len(p['members']),p['diameter_mm'],p['pitch_mm'])))
     for r in m['records']:
-        if len(r['intersects'])>1:rows.append((r['label'],'与 %d 个其他特征相交'%len(r['intersects'])))
+        if r['intersects']:rows.append((r['label'],'%s 与 %s 相交'%(r['id'],'、'.join(r['intersects']))))
     if m['references']:
         rows.append(('外形参考面 · 未单独排刀','　'.join('%s × %d'%(k,v)for k,v in
                     sorted(Counter(r['direction']for r in m['references']).items()))))
@@ -301,12 +430,17 @@ def opposed_records(m,job):
 def opposed_completion(job):
     links=job['links']
     ids=[v['feature_id'] for v in job['items']]
-    lines=['正反面合并 %d 项 · %d 项关联刀路 · %d 项两档采样未见偏差'%(
+    lines=['正反面合并 %d 项 · 清单记录 %d 项关联刀路 · %d 项两档采样未见偏差'%(
         len(ids),sum(bool(links.get(i))for i in ids),sum(job['confirmed'].get(i,False)for i in ids)),
         '入口至出口复核 %d 孔 · 正面型腔与反面台阶共用一份毛坯'%len(job['large'])]
     if job.get('bulk'):
         b=job['bulk']
         lines.append('%s 留 %.3g mm → %s 精修 · 底孔优先钻削 %d 处'%(b['rough'],b['allowance'],b['finish'],len(job['port_routes'])))
+        seats=[r['seat_plan'] for r in job['port_routes'].values() if 'seat_plan' in r]
+        if seats:
+            layered=sum(s['pattern']=='Spiral' for s in seats)
+            lines.append('台肩 · 预孔内分层 %d 处 · 螺旋进刀 %d 处'%(layered,len(seats)-layered))
+        if job.get('open_back'):lines.append('反面开放台阶 · 按前序在制品沿零件轮廓精修')
         if job['trial_rates']:lines.append('V9 参考工时试算 · 未核实材料、进刀能力和库存，禁止直接上机')
     refs=job.get('reference_checks',[])
     if refs:lines.append('基准面 %d / %d 双档采样未见偏差 · 不另计工序'%(sum(x['clear']for x in refs),len(refs)))
@@ -317,29 +451,130 @@ def opposed_completion(job):
     return lines
 
 
+def review_sources(plan,m):
+    """Join evidence for display only. Never change face ownership or access."""
+    from xc_multiview import review_views,REJECT
+    from xc_feature_coverage import residual_transitions
+    from xc_nx_regions import Body
+    report=plan.get('nx_feature_recognition') or {}
+    inv=report.get('face_inventory') or {}
+    gaps=set(m['unassigned'])
+    unresolved=gaps.intersection(inv.get('transition_only',()))
+    other=gaps.intersection(inv.get('other_direction_only',()))
+    labels={t:'过渡面候选 · 几何待核' for t in unresolved}
+    labels.update({t:'其他方向观察 · 面集待核' for t in other})
+    try:
+        a=plan['analysis']
+        if a['body_tag']!=plan['face_review']['body_tag']:return [],labels
+        body=Body(a)
+        views=list(review_views(body,report,m['records'],gaps))
+    except REJECT:return [],labels
+    counts=Counter(t for _,role,tags,_ in views if role=='residual' for t in tags)
+    for t in other:
+        if counts[t]:labels[t]='其他方向观察 · 涉及 %d 组面集'%counts[t]
+    if unresolved:
+        try:
+            rows=list(residual_transitions(body,plan.get('template_matches',[]),
+                                           plan.get('feature_coverage') or {},inv,gaps))
+        except REJECT:rows=[]
+        for row in rows:
+            t=row['face_tag']
+            if t in other:
+                labels[t]='过渡面与方向清单重叠 · 待核'
+                continue
+            if row['entity']=='chamfer':title='倒角过渡 · 单边 %g mm'%row['size_mm']
+            else:
+                title=('凸圆角' if row['form']=='convex' else '凹圆角')+'过渡 · R%g mm'%row['size_mm']
+            labels[t]=title+' · 支承面 '+'、'.join(map(str,row['support_face_tags']))
+            if t in plan['face_review'].get('failed_seeds',[]):labels[t]+=' · 逐面查询失败'
+    return views,labels
+
+
+def _view_html(plan,m):
+    from xc_multiview import missing_views
+    missing=missing_views(plan.get('nx_feature_recognition') or {})
+    views,labels=review_sources(plan,m)
+    parts=['<details><summary>NX 方向查询与面集来源 · %d / 6 方向已查且恢复</summary>'%(6-len(missing)),
+           '<p>同一面集的观察合并显示。局部面集不另计孔或侧腔。查询方向不证明可达，工序与切除需另核。</p>']
+    if missing:parts.append('<p>缺查询或未核实方向　%s</p>'%escape('、'.join(missing)))
+    for key,role,tags,sources in views:
+        label={'residual':'初识未归属','fragment':'局部面集','exact':'同一面集'}[role]
+        source='、'.join(view+' '+kind for view,kind in sources)
+        parts.append('<p>%s　%s　面 %s　%s</p>'%(label,escape(key),escape('、'.join(map(str,tags))),escape(source)))
+    for t,label in sorted(labels.items()):
+        parts.append('<p>初识面 %d　%s　归属待核</p>'%(t,escape(label)))
+    return ''.join(parts)+'</details>'
+
+
+def _trace_html(plan,m):
+    review=plan['face_review']
+    trace=plan.get('face_trace')
+    parts=[]
+    def tags(values):return escape('、'.join(map(str,values)) or '无')
+    if 'face_trace' in plan:
+        import WorkbenchFaceTrace
+        try:changes,revived=WorkbenchFaceTrace.details(trace,review['preparation'],plan['analysis'])
+        except (ValueError,KeyError,TypeError,AttributeError):
+            parts.append('<p>优化追溯数据不一致，面号对应关系待核。</p>')
+        else:
+            parts.append('<details><summary>优化前后面号 · 仅本次 NX 会话</summary>')
+            for label,removed,added,changed,neighbours in changes:
+                parts.append('<p>%s　不再出现 %s　新增 %s　同号面型或邻边变化 %s</p>'%(
+                    label,tags(removed),tags(added),tags(changed)))
+                if neighbours:parts.append('<p>同边邻面变化 %s　对应关系待核</p>'%tags(neighbours))
+            if revived:parts.append('<p>优化后消失又出现的面号 %s　不能沿用原归属</p>'%tags(revived))
+            parts.append('<p>同号仅供追踪。面合并、拆分和几何等价性需另核。当前分区使用分析后的面号。</p></details>')
+    elif (review.get('preparation') or {}).get('changed'):
+        parts.append('<p>缺优化前面号，优化前后对应关系待核。</p>')
+    elif not review.get('preparation') and review.get('schema')=='xc.face_review/1':
+        parts.append('<p>缺优化准备记录，优化前后面号待核。</p>')
+    parts.append(_view_html(plan,m))
+    if m['unassigned']:
+        from WorkbenchFaceTrace import complete_sample_axes
+        parts.append('<details><summary>初识未归属面 · 方向采样</summary>'
+                     '<p>仅检查工件上离散点的遮挡。刀具可达性、刀路关联和实际切除量需分别复核。</p>')
+        remaining=set(m['unassigned'])
+        for group in review.get('surfaces',[]):
+            current=remaining.intersection(group['face_tags'])
+            if current:
+                axis=group.get('axis','')
+                text=axis if complete_sample_axes(axis) else axis+' · 六向采样待核'
+                parts.append('<p>%s　面 %s　%s</p>'%(escape(group['label']),tags(sorted(current)),escape(text)))
+                remaining-=current
+        if remaining:parts.append('<p>缺方向采样记录，待核面 %s</p>'%tags(sorted(remaining)))
+        parts.append('</details>')
+    return ''.join(parts)
+
+
 def html(plan,state,info):
     """Link a geometrical region only to retained operations with the same source id."""
     m=(plan.get('face_review') or {}).get('coverage')
     if not m:return ''
     selected={x['feature_id']:x for x in (plan.get('process_lookup') or {}).get('items',[])}
-    operations=defaultdict(list)
-    for r in state.get('rows',[]):
-        for stage in r.get('native',[]):
-            for e in stage.get('attempts',[]):
-                if e.get('retained') and e.get('name') in info['operations']:
-                    operations[r['feature_id']].append(e['name'])
-    for e in state.get('auxiliary',[]):
-        if e.get('feature') and e.get('retained') and e.get('name') in info['operations']:
-            operations[e['feature']].append(e['name'])
-    for fid,names in state.get('multiside',{}).get('links',{}).items():
-        operations[fid].extend(n for n in names if n in info['operations'])
     parts=['<section><b>全部方向的特征与实际工序</b>']
+    if state.get('multiside'):
+        from WorkbenchCoverage import multiside_links
+        operations=multiside_links(plan,state,info)
+        if operations is None:
+            operations={}
+            parts.append('<p>分区清单或工序回执不一致，工序关联待核。</p>')
+    else:
+        operations=defaultdict(list)
+        for r in state.get('rows',[]):
+            for stage in r.get('native',[]):
+                for e in stage.get('attempts',[]):
+                    if e.get('retained') is True and e.get('name') in info['operations']:
+                        operations[r['feature_id']].append(e['name'])
+        for e in state.get('auxiliary',[]):
+            if e.get('feature') and e.get('retained') is True and e.get('name') in info['operations']:
+                operations[e['feature']].append(e['name'])
     for name,line in summary(m):
         if name in ('全部方向 · 几何识别','NX 建议覆盖','锥口方向','NX 建议待核','整件分区','主体方向','装夹范围','共享边界'):
             parts.append('<p>'+escape(name+'　'+line)+'</p>')
     if m['questions'] or m['unassigned'] or m['shared']:
         parts.append('<p>几何待核 · 未归属面 %s · 共享面 %s · 未定项 %s</p>'%tuple(
             escape(', '.join(map(str,m[k])) or '无') for k in ('unassigned','shared','questions')))
+    parts.append(_trace_html(plan,m))
     if state.get('multiside'):
         from WorkbenchFixedReport import setup_label
         job=state['multiside']
@@ -348,7 +583,7 @@ def html(plan,state,info):
             key='SHELL_'+label
             parts.append('<p>初识未归属 → 外形补充分区 · %s · 面 %s · %s · %s</p>'%(
                 escape(label),escape(str(tags)),escape('、'.join(operations.get(key,[]))),
-                '双档采样通过' if job['confirmed'][key] else '待核'))
+                '区域记录标记双档已确认' if job.get('confirmed',{}).get(key) is True else '待核'))
         for fixture in job['fixtures']:
             method='同一支承转位' if fixture['axis']!=fixture['support'] else ('首装' if fixture['station']==1 else '另装找正')
             parts.append('<p>装夹 %d　刀轴 %s　支承方向 %s　%s</p>'%(
@@ -358,9 +593,9 @@ def html(plan,state,info):
         parts.extend('<p>'+escape(line)+'</p>' for line in opposed_completion(job))
         m=dict(m,records=opposed_records(m,job))
     traced=sum(bool(operations.get(r['id'])) for r in m['records'])
-    parts.append('<p>已直接关联工序 %d / %d 项。共用的毛坯、区域加工与补加工另计。未关联不等于漏识别。尺寸单位为 mm。</p>'%(
+    parts.append('<p>已关联工序 %d / %d 项。工序关联、逐面采样与实际切除量分别复核。尺寸单位为 mm。</p>'%(
         traced,len(m['records'])))
-    parts.append('<table><tr><th>序号</th><th>特征及方向</th><th>尺寸和入口</th><th>当前工程</th><th>NX 面号</th></tr>')
+    parts.append('<table><tr><th>序号</th><th>特征标识</th><th>特征及方向</th><th>尺寸和入口</th><th>当前工程</th><th>NX 面号</th></tr>')
     codes={v['id']:str(i) for i,v in enumerate(m['records'],1)}
     for row in m['records']:
         k=row['id'];item=selected.get(k,{})
@@ -372,7 +607,7 @@ def html(plan,state,info):
         if names and k in info.get('held',()):note+=' · 未通过整件复核'
         description=row['description']
         if row['intersects']:description+=' · 相交序号 '+', '.join(codes[t] for t in row['intersects'])
-        fields=[codes[k],row['label']+' / '+row['direction'],description,note,', '.join(map(str,row['face_tags']))]
+        fields=[codes[k],k,row['label']+' / '+row['direction'],description,note,', '.join(map(str,row['face_tags']))]
         parts.append('<tr>'+''.join('<td>'+escape(s)+'</td>' for s in fields)+'</tr>')
     parts.append('</table>')
     if m['patterns']:

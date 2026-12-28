@@ -1,0 +1,44 @@
+{
+  "allowed": true,
+  "simulation_only": true,
+  "production_release": false,
+  "errors": [],
+  "review": [
+    "DEMO_FLOOR · 演示单层清底的局部深度，实刀、材料和装夹待核。禁止直接上机。"
+  ],
+  "items": [
+    {
+      "record": {
+        "name": "DEMO_FLOOR",
+        "hole_diameter": 59.95,
+        "kind": "flat",
+        "subtype": "孔底",
+        "d": 10,
+        "depth": 3.45,
+        "wall_stock": 0.1,
+        "floor_stock": 0,
+        "stepdown": 0.08,
+        "axial_mode": "LevelCount"
+      },
+      "conditional": false,
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": [
+          "演示单层清底的局部深度，实刀、材料和装夹待核。禁止直接上机。"
+        ],
+        "sources": [],
+        "ranges": {},
+        "derived": {},
+        "recommendation": null
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "conditional": 0,
+    "errors": 0,
+    "review": 1,
+    "references": 0
+  }
+}

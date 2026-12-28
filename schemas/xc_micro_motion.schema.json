@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 微刀工时与刀位分类",
+  "description": "micro_motion.json 根据最终仿真阶段的 CLSF 和 NX 工序时间诊断编程运动。刀位分类不证明刀具接触、材料去除或机床安全。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["available", "summary", "issues", "operations", "production_release"],
+  "properties": {
+    "available": {"type": "boolean", "description": "能否核对工时及轨迹。可用时仍可能有待核项。"},
+    "production_release": {"const": false},
+    "summary": {"$ref": "#/$defs/text"},
+    "issues": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "operations": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/operation"}},
+    "nx_minutes": {"$ref": "#/$defs/positive", "description": "NX 全部保留工序预计时间。"},
+    "micro_minutes": {"$ref": "#/$defs/positive", "description": "NX 保留的微刀工序预计时间总和。"},
+    "other_minutes": {"$ref": "#/$defs/nonnegative", "description": "NX 全部工时减去微刀工时。"}
+  },
+  "if": {"properties": {"available": {"const": true}}},
+  "then": {
+    "required": ["nx_minutes", "micro_minutes", "other_minutes"],
+    "properties": {"operations": {"minItems": 1}},
+    "if": {"properties": {"issues": {"maxItems": 0}}},
+    "then": {
+      "properties": {
+        "operations": {
+          "items": {
+            "properties": {
+              "unallocated_minutes": {"minimum": 0},
+              "segments": {"properties": {"unknown": {"properties": {"count": {"const": 0}}}}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "issues": {"minItems": 1},
+      "operations": {"maxItems": 0},
+      "nx_minutes": false,
+      "micro_minutes": false,
+      "other_minutes": false
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "positive": {"type": "number", "exclusiveMinimum": 0},
+    "nonnegative": {"type": "number", "minimum": 0},
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "station", "nx_minutes", "feed_minutes", "unallocated_minutes", "segments"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text", "description": "CLSF 工序逻辑名。"},
+        "label": {"$ref": "#/$defs/text", "description": "本批 NX 工序名。"},
+        "station": {"$ref": "#/$defs/text", "description": "唯一对应的装夹名称。"},
+        "nx_minutes": {"$ref": "#/$defs/positive"},
+        "feed_minutes": {"$ref": "#/$defs/nonnegative", "description": "各进给段长度除以相应编程进给率后求和，含未分类进给段。"},
+        "unallocated_minutes": {"type": "number", "description": "NX 工时减进给积分，含未独立计时的快移和其他差额。负值保留并提示复查。"},
+        "segments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["profile", "cross", "engage", "depart", "transfer", "rapid", "unknown"],
+          "properties": {
+            "profile": {"$ref": "#/$defs/feed"},
+            "cross": {"$ref": "#/$defs/feed"},
+            "engage": {"$ref": "#/$defs/feed"},
+            "depart": {"$ref": "#/$defs/feed"},
+            "transfer": {"$ref": "#/$defs/feed"},
+            "rapid": {
+              "$ref": "#/$defs/segment",
+              "description": "快移只记录段数和距离，未独立测得时间。",
+              "properties": {"minutes": {"type": "null"}}
+            },
+            "unknown": {"$ref": "#/$defs/feed"}
+          },
+          "not": {"additionalProperties": {"properties": {"length_mm": {"const": 0}}}}
+        }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "length_mm", "minutes"],
+      "properties": {
+        "count": {"type": "integer", "minimum": 0},
+        "length_mm": {"$ref": "#/$defs/nonnegative"},
+        "minutes": {"type": ["number", "null"]}
+      },
+      "if": {"properties": {"count": {"const": 0}}},
+      "then": {"properties": {"length_mm": {"const": 0}}}
+    },
+    "feed": {
+      "$ref": "#/$defs/segment",
+      "properties": {"minutes": {"$ref": "#/$defs/nonnegative"}},
+      "if": {"properties": {"length_mm": {"const": 0}}},
+      "then": {"properties": {"minutes": {"const": 0}}}
+    }
+  }
+}

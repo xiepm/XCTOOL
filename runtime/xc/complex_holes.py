@@ -4,6 +4,7 @@ Parent owns operation creation, tool/MCS/stock binding, Undo, commit, generation
 post-generation readback and gouge/CLSF checks. See COMPLEX_HOLES_CONTRACT.md.
 Two-stage holes require a live StepRun and sequential native generation.
 """
+from collections import Counter
 import copy
 import json
 import math
@@ -134,6 +135,76 @@ def _plan_two_step(hole, a, c, index, plan_id, seen):
     return ops
 
 
+def _manual_candidate(h):
+    return (isinstance(h, dict) and h.get("kind") in ("through", "blind", "stepped_through", "stepped_blind")
+            and isinstance(h.get("segments"), list) and len(h["segments"]) in (1, 2))
+
+
+def _manual_bore_issues(a):
+    """Recheck candidates against one shared body before producing either stage.
+
+    An operation's local segment record has no independent geometry authority.
+    In particular, the two single-wall views used by the matcher must not be
+    handed to the planner as two unrelated holes.
+    """
+    candidates = [(i, h) for i, h in enumerate(a["holes"], 1) if _manual_candidate(h)]
+    if not candidates:
+        return {}
+    from xc_nx_regions import Body
+    from xc_multiview import REJECT
+    from xc_template_match import _shoulders
+    from xc_feature_coverage import _axial_problem, _continues_across_shoulders, _through_ends
+
+    errors = REJECT + (AttributeError,)
+    try:
+        body = Body(a)
+    except errors:
+        return {i: "AXIAL_BODY_INCOMPLETE" for i, _ in candidates}
+    # A damaged record can still claim another hole's wall through its
+    # segment list. Keep both claims, without penalizing unrelated holes.
+    owners = Counter()
+    for h in a["holes"]:
+        if not isinstance(h, dict):
+            continue
+        tags, spans = h.get("face_tags"), h.get("segments")
+        claimed = {t for t in tags if type(t) is int} if isinstance(tags, (list, tuple)) else set()
+        if isinstance(spans, (list, tuple)):
+            claimed.update(s["face_tag"] for s in spans if isinstance(s, dict) and type(s.get("face_tag")) is int)
+        owners.update(claimed)
+    issues = {}
+    for i, h in candidates:
+        try:
+            segments, walls = h["segments"], h["face_tags"]
+            if any(owners[t] != 1 for t in walls):
+                issues[i] = "AXIAL_DUPLICATE_MAPPING"
+                continue
+            if any(_continues_across_shoulders(body, t, selected_walls=walls) for t in walls):
+                issues[i] = "AXIAL_SEGMENT_CONFLICT"
+                continue
+            shoulders = _shoulders(a, h) if len(segments) == 2 else []
+            d = dict(segments=len(segments), axial_segments=segments, seed_face_tags=walls,
+                     shoulder_face_tags=shoulders, entry_center_mm=h["center"], depth_mm=h["depth"],
+                     diameter_mm=min(s["diameter"] for s in segments))
+            if "access_axis" in h:
+                d["access_axis"] = h["access_axis"]
+            item = dict(kind=h["kind"]+"_bore", feature_id="H_%03d" % i, descriptor=d,
+                        face_tags=walls+shoulders+h["bottom_face_tags"])
+            issue = _axial_problem(body, item, None, [(i, h)])
+            # Unlike a legacy dimension preview, manual selection needs real
+            # complete circular trims and the measured span of every wall.
+            if not issue and any("uv_bounds" not in body.faces[t] or
+                                 any("arc_geometry" not in body.edges[e] for e in body.adj[t])
+                                 for t in walls):
+                issue = "AXIAL_BODY_INCOMPLETE"
+            if not issue and h["kind"] in ("blind", "stepped_blind"):
+                issue = _through_ends(body, h, d, h["center"][:2], blind=True)
+            if issue:
+                issues[i] = issue
+        except errors:
+            issues[i] = "AXIAL_BODY_INCOMPLETE"
+    return issues
+
+
 def plan_holes(analysis, config):
     """Return {'ops': [...], 'unsupported': [...]} without native calls/mutation.
 
@@ -162,8 +233,11 @@ def plan_holes(analysis, config):
     stock_top = box[5] + c["stock_top"]
     ops, unsupported, seen = [], [], set()
     plan_id = uuid.uuid4().hex
+    issues = _manual_bore_issues(a)
     for index, hole in enumerate(holes, 1):
         try:
+            if index in issues:
+                raise Unsupported(issues[index])
             if c['stock_bottom'] and hole.get('termination')!='blind':
                 raise Unsupported('THROUGH_HOLE_WITH_BOTTOM_STOCK_NEEDS_EXPLICIT_BREAKTHROUGH')
             segments = hole["segments"]

@@ -1,0 +1,27 @@
+{
+  "source_sha256": "0081a1d5fea1f21aaaf6757efffa1551a0928f27433ec8829b544892570bcf7f",
+  "policy": "captured_main_library_without_piece_override",
+  "scope": [
+    "frame domain",
+    "nonempty selected main library successfully read",
+    "single part selection; per-piece override not supported"
+  ],
+  "native_observed_scope": "two straight slots, demo v4 CSV, two explicit main libraries",
+  "cases": [
+    {
+      "case": 17,
+      "compare_sha256": "3148ebcb3305c1976da1f4c0bcf9937b507c404a2d9f8c5e5b9e941719f84beb"
+    },
+    {
+      "case": 18,
+      "compare_sha256": "6721c64fbc9f4cfd77b0a119d521e02ccc0934429a9db127bca4b1f1e147e372"
+    }
+  ],
+  "frame_sha256": [
+    "ca649a667f84c3ef7edf00c19214025832401247267f63902b3edf8e817a8845",
+    "443ebd42c755dc41e82d0275cece8cdd6eaf5a5ebe7e90861dfa776c2916a40a"
+  ],
+  "empty_main_fallback_verified": false,
+  "all_versions_native_verified": false,
+  "whole_feature_complete": false
+}

@@ -3,6 +3,7 @@
 *.ps1 text eol=crlf
 *.cpp text eol=crlf
 *.hpp text eol=crlf
+docs/ROADMAP_011.md text eol=lf
 *.json -text
 *.json whitespace=cr-at-eol
 
@@ -17,6 +18,7 @@ examples/regions/*.step binary
 *.dlx -text
 *.html text eol=lf
 docs/PROCESS_REVIEW.md text eol=lf
+docs/PARAMETER_SOURCES.md text eol=lf
 payload.sha256 text eol=lf
 scripts/register.ps1 -text
 scripts/uninstall.ps1 -text
@@ -31,3 +33,6 @@ scripts/register.ps1 whitespace=cr-at-eol
 scripts/check_package.ps1 -text whitespace=cr-at-eol
 scripts/install.ps1 -text whitespace=cr-at-eol
 scripts/package_hash.ps1 -text whitespace=cr-at-eol
+
+# Preserve source-kit bytes across clones and GitHub ZIP downloads.
+* -text

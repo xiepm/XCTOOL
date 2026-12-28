@@ -381,8 +381,11 @@ def orient(ctx,nx,seg,a):
     """Keep the parent WORKPIECE for continuous IPW across local drilling orientations."""
     import complex_cam as cc
     axis=list(map(float,seg['axis']))
-    if axis[2]>.999999:return ctx
     reuse=seg.get('backing')
+    if reuse and 'xc_program_root' in ctx:
+        import WorkbenchStations as stations
+        ctx=dict(ctx,program=stations.select(ctx,nx,reuse))
+    if axis[2]>.999999:return ctx
     if reuse:
         frame=(tuple(reuse),tuple(axis))
         a['setup_axis']=axis
@@ -879,7 +882,7 @@ def _generate_primary(part,nx,ctx,folder,result,ops,flush,*,regions_only=False,t
                             op=p4.bind_hole(ctx,nx,row,t,name,seg,source_op=create(ctx,nx,row,t,ev))
                             ev['segment']=seg
                         else:op=mill(ctx,nx,row,t,ev)
-                        ctx['setup'].GenerateToolPath([op])
+                        p4.calculate(ctx,op)
                         ev['length']=op.GetToolpathCuttingLength()
                         if ev['length']<=.0001 or not mat.valid_path(op):raise ValueError('zero or invalid path')
                         cls=folder/(name+'_'+str(ti)+'.cls')
@@ -924,21 +927,65 @@ def run(part,nx,r,folder,*,csv_frames=False,planar_only=False,whole=False):
     return _generate(part,nx,r,folder,csv_frames=csv_frames,planar_only=planar_only,whole=whole)
 
 
-def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole):
+def _generate(part,nx,r,folder,*,csv_frames,planar_only,whole,mounted=None,bore_diagnostic=None):
     import WorkbenchMachine as machine
     ctx=r['process_lookup'].get('context',{})
-    result,ops=_generate_checked(part,nx,r,folder,csv_frames=csv_frames,planar_only=planar_only,whole=whole)
+    result,ops=_generate_checked(part,nx,r,folder,csv_frames=csv_frames,planar_only=planar_only,whole=whole,
+                                 **({'mounted':mounted} if mounted is not None else {}),
+                                 **({'bore_diagnostic':bore_diagnostic} if bore_diagnostic is not None else {}))
     if 'machine' in ctx:machine.verify_result(ctx,result,ops)
     return result,ops
 
 
-def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
+def _check_frame_failures(result):
+    """Report the failing feature before the downstream missing-prepath check."""
+    failures=(result.get('csv_frame') or {}).get('failures')
+    if not failures:return
+    if not isinstance(failures,dict):
+        raise ValueError('原表工序未完整生成，不保留局部刀路')
+    feature,trace=next(iter(failures.items()))
+    label=' '.join(str(feature).split())[:48] or '未知特征'
+    last=trace.strip().splitlines()[-1] if isinstance(trace,str) and trace.strip() else ''
+    for prefix in ('WorkbenchBoreFeedProof.ParameterIssue: ', 'ParameterIssue: '):
+        if last.startswith(prefix+'孔铣名义值试算 · '):
+            reason='孔铣原生参数未通过核对，请查看 stages.json'
+            try:
+                info=json.loads(last.partition(' · ')[2])
+                if type(info) is dict and all(type(info.get(k)) is str for k in ('operation','source','code')):
+                    msg={'duplicate_enumeration':'参数索引重复','non_integer_index':'参数索引类型异常',
+                         'conflicting_readback':'参数回读冲突','duplicate_readback':'参数重复回读',
+                         'invalid_count_or_buffer':'返回数量与缓冲区不符','uf_type_conflict':'原生参数类型不符',
+                         'driver_conflict':'驱动参数变化','write_conflict':'试算回读不符',
+                         'nominal_conflict':'名义值不符'}.get(info['code'],'原生参数核对失败')
+                    reason=f"{info['operation'][:40]} · {info['source'][:48]} · {msg}，详见 stages.json"
+            except (ValueError, RecursionError):
+                pass
+            last=reason
+            break
+    if last.startswith(('ValueError: ', 'RuntimeError: ', 'NXException: ')):
+        last=last.partition(': ')[2]
+    reason=' '.join(last.split())[:200] or '请查看工序失败记录'
+    raise ValueError(f'原表工序 {label} 失败 · {reason}（共 {len(failures)} 项失败，本批不保留）')
+
+
+def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole,mounted=None,bore_diagnostic=None):
     import WorkbenchMachine as machine
     conditions=r['process_lookup'].get('context',{})
     import WorkbenchGouge as gouge, WorkbenchMaterial as mat
     from WorkbenchCurrent import allowed
     s=nx.Session.GetSession()
+    if bore_diagnostic is not None:
+        if not (s.IsBatch is True and mounted is None and csv_frames and not whole
+                and type(bore_diagnostic) is dict and set(bore_diagnostic)=={'args'}):
+            raise ValueError('需要原表孔铣诊断的独立批次')
     if not allowed(nx,part,folder):raise RuntimeError('当前工作部件或任务目录不匹配')
+    import WorkbenchStrategy as strategy
+    if mounted is not None:
+        import WorkbenchMountedContext as context
+        if not isinstance(mounted,context.MountedContext):raise ValueError('缺少当前实刀装配上下文')
+        if not csv_frames or whole==planar_only:raise ValueError('附加工序未核实独立实刀')
+    elif strategy.execution_selection() is not None:
+        raise ValueError('实刀排程禁止调用试算刀柄')
     if not (planar_only or whole or csv_frames):
         import WorkbenchIndexed as indexed,WorkbenchMultiside as multi
         job=indexed.component(r)
@@ -946,6 +993,8 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
             result=dict(rows=[],operations=[],production_release=False,version='v543')
             return multi.execute(part,nx,r,folder,result,job)
     rows=p4.build(r)
+    if mounted is not None:
+        mounted.original(part,nx,r,rows,csv_frames=csv_frames,planar_only=planar_only,whole=whole)
     if 'machine' in conditions:machine.validate(conditions,[row['axis'] for row in rows])
     result=dict(rows=rows,operations=[],production_release=False,version='v543')
     result['catalog']=register(nx,rows)
@@ -965,6 +1014,8 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
         schedule=regions.plan(r)
         if schedule:
             if 'machine' in conditions:machine.validate(conditions,schedule['axes'])
+            if mounted is not None:
+                return mounted.regional(part,nx,r,folder,result,schedule,frame_rows,sources)
             return regions.execute(part,nx,r,folder,result,schedule,frame_rows if csv_frames else [],sources if csv_frames else {})
     import WorkbenchAccess as access
     if any(v['kind'] in access.TYPES for v in rows):
@@ -976,6 +1027,7 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
             return (0,)
         rows.sort(key=rank)
     extra=prepare(r,rows)
+    if mounted is not None and extra:raise ValueError('原表外附加用刀缺少实测装配')
     if not (csv_frames or whole or planar_only):
         import WorkbenchMultiside as multi
         job=multi.plan(r,rows)
@@ -1029,12 +1081,25 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
             import WorkbenchWhole as piece
             rest_tools.update(piece.surface_tools(r))
         extra.extend(dict(kind='tool',tools=[t])for t in rest_tools.values())
-    ctx=p4.context(part,nx,actual,rows+extra+result['stock_targets'],'SRC')
+    if mounted is None:
+        ctx=p4.context(part,nx,actual,rows+extra+result['stock_targets'],'SRC')
+    else:
+        if cycle or mixed or (folder/'solid_tools').is_dir():
+            raise ValueError('实装原表含非原表用刀或独立试算资源')
+        for target in result['stock_targets']:
+            item=matched.get(target['feature_id'])
+            if (not item or target.get('rule')!='REST_'+item['level'] or target['source']!=item['source']
+                    or target['dimensions']!=item['dimensions']):
+                raise ValueError('补加工候选与原表区域不符')
+        # REST candidates are conditional. No repair tool may be created in advance.
+        ctx=mounted.create(part,nx,actual,frame_rows,sources)
     import WorkbenchCsvPilot as pilot
+    bound_pilot=False
     if csv_frames and any(not cycles.drills.blind.active(q) and (q['source']['sha256'] in pilot.TABLES or
             (q['source']['sha256']in pilot.REAR and cycles.drills.group(q))) for q in frame_rows):
         pilot.check_plate(r,frame_rows)
         pilot.bind(ctx,nx,r)
+        bound_pilot=True
     import WorkbenchPlanarCheck as planar
     if (folder/'solid_tools').is_dir():
         import WorkbenchP4Solid as solid
@@ -1070,27 +1135,70 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
             edge,=[a for a in outer[0]['stages'] if a['process_type']=='603']
             chamfer.attach(ctx,nx,sources[edge['tool']],edge)
             ctx['exterior_specs']=[chamfer.checked(r,r['workbench_binding']['resources'],outer[0])]
+            import WorkbenchRegionPlan as schedule
+            if schedule.exterior_chain(r):
+                candidate,_=schedule.exterior_schedule(part,r,sources)
+                schedule.seal(candidate,folder,result)
+                schedule.bind_guard(ctx,nx,r,result,folder,candidate)
         else:ctx['exterior_specs']=exterior.staged(r,outer[0])
     with gouge.notch_mesh(nx,part,rows,extra=extra) as mesh:
+        if mounted is not None and whole:mounted.bind_paths(ctx,result)
         if outer:
             frame.append(ctx,nx,outer,sources,folder,result,ops,flush,planned=sum(len(i['stages']) for i in frame_rows))
         import WorkbenchCsvPocket as pocket
         import WorkbenchCsvBores as bores
+        import WorkbenchBoreFinish as finish
         holes=csv_frames and bores.independent(r)
+        bore_finish=holes and finish.scope(r)
         isolated=holes or (csv_frames and pocket.independent(r))
+        if bore_diagnostic is not None and not (isolated and bore_finish):
+            raise ValueError('试算未绑定独立原表孔精修')
         if isolated:
             if rows or outer or len(frame_rows)+1!=len(r['process_lookup']['items']):raise ValueError('原表试件含额外工序')
-            if holes:bores.check_plate(r,frame_rows)
-            else:pocket.validate_volume(r,frame_rows)
+            import WorkbenchRegionPlan as schedule
+            pre=None
+            if holes:
+                bores.check_plate(r,frame_rows)
+                if bound_pilot and pilot.rim_probes(r):
+                    ctx['planar_probe']=ctx['rim_probe']=True
+                if bore_finish:
+                    pre=finish.schedule(part,r,frame_rows,sources)
+                    ctx['planar_probe']=True
+                elif cycle and schedule.three_step_drilling(frame_rows):
+                    pre=schedule.standalone_drilling(part,r,frame_rows,sources,ctx['cycle_segments'])
+                    ctx['planar_probe']=True
+                elif any(cycles.drills.bm.enabled(item) for item in frame_rows):
+                    if not cycle or not schedule.bore_milling(r):raise ValueError('平底盲孔原表预检证据不足')
+                    pre=schedule.standalone_bore_milling(part,r,frame_rows,sources,ctx['cycle_segments'])
+                    ctx['planar_probe']=True
+            else:
+                pocket.validate_volume(r,frame_rows)
+                pre=schedule.standalone_pockets(part,r,frame_rows,sources)
+            if pre is not None:
+                schedule.seal(pre,folder,result)
+                schedule.bind_guard(ctx,nx,r,result,folder,pre)
+                if mounted is not None:mounted.bind_paths(ctx,result)
             ctx['slot_resources']=r['workbench_binding']['resources']
+            if bore_diagnostic is not None:
+                if pre is None or 'trial' in bore_diagnostic:
+                    raise ValueError('孔铣试算预检不符或已启动')
+                bore_diagnostic['trial']=finish.begin_feed_trial(ctx,nx,folder,r,pre,**bore_diagnostic['args'])
         else:_generate_primary(part,nx,ctx,folder,result,ops,flush,regions_only=planar_only,thread_phase=False if whole else None)
+        if mounted is not None and whole and (not result.get('stock') or result.get('stock_error')):
+            raise ValueError('实刀毛坯开粗失败，停止原表工序 '+str(result.get('stock_error') or ''))
     if mesh is not None:
         result['notch_faceting']=mesh
         flush()
     if csv_frames:frame.append(ctx,nx,frame_rows[len(outer):],sources,folder,result,ops,flush,offset=len(outer))
+    if isolated:_check_frame_failures(result)
+    if outer and result.get('preflight_sha256') and not result.get('prepath_sha256'):
+        raise ValueError('外形原表缺少刀路计算前参数，不保留本批')
+    if isolated and pre is not None and not result.get('prepath_sha256'):
+        raise ValueError('原表刀路缺少计算前参数核验，不保留本批')
     if isolated and (not ops or len(ops)!=result['csv_frame']['planned'] or result['csv_frame'].get('failures')):
         raise ValueError('原表工序未完整生成，不保留局部刀路')
     p4.verify(ctx,ops,nx,folder,'original',result)
+    if mounted is not None:mounted.check_primary(result,ops,folder)
     # Keep the exact-source report independent of every subsequent stock pass.
     result['final_verification']='original'
     result['original_operations']=list(result['operations'])
@@ -1099,7 +1207,9 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
     for row in rows:
         row['status']='PATH' if all(a['status'] in ('WARNINGS','CHECKED') for a in row['native']) else 'INCOMPLETE'
     import WorkbenchP4Thread as tm
-    if whole or planar_only:recut.recut(ctx,nx,folder,result,ops,r,rest_tools,flush,whole=whole)
+    if bore_finish:
+        finish.finish(ctx,nx,folder,result,ops,r,flush)
+    elif whole or planar_only:recut.recut(ctx,nx,folder,result,ops,r,rest_tools,flush,whole=whole)
     if whole and any(a['stage']['subtype']=='THREAD_MILLING'for row in rows for a in row['native']):
         _generate_primary(part,nx,ctx,folder,result,ops,flush,thread_phase=True)
         for row in rows:
@@ -1112,7 +1222,7 @@ def _generate_checked(part,nx,r,folder,*,csv_frames,planar_only,whole):
         p4.recover(ctx,nx,folder,result,ops,flush)
         if result['final_verification']=='before':result['final_verification']='original'
         del result['before']
-    if not (planar_only or whole):local_cleanup(ctx,nx,result,ops,folder,flush)
+    if not (planar_only or whole or bore_finish):local_cleanup(ctx,nx,result,ops,folder,flush)
     if not (planar_only or whole) and csv_frames and len(frame_rows)==1 and frame_rows[0]['source']['sha256']==notch.HASH:
         import WorkbenchCsvIsland as island
         island.recover(ctx,nx,folder,result,ops,r,flush)

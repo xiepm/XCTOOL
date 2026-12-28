@@ -213,7 +213,7 @@ def sequence_rows(receipt):
     return rows
 
 
-def entry_rows(op):
+def entry_rows(op, display_names=None):
     tool = op.get('auto_tool') or {}
     config = op.get('operation_config') or {}
     fields = op.get('source_fields') or {}
@@ -230,9 +230,15 @@ def entry_rows(op):
                 config.get('cutdepth_action', '未知'), config.get('source_cutdepth', '未知'),
                 config.get('use_model_depth', '未知'), config.get('expected_tip_z_mm', '未知')))]
     if isinstance(template, dict):
+        manifest = template.get('manifest') or {}
+        def caption(key, source):
+            value = template.get(key, '未知')
+            if not display_names or value == '未知':
+                return value
+            return display_names.resource(value, (manifest.get(source) or {}).get('sha256'))
         rows.append(('整链原模板 / 原生路线', '%s/%s → %s/%s；cycle=%s' % (
-            template.get('source_template', '未知'), template.get('source_subtype', '未知'),
-            template.get('type', '未知'), template.get('subtype', '未知'), template.get('cycle_type', '未知'))))
+            caption('source_template', 'source_hole'), template.get('source_subtype', '未知'),
+            caption('type', 'modern'), template.get('subtype', '未知'), template.get('cycle_type', '未知'))))
     for key, field in (fields.get('resolved', {}).get('fields') or {}).items():
         rows.append(('整链源字段 / '+key, 'raw=%s；action=%s；value=%s；origin=%s' % (
             field.get('raw', '未知'), field.get('action', '未知'), field.get('value', '未知'), field.get('origin', '未知'))))
@@ -319,11 +325,14 @@ class SelectionDialog:
         return values
 
     def _controls(self):
+        display = getattr(self, 'display_names', None)
+        def caption(row):
+            return display.resource(row['name'], row['source'].get('sha256')) if display else row['filename']
         self.mode_choices = self._choices('enumSourceMode', MODES, self.mode)
         self.tool_choices = self._choices('enumSourceTool', dict({None: '请选择真实刀库文件'},
-            **{r['name']: r['filename'] for r in self.catalog['tools']}), self.tool_name)
+            **{r['name']: caption(r) for r in self.catalog['tools']}), self.tool_name)
         self.hole_choices = self._choices('enumSourceHole', dict({None: '请选择真实孔 CSV'},
-            **{r['name']: r['filename']+' | v'+str(r['envelope']['version']['value']) for r in self.catalog['csv']['hole']}), self.hole_name)
+            **{r['name']: caption(r)+' | v'+str(r['envelope']['version']['value']) for r in self.catalog['csv']['hole']}), self.hole_name)
         self._enable_choices()
 
     def _enable_choices(self):
@@ -490,5 +499,7 @@ class SelectionDialog:
             self.dialog.Dispose()
 
 
-def open_selection(context):
-    return SelectionDialog(context, context.process_selection).run()
+def open_selection(context, display_names=None):
+    dialog = SelectionDialog(context, context.process_selection)
+    dialog.display_names = display_names
+    return dialog.run()

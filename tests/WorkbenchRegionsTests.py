@@ -193,6 +193,8 @@ class RegionTests(unittest.TestCase):
         ctx=dict(tool_readback=[],bounds=[],body=1,cfg=r['config'])
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             for name,ret in [('WorkbenchOriginal.prepare',[]),('WorkbenchP4.context',ctx),
+                             ('WorkbenchRegionPlan.project',({},{})),('WorkbenchRegionPlan.seal',None),
+                             ('WorkbenchRegionPlan.bind_guard',None),
                              ('WorkbenchP4.virtual_base',None),('WorkbenchP4.verify',None),
                              ('WorkbenchP4.cylinders',[]),('WorkbenchCsvFrame.append',None),
                              ('WorkbenchBracket.select_mill',dict(dimensions_mm=dict(D=12.))),

@@ -81,6 +81,33 @@ def model(analysis):
     return dict(top=top['tag'],floor=floor['tag'],walls=[f['tag']for f in walls],slopes=[f['tag']for f in slopes],
         center=[cx,cy],radius=r)
 
+def combine(plan,bound,rows):
+    """Keep the multiview observation in template_matches and one proven operation chain."""
+    if len(rows)!=2 or bound.get('shape',{}).get('sha256')!=HASH:return rows
+    try:
+        outer,=[i for i in rows if i['kind']=='exterior']
+        obs,=[i for i in rows if i['kind']=='mv_notch']
+        if (obs['state']!='suggestion' or obs['level']!='P5' or obs['stages'] or obs['source']
+            or obs['thread_data'] or obs.get('execution_ready') or obs['alternatives']):return rows
+        d=obs['dimensions']
+        if (d['native_basis']!='nx_multiview' or d['native_types']!=['SIDE_NOTCH_RECTANGULAR']
+            or d['seed_face_tags'] or sorted(d['observed_axes'])!=[[0,0,-1],[0,0,1]]
+            or d['access_axis'] not in d['observed_axes']):return rows
+        spec=ch.checked(plan,bound,outer)
+        # Ordered -Y, +X, inner +Y, quarter-circle, inner +X, +Y, -X.
+        corners=sorted(spec['walls'][2:5])
+        if (len(corners)!=3 or outer['face_tags']!=spec['target']
+            or sorted(obs['face_tags'])!=corners or sorted(d['side_face_tags'])!=corners):return rows
+        _,_,bottom,x1,y1,top=plan['analysis']['bounds']
+        cx,cy=spec['center']
+        span=[x1-cx+spec['radius'],y1-cy+spec['radius']]
+        if (not near(d['depth_mm'],top-bottom-.2)
+            or not near(sorted([d['length_mm'],d['width_mm']]),sorted(span))):return rows
+        note='外缘缺口 '+obs['feature_id']+' 的两直壁与内圆角已由外形原表覆盖，保留正反面识别记录，不重复清角'
+        return [dict(outer,limits=outer['limits']+[note])]
+    except (KeyError,ValueError,TypeError,IndexError,OSError):
+        return rows
+
 def equivalent(original,current):
     # Repeated UF queries sometimes express the same 45-degree cone at
     # z=19.900000000000002 or z=19.9 with a corresponding radius change.

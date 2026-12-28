@@ -17,6 +17,11 @@ def digest(p):
 def read(p):
     return json.loads(p.read_bytes())
 
+def geometry_digest(geometry):
+    """Full descriptor identity. Keep the original 16-digit STEP filename convention."""
+    descriptor=json.dumps(geometry,sort_keys=True,ensure_ascii=False,allow_nan=False)
+    return hashlib.sha256(descriptor.encode()).hexdigest()
+
 def freeze(results):
     # Require native replay, not the historical type-only register.
     keys=set()
@@ -200,8 +205,9 @@ def generate(folder,old,workers=4):
     items=build_cases(old)
     unique=defaultdict(list)
     for case in items:
-        descriptor=json.dumps(case['geometry'],sort_keys=True,ensure_ascii=False)
-        key=hashlib.sha256(descriptor.encode()).hexdigest()[:16]
+        key=geometry_digest(case['geometry'])[:16]
+        if key in unique and unique[key][0]['geometry']!=case['geometry']:
+            raise ValueError('Conflicting STEP filename '+key)
         unique[key].append(case)
     print('cases',len(items),'distinct',len(unique),flush=True)
     def write():

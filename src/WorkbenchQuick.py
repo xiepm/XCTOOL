@@ -153,8 +153,9 @@ def launch(part,nx,live,c,state):
     trial=proposal(c,staged,strategy.context(part,staged))
     trial.pop('xc_last_execution',None)
     trial.pop('saved_part_sha256',None)
-    if strategy.rear(trial):
-        require(any(b.Name=='XC_PREBORE_BLANK' and b.IsBlanked for b in part.Bodies),'钢件反面需要隐藏的预钻实体 XC_PREBORE_BLANK')
+    # Keep the specialized blank intact. Net stock can also be recognized for
+    # complete drilling chains in this table, restricted to the private worker.
+    if strategy.rear(trial) and any(b.Name=='XC_PREBORE_BLANK' and b.IsBlanked for b in part.Bodies):
         lines=auto.run(c,trial,live,nx)
         state.clear();state.update(trial)
         return lines

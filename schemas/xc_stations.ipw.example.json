@@ -1,0 +1,141 @@
+{
+  "production_release": false,
+  "operations": [
+    "SRC_TOP",
+    "SRC_DR_002_1",
+    "SRC_DR_004_1",
+    "SRC_DR_003_1",
+    "SRC_DR_001_1",
+    "SRC_DR_004_2",
+    "SRC_DR_003_2",
+    "SRC_DR_002_2",
+    "SRC_DR_001_2",
+    "WEB_BACK",
+    "ROUGH_SIDE",
+    "FINISH_SIDE",
+    "SRC_DR_007_1",
+    "SRC_DR_005_1",
+    "SRC_DR_006_1",
+    "SRC_DR_008_1",
+    "SRC_DR_007_2",
+    "SRC_DR_005_2",
+    "SRC_DR_006_2",
+    "SRC_DR_008_2",
+    "ROOT_YMIN",
+    "ROOT_YMAX"
+  ],
+  "program": {
+    "id": "SRC_PROGRAM",
+    "label": "XC_PROGRAM（加工程序）"
+  },
+  "stations": [
+    {
+      "id": "OP10_FRONT",
+      "ordinal": 1,
+      "label": "OP10_FRONT（正面装夹）",
+      "support": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "operations": [
+        "SRC_TOP",
+        "SRC_DR_002_1",
+        "SRC_DR_004_1",
+        "SRC_DR_003_1",
+        "SRC_DR_001_1",
+        "SRC_DR_004_2",
+        "SRC_DR_003_2",
+        "SRC_DR_002_2",
+        "SRC_DR_001_2",
+        "WEB_BACK",
+        "ROUGH_SIDE",
+        "FINISH_SIDE",
+        "SRC_DR_007_1",
+        "SRC_DR_005_1",
+        "SRC_DR_006_1",
+        "SRC_DR_008_1",
+        "SRC_DR_007_2",
+        "SRC_DR_005_2",
+        "SRC_DR_006_2",
+        "SRC_DR_008_2",
+        "ROOT_YMIN",
+        "ROOT_YMAX"
+      ]
+    }
+  ],
+  "labels": {
+    "SRC_TOP": "FACETOP（顶面找平）",
+    "SRC_DR_002_1": "SPOTDRILL_01（定心）",
+    "SRC_DR_004_1": "SPOTDRILL_02（定心）",
+    "SRC_DR_003_1": "SPOTDRILL_03（定心）",
+    "SRC_DR_001_1": "SPOTDRILL_04（定心）",
+    "SRC_DR_004_2": "DRILL_01（钻孔）",
+    "SRC_DR_003_2": "DRILL_02（钻孔）",
+    "SRC_DR_002_2": "DRILL_03（钻孔）",
+    "SRC_DR_001_2": "DRILL_04（钻孔）",
+    "WEB_BACK": "FACEBACK（背面找平）",
+    "ROUGH_SIDE": "SIDEROUGH（侧面开粗）",
+    "FINISH_SIDE": "SIDEFINE（侧面精修）",
+    "SRC_DR_007_1": "SPOTDRILL_05（定心）",
+    "SRC_DR_005_1": "SPOTDRILL_06（定心）",
+    "SRC_DR_006_1": "SPOTDRILL_07（定心）",
+    "SRC_DR_008_1": "SPOTDRILL_08（定心）",
+    "SRC_DR_007_2": "DRILL_05（钻孔）",
+    "SRC_DR_005_2": "DRILL_06（钻孔）",
+    "SRC_DR_006_2": "DRILL_07（钻孔）",
+    "SRC_DR_008_2": "DRILL_08（钻孔）",
+    "ROOT_YMIN": "RESTYNEG（负Y肩清根）",
+    "ROOT_YMAX": "RESTYPOS（正Y肩清根）"
+  },
+  "indexed_entry": [
+    {
+      "id": "SRC_TOP",
+      "above_blank": 1,
+      "earlier_sweep": 0,
+      "max_ramp_deg": 1.0,
+      "helix_minutes": 0.553887
+    },
+    {
+      "id": "WEB_BACK",
+      "above_blank": 1,
+      "earlier_sweep": 0,
+      "max_ramp_deg": 0.999999,
+      "helix_minutes": 0.553888
+    },
+    {
+      "id": "ROUGH_SIDE",
+      "above_blank": 1,
+      "earlier_sweep": 28,
+      "max_ramp_deg": 1.000001,
+      "helix_minutes": 15.375149
+    },
+    {
+      "id": "FINISH_SIDE",
+      "above_blank": 0,
+      "earlier_sweep": 2,
+      "max_ramp_deg": 1.000004,
+      "helix_minutes": 0.80218
+    },
+    {
+      "id": "ROOT_YMIN",
+      "above_blank": 0,
+      "earlier_sweep": 0,
+      "max_ramp_deg": 1.0,
+      "helix_minutes": 0.553887,
+      "input_ipw": {
+        "after": 20,
+        "mesh_sha256": "4c8451ad8aacaa523b158138a7de9a717447b08f1fc42ad17b2373b5a2ed11c6",
+        "entries": 1,
+        "min_gap_mm": 0.43855
+      }
+    },
+    {
+      "id": "ROOT_YMAX",
+      "above_blank": 0,
+      "earlier_sweep": 0,
+      "max_ramp_deg": 0.0,
+      "helix_minutes": 0.0
+    }
+  ]
+}

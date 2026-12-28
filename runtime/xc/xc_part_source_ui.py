@@ -84,6 +84,7 @@ class Controller:
   finally:self.busy=False
 
 def result_status(result):
+ if (result or {}).get('xc_display_error'):return result['xc_display_error']
  if not (result or {}).get('ok'):return '生成未完成；请检查当前零件及生成回执。'
  if result.get('toolpaths_complete') is False:
   return '流程已结束，但有 %s 道工序缺少刀具、未生成刀路；请检查并另行保存。'%len(result.get('incomplete_operations',[]))
@@ -255,8 +256,20 @@ def launch(*,receipt_directory=None,prefix=None):
   message='请先打开待加工零件，再启动零件自动编程。'
   NXOpen.UI.GetUI().NXMessageBox.Show('零件自动编程',NXOpen.NXMessageBox.DialogType.Warning,message)
   return json.dumps(dict(attempted=False,ok=False,error=message,code='NO_WORK_PART',receipt_directory=None),ensure_ascii=False)
- LAST_DIALOG=Dialog(NXOpen,receipt_directory=receipt_directory,prefix=prefix);LAST_DIALOG.run()
- return json.dumps(dict(attempted=LAST_DIALOG.control.attempted,ok=(LAST_DIALOG.control.result or {}).get('ok'),error=LAST_DIALOG.last_error,receipt_directory=str(LAST_DIALOG.directory)),ensure_ascii=False)
+ def run(kind):
+  global LAST_DIALOG
+  LAST_DIALOG=kind(NXOpen,receipt_directory=receipt_directory,prefix=prefix)
+  LAST_DIALOG.run()
+ if NXOpen.Session.GetSession().IsBatch:
+  run(Dialog)
+ else:
+  import xc_direct_names
+  with xc_direct_names.workbench(ROOT) as (_,live,_process):
+   run(live.direct_source_dialog(Dialog,NXOpen,ROLES,BLOCKS))
+ result=LAST_DIALOG.control.result or {}
+ error=LAST_DIALOG.last_error or result.get('xc_display_error')
+ return json.dumps(dict(attempted=LAST_DIALOG.control.attempted,ok=False if error else result.get('ok'),
+  error=error,receipt_directory=str(LAST_DIALOG.directory)),ensure_ascii=False)
 
 def main():return launch()
 if __name__=='__main__':main()

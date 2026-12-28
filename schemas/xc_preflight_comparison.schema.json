@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 排程预检与生成工序参数对照",
+  "description": "仅比较 preflight.items[].record.name 与 parameters.operations[].id 对应的记录。不要把记录一致当成独立刀位、碰撞、材料去除或现场机床验证。部分孔深、孔径及螺距来自同一孔段记录。",
+  "type": "object",
+  "required": ["version", "simulation_only", "production_release", "summary", "items"],
+  "properties": {
+    "version": {"const": 1},
+    "simulation_only": {"const": true},
+    "production_release": {"const": false},
+    "summary": {
+      "type": "object",
+      "description": "按工序计数。planned = matched + missing + conditional_not_executed。actual = matched + extra。偏差类别可重叠，工序包含多个同类差异只计一次。actual_review 不含有硬错的工序，new_review 包括新待核消息与硬错并存的工序。",
+      "required": ["planned", "actual", "matched", "missing", "extra", "conditional_not_executed",
+                   "tool_changes", "numeric_changes", "unread", "subtype_changes", "mapped_subtypes",
+                   "context_changes", "new_errors", "new_review", "actual_errors", "actual_review"],
+      "properties": {
+        "planned": {"$ref": "#/$defs/count"},
+        "actual": {"$ref": "#/$defs/count"},
+        "matched": {"$ref": "#/$defs/count"},
+        "missing": {"$ref": "#/$defs/count"},
+        "extra": {"$ref": "#/$defs/count"},
+        "conditional_not_executed": {"$ref": "#/$defs/count"},
+        "tool_changes": {"$ref": "#/$defs/count", "description": "刀具来源 ID、类别或刀具几何和刃数变更。NX 显示名称不参与比较。"},
+        "numeric_changes": {"$ref": "#/$defs/count", "description": "含刀具几何差异。仅忽略浮点往返误差，不采用加工允差。"},
+        "unread": {"$ref": "#/$defs/count", "description": "已匹配的工序中，原拟值无法比较或刀具 ID 不完整。未统计未请求的原生参数。"},
+        "subtype_changes": {"$ref": "#/$defs/count"},
+        "mapped_subtypes": {"$ref": "#/$defs/count", "description": "已知钻孔构建器映射，保留两端类型待查，不推定刀路等效。"},
+        "context_changes": {"$ref": "#/$defs/count"},
+        "new_errors": {"$ref": "#/$defs/count"},
+        "new_review": {"$ref": "#/$defs/count"},
+        "actual_errors": {"$ref": "#/$defs/count"},
+        "actual_review": {"$ref": "#/$defs/count"}
+      }
+    },
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "count": {"type": "integer", "minimum": 0},
+    "index": {"type": "integer", "minimum": 1},
+    "value": {"type": ["number", "string", "null"]},
+    "messages": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+    "change": {
+      "type": "object",
+      "required": ["field", "kind", "planned", "actual"],
+      "properties": {
+        "field": {"$ref": "#/$defs/text"},
+        "kind": {"enum": ["numeric", "tool", "context", "unread", "mapped_subtype", "subtype"]},
+        "planned": {"$ref": "#/$defs/value"},
+        "actual": {"$ref": "#/$defs/value"}
+      },
+      "if": {"properties": {"kind": {"const": "numeric"}}},
+      "then": {"properties": {"planned": {"type": "number"}, "actual": {"type": "number"}}}
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "label", "status", "planned_index", "actual_index", "conditional",
+                   "differences", "actual_only", "new_errors", "new_review"],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "label": {"$ref": "#/$defs/text", "description": "实际工序双语名。未生成时保留候选双语名，和实际名称冲突时追加未执行标识与原键。缺少工艺依据时标记待核。id 始终为原逻辑标识，是否执行以 status 和 actual_index 为准。"},
+        "status": {"enum": ["matched", "missing", "extra", "conditional_not_executed"],
+                   "description": "matched 仅指 ID 成对。条件项未生成也不能证明余料已清空。"},
+        "planned_index": {"anyOf": [{"$ref": "#/$defs/index"}, {"type": "null"}]},
+        "actual_index": {"anyOf": [{"$ref": "#/$defs/index"}, {"type": "null"}]},
+        "conditional": {"type": "boolean"},
+        "differences": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+        "actual_only": {"type": "object", "additionalProperties": {"$ref": "#/$defs/value"},
+                        "description": "审核记录有值而预检未给出数值的参数。不得用 0 代替缺项。"},
+        "new_errors": {"$ref": "#/$defs/messages"},
+        "new_review": {"$ref": "#/$defs/messages"}
+      },
+      "oneOf": [
+        {"properties": {"status": {"const": "matched"}, "planned_index": {"$ref": "#/$defs/index"}, "actual_index": {"$ref": "#/$defs/index"}}},
+        {"properties": {"status": {"const": "extra"}, "planned_index": {"type": "null"}, "actual_index": {"$ref": "#/$defs/index"},
+                        "conditional": {"const": false}, "differences": {"maxItems": 0}}},
+        {"properties": {"status": {"enum": ["missing", "conditional_not_executed"]}, "planned_index": {"$ref": "#/$defs/index"},
+                        "actual_index": {"type": "null"}, "differences": {"maxItems": 0}, "actual_only": {"maxProperties": 0},
+                        "new_errors": {"maxItems": 0}, "new_review": {"maxItems": 0}},
+         "if": {"properties": {"conditional": {"const": true}}},
+         "then": {"properties": {"status": {"const": "conditional_not_executed"}}},
+         "else": {"properties": {"status": {"const": "missing"}}}}
+      ]
+    }
+  }
+}

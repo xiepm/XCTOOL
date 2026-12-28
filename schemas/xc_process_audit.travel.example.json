@@ -1,0 +1,23 @@
+{
+  "version": 1, "production_release": false, "part": "SYNTHETIC_SAMPLE",
+  "operations": [{
+    "id": "DEMO_MILL", "label": "TOPROUGH（正面开粗）",
+    "record": {
+      "name": "DEMO_MILL", "tool_id": "virtual:mill", "tool": "DEMO_END_MILL",
+      "builder": "CavityMillingBuilder", "kind": "flat", "radius": 0,
+      "d": 6, "fl": 50, "length": 75, "stepdown": 1, "depth": 73,
+      "depth_basis": {
+        "source": "initial_block_clsf", "axis": [0,0,1], "stock_top_mm": 37,
+        "clsf_tip_min_mm": -36,
+        "clsf_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "native": [], "unresolved": [],
+    "assessment": {
+      "production_release": false, "errors": [],
+      "review": ["合成示例，行程含空刀。需另核实际接触、颈部和刀柄间隙，禁止上机。"],
+      "sources": [], "ranges": {}, "derived": {}, "recommendation": null
+    }
+  }],
+  "summary": {"count": 1, "errors": 0, "review": 1, "references": 0, "native": 0, "unread": 0}
+}

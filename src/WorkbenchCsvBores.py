@@ -243,7 +243,14 @@ def check_plate(p,rows):
         a['units']=='mm' and cfg['mcs_origin']==cfg['setup_binding']['mcs_origin']==[0.,0.,0.] and
         all(cfg[k]==0. for k in ('stock_top','stock_side','stock_bottom')) and
         {id(r)for r in rows}=={id(r)for r in sequence(q)},'仅使用所选原表的单件净尺寸毛坯')
-    if any(cycles.drills.group(r)for r in rows):return cycles.drills.check_plate(p,rows)
+    if any(cycles.drills.group(r)for r in rows):
+        cycles.drills.check_plate(p,rows)
+        for row in rows:
+            if row['kind']=='countersunk_through_bore' and cycles.drills.ream.sequence(
+                    row['source']['sha256'],row['source']['line']):
+                bottom,top=a['bounds'][2::3]
+                _ream_depths(dict(depth=top-bottom,diameter=row['dimensions']['diameter_mm']),row)
+        return True
     if b['hole']['sha256'] in pilot.TABLES:return pilot.check_plate(p,rows)
     if b['hole']['sha256']==cycles.TABLE:return cycles.check_plate(p,rows)
     if b['hole']['sha256']==cycles.DEMO:cycles.plain(p,rows)
@@ -321,7 +328,17 @@ def effective(ev):
         0.<v['spindle_rpm']==prior['spindle'] and 0.<v['cut_feed']==prior['feed'] and
         ((prior['step_type']=='5' and v['level_count']==prior['level_count']==1)
             or (prior['step_type']!='5' and 0.<v['depth_per_cut']==(prior['pitch'] if prior['cut_pattern'] in ('1','2') else prior['axial_step']))) and v['floor_stock']>=0. and v['side_stock']>=0.,'孔铣母版参数错误')
-    return dict(f,**{k:x for k,x in v.items()if k!='side_stock' or float(f[k])==-200.})
+    fields=dict(f,**{k:x for k,x in v.items()if k!='side_stock' or float(f[k])==-200.})
+    if 'derived_from' in ev:
+        from WorkbenchBoreFinish import override
+        return override(ev,fields)
+    return fields
+
+def _active_control(prior):
+    mode={'0':'Spiral','1':'AxialDistance','2':'HelicalAndSpiral','3':'AxialStepover'}.get(prior['cut_pattern'])
+    require(mode and (prior['step_type']!='5' or mode in ('Spiral','AxialStepover')),'孔铣分层方式错误')
+    return 'LevelCount' if prior['step_type']=='5' else mode
+
 
 def step(b,nx,ev):
     from WorkbenchCsvChamfer import feeds
@@ -331,26 +348,115 @@ def step(b,nx,ev):
         str(b.DepthPerRevolution)==p['axial_mode'] and str(b.AxialStepover.StepoverType)==p['step_type']
         and b.AxialDistance.Value==p['pitch'] and b.AxialStepover.DistanceBuilder.Value==p['axial_step'],
         '孔母版参数被改变')
-    ctl={'0':'Spiral','1':'AxialDistance','2':'HelicalAndSpiral','3':'AxialStepover'}[p['cut_pattern']]
-    if p['step_type']=='5':
-        require(ctl in ('Spiral','AxialStepover') and ev['depth_control']=='LevelCount' and
-            b.AxialStepover.NumberOfStepovers==v['level_count']==1,'孔精加工切削层数变化')
-        return v['level_count']
+    ctl=_active_control(p)
     require(ev['depth_control']==ctl,'孔铣模式不符')
+    if ctl=='LevelCount':
+        require(b.AxialStepover.NumberOfStepovers==v['level_count']==1,'孔精加工切削层数变化')
+        return v['level_count']
     return b.AxialStepover.DistanceBuilder.Value if ctl in ('Spiral','AxialStepover') else b.AxialDistance.Value
 
-def local_depth(r,ev,prior):
+def _cut_geometry(row,ev):
+    """The native machining feature may contain a floor or shoulder too.
+    Only the selected cylinder is a cutting area for this original row.
+    """
+    d=row['dimensions']
+    require(d.get('axial_segments') and row.get('face_tags') and ev.get('segment',{}).get('face_tag'),
+        '孔铣需原表对应的轴向孔段和目标面')
+    s=d['axial_segments'][0]
+    upper=ev['source']['csv_sha256'] in pilot.TABLES
+    seg=ev['segment'];tags=ev['hole']['tags'];tag=s['face_tag']
+    require(row['feature_id']==ev['feature'] and seg['face_tag']==tag and ev['geom_tags']==[tag]
+        and seg['axis']==[0.,0.,1.] and tag in tags and len(tags)==len(set(tags))
+        and set(tags)<=set(row['face_tags']) and len(seg['center'])==3
+        and all(math.isfinite(v) for v in seg['center'])
+        and pilot.same([seg['center'][2],seg['diameter'],seg['depth']],[s['top_z'],s['diameter'],s['depth']])
+        and pilot.close(s['top_z']-s['depth'],s['bottom_z']),'孔铣圆柱、入口或孔段不符')
+    if upper:
+        low=d['axial_segments'][1]
+        require(row['kind']=='stepped_through_bore' and pilot.dimensions(d,row['source']['line'])
+            and ev['source']['parameter_source']['hole_segment']=='1'
+            and pilot.close(s['bottom_z'],low['top_z']) and s['diameter']>low['diameter']>0.,
+            '原孔表只能加工台肩以上的上段')
+    else:
+        require(len(d['axial_segments'])==1 and pilot.close(s['depth'],d['depth_mm'])
+            and pilot.close(s['diameter'],d['diameter_mm']),'孔铣尺寸与独立柱段不一致')
+
+
+def _cut_settings(ev,*,completed):
+    fields=effective(ev)
+    actual=ev['actual']
+    require(all(pilot.close(actual[k],float(fields[k])) for k in
+                ('spindle_rpm','cut_feed','side_stock','floor_stock','top_offset','bottom_offset'))
+        and actual['floor_stock']>=0. and actual['side_stock']>=0.,'孔加工继承值或余量改变')
+    # Milling.make calls local_depth before replacing the provisional axial
+    # distance with the active drive. Only the completed readback has this field.
+    if not completed:return
+    ctl=_active_control(ev['prior'])
+    key='level_count' if ctl=='LevelCount' else 'depth_per_cut'
+    require(ev['depth_control']==ctl and set(actual).intersection(('depth_per_cut','level_count'))=={key}
+        and set(ev['inherited']).intersection(('depth_per_cut','level_count'))=={key}
+        and type(actual[key]) in (int,float) and pilot.close(actual[key],fields[key])
+        and (key!='level_count' or all(type(q[key]) is int and q[key]==1
+                                       for q in (actual,ev['prior'],ev['inherited']))),
+        '孔铣回读与原生切深驱动不符')
+
+
+def _cut_area(row,ev,*,completed):
+    _cut_geometry(row,ev)
+    _cut_settings(ev,completed=completed)
+    s=row['dimensions']['axial_segments'][0]
+    actual=ev['actual']
+    require(0.<ev['effective']['target_depth']<=s['depth']
+        and 0.<ev['effective']['target_diameter']<=s['diameter']
+        and pilot.close(ev['effective']['target_depth'],s['depth']-actual['floor_stock'])
+        and pilot.close(ev['effective']['target_diameter'],s['diameter']-2.*actual['side_stock']),
+        '孔加工继承值、余量或尺寸改变')
+
+
+def _same_cut(ev,previous):
+    return (previous['feature']==ev['feature'] and previous['segment']==ev['segment']
+        and previous['geom_tags']==ev['geom_tags'] and previous['source']['csv_sha256']==ev['source']['csv_sha256']
+        and len(previous['hole']['tags'])==len(set(previous['hole']['tags']))
+        and set(previous['hole']['tags'])==set(ev['hole']['tags']))
+
+
+def _cut_levels(ev):
+    levels=ev.get('levels_mm')
+    require(levels and all(math.isfinite(v) for v in levels)
+        and abs(min(levels)-ev['segment']['center'][2]+ev['effective']['target_depth'])<.0003,
+        '孔铣未到终层或越过目标底面')
+
+
+def _original_cut(ev):
+    return not any(k in q for q in (ev,ev['source']) for k in ('derived_from','parent_clsf_sha256'))
+
+
+def _cut_record(ev):
     from WorkbenchCsvFrame import require_guard
+    require_guard(ev)
+    require(ev['clsf_sha256'] and not ev['raw_diagnostics'] and not ev.get('error')
+        and not ev.get('rolled_back') and _original_cut(ev) and uid(ev['source'])==ev['tool']
+        and ('source' not in ev['full'] or ev['full']['source']==ev['name']),
+        '孔铣前序无独立有效刀位或原表刀具')
+    _cut_settings(ev,completed=True)
+    _cut_levels(ev)
+
+
+def local_depth(r,ev,prior):
     i=len(prior)
-    require(r['stages'][i]==ev['source'] and
+    require(_original_cut(ev) and i<len(r['stages']) and r['stages'][i]==ev['source'] and
         [e['source']for e in prior]==r['stages'][:i],'孔工序顺序变化')
+    _cut_area(r,ev,completed=False)
+    for prev in prior:
+        # Retention is assigned to the whole chain after its last operation.
+        _cut_record(prev)
+        require(_same_cut(ev,prev),'原孔铣前序属于其他孔或孔段')
+    if i==2:
+        _floor_link(prior[1],prior[0])
     depth=ev['effective']['target_depth']
     if i==1:
         rough=prior[0]
-        require_guard(rough)
-        require(rough['feature']==ev['feature'] and rough['geom_tags']==ev['geom_tags'] and
-            rough['segment']==ev['segment'] and rough['clsf_sha256'] and not rough['raw_diagnostics']
-            and rough['effective']['target_diameter']>=ev['effective']['target_diameter']
+        require(rough['effective']['target_diameter']>=ev['effective']['target_diameter']
             and ev['prior']['blank']=='2' and ev['prior']['cut_pattern']=='0' and ev['actual']['floor_stock']==0.,
             '清底缺少同一孔的开粗结果')
         ev['entry_from_rough']=dict(operation=rough['name'],hash=rough['clsf_sha256'],
@@ -362,13 +468,27 @@ def local_depth(r,ev,prior):
 def verify_depth(plan,ev):
     row,=[r for r in plan['process_lookup']['items']if r['feature_id']==ev['feature']]
     i=row['stages'].index(ev['source'])
-    q=ev['effective'];d=row['dimensions']
-    if ev['source']['csv_sha256'] in pilot.TABLES:
-        s=d['axial_segments'][0]
-        require(ev['segment']['face_tag']==s['face_tag'] and ev['geom_tags']==[s['face_tag']],'原孔表只能加工上段')
-        d=dict(depth_mm=s['depth'],diameter_mm=s['diameter'])
-    require(abs(q['target_depth']-(d['depth_mm']-ev['actual']['floor_stock']))<1.e-6 and
-        abs(q['target_diameter']-(d['diameter_mm']-2*ev['actual']['side_stock']))<1.e-6,'孔加工尺寸改变')
+    child='derived_from' in ev
+    require(not any(k in ev['source'] for k in ('derived_from','parent_clsf_sha256'))
+        and child==('parent_clsf_sha256' in ev)
+        and (not child or (i==len(row['stages'])-1 and ev.get('parent_clsf_sha256')
+            and ('face_tags' not in ev or ev['face_tags']==ev['geom_tags'])))
+        and ('entry_from_rough' in ev)==('floor_origin' in ev)==(i==1),
+        '原孔铣、清底和派生精修身份冲突')
+    _cut_area(row,ev,completed=True)
+    q=ev['effective']
+    require(plan.get('analysis',{}).get('faces'),'缺少原工件分析面，无法核对孔铣深度')
+    face,=[f for f in plan['analysis']['faces'] if f['tag']==ev['segment']['face_tag']]
+    require(face['uf_type']==16 and pilot.same(face['point'][:2],ev['segment']['center'][:2])
+        and pilot.close(2.*face['radius'],ev['segment']['diameter'])
+        and pilot.same(face['bounds'][2::3],[ev['segment']['center'][2]-ev['segment']['depth'],
+                                             ev['segment']['center'][2]]),'孔铣偏离原柱面或台肩')
+    if 'levels_mm' in ev or ev.get('retained'):_cut_levels(ev)
+    if ev['source']['csv_sha256'] not in pilot.TABLES:
+        d=row['dimensions']
+        require(pilot.close(q['target_depth'],d['depth_mm']-ev['actual']['floor_stock'])
+            and pilot.close(q['target_diameter'],d['diameter_mm']-2.*ev['actual']['side_stock']),
+            '原孔加工尺寸改变')
     start=0.
     if i==1:
         start=ev['entry_from_rough']['starting_depth']
@@ -379,21 +499,221 @@ def verify_depth(plan,ev):
         abs(ev['hole']['diameter']-q['target_diameter'])<1.e-6,'孔加工区域不一致')
 
 def verify_preceding(ev,entries,order):
-    from WorkbenchCsvFrame import require_guard
+    """The catalog must be complete even if motion replay only saw a prefix."""
+    src=ev['source'];line=src['line']
+    require(src.get('csv_sha256') in PAIRS and src.get('row_sha256') and type(line) is int,
+        '缺少可核对的原孔表、工序行或原行摘要')
+    start,keys=next(((n,k) for n,k in PAIRS[src['csv_sha256']][2].values()
+                     if n<=line<n+len(k)),(None,None))
+    require(start is not None and len(order)==len(set(order)) and ev['name'] in order
+        and entries.get(ev['name'])==ev,'原孔铣工序重复、丢失或来源不明')
+    family=[e for e in entries.values() if e.get('feature')==ev['feature']]
+    require(len(family)==len(keys) and all(e.get('retained') is True and _original_cut(e)
+        and not e.get('rolled_back') and not e.get('error') and _same_cut(ev,e) for e in family)
+        and {(e['source']['line'],e['source']['row_sha256']) for e in family}==set(enumerate(keys,start)),
+        '本孔粗、底、侧原行或末刀未整组留存')
+    family.sort(key=lambda e:e['source']['line'])
+    end=order.index(ev['name']);count=line-start+1
+    require(end+1>=count,'孔铣前序不完整')
+    first=end+1-count
+    # Motion verification passes an order prefix. If a later operation is
+    # already present it cannot split the current feature or replace its wall.
+    names=[e['name'] for e in family]
+    require(list(order[first:first+len(names)])==names[:len(order)-first]
+        and all(entries.get(e['name'])==e for e in family),'同孔原行目录、后序或顺序不符')
+    for other in entries.values():
+        if 'inherited' not in other or other.get('feature')==ev['feature']:continue
+        require(set(other['hole']['tags']).isdisjoint(ev['hole']['tags'])
+            and set(other['geom_tags']).isdisjoint(ev['geom_tags'])
+            and other['segment']['face_tag']!=ev['segment']['face_tag']
+            and other['clsf_sha256']!=ev['clsf_sha256']
+            and all(other['full'][k]==ev['full'][k] for k in ('part_tags','guard_tags')),
+            '同装夹其他孔借用本孔面、刀位或改变工件、夹具')
+    group=[]
+    for i,name in enumerate(order[end+1-count:end+1]):
+        prev=entries.get(name)
+        require(prev and prev['name']==name and prev.get('retained') is True and _same_cut(ev,prev)
+            and prev['source']['line']==start+i and prev['source']['row_sha256']==keys[i]
+            and bool(prev.get('entry_from_rough'))==(i==1),'孔铣前序未留存、错序或跨孔')
+        _cut_record(prev)
+        require(all(prev['full'][k]==ev['full'][k] for k in ('part_tags','guard_tags')),
+            '孔铣工件或夹具发生变化')
+        group.append(prev)
+    if count>=2:_floor_link(group[1],group[0])
+
+
+def _floor_link(ev,prev):
     link=ev.get('entry_from_rough')
-    is_floor=ev['source']['subtype'] in ('孔底','孔底E6')
-    require(bool(link)==is_floor,'孔加工阶段记录不符')
-    if not link:return
-    prev=entries[link['operation']]
-    require_guard(prev)
-    require(ev['floor_origin'][:2]==ev['segment']['center'][:2] and
-        abs(ev['floor_origin'][2]-min(prev['levels_mm']))<.0003 and order.index(prev['name'])+1==order.index(ev['name']) and link['hash']==prev['clsf_sha256'] and
-        link['line']==prev['source']['line']==ev['source']['line']-1 and prev['retained'] and
-        ev['segment']==prev['segment'] and prev['feature']==ev['feature'] and
-        prev['source']['csv_sha256']==ev['source']['csv_sha256'] and uid(prev['source'])==prev['tool'] and
+    require(link and all(prev['full'][k]==ev['full'][k] for k in ('part_tags','guard_tags'))
+        and link['operation']==prev['name'] and ev['floor_origin'][:2]==ev['segment']['center'][:2] and
+        abs(ev['floor_origin'][2]-min(prev['levels_mm']))<.0003 and link['hash']==prev['clsf_sha256'] and
+        link['line']==prev['source']['line']==ev['source']['line']-1 and
         link['starting_depth']==prev['effective']['target_depth'] and
         prev['effective']['target_diameter']>=ev['effective']['target_diameter'] and
         abs(ev['hole']['depth']-prev['actual']['floor_stock'])<1.e-6 and
         abs(ev['effective']['target_depth']-link['starting_depth']-ev['hole']['depth'])<1.e-6 and
         abs(ev['segment']['center'][2]-link['starting_depth']-min(prev['levels_mm']))<.0003,
         '清底未衔接前序实际开粗深度')
+
+
+def _ream_depths(origin,row):
+    """Keep the finished bore diameter separate from the G83 cutter."""
+    drills=cycles.drills
+    drill,=[a for a in row['stages'] if a['process_type']=='12']
+    ream,=[a for a in row['stages'] if a['process_type']=='14']
+    d,fl=drills.ream.DIM[drills.common(drill),drill['tool']]
+    finish,reach=drills.ream.DIM[drills.common(ream),ream['tool']]
+    tip=d*.5/math.tan(drills.half_angle(drill))
+    through=origin['depth']
+    pilot_depth=through+float(drill['parameter_source']['bottom_offset'])+tip
+    finish_depth=through+float(ream['parameter_source']['bottom_offset'])
+    require(0.<d<finish and pilot.close(finish,origin['diameter']) and 0.<through
+        and through+tip<=pilot_depth<=fl and through<=finish_depth<=reach
+        and pilot.close(cycles.target(origin,drill)['depth'],pilot_depth)
+        and pilot.close(cycles.target(origin,ream)['depth'],finish_depth),
+        '预钻刀径、含钻尖总深或原表铰孔深度不符')
+    return d,pilot_depth,finish,finish_depth
+
+
+def _retained_groups(rows,state):
+    """Verify occurrences in program order, even when two bores reuse a block."""
+    group=state['csv_frame'];steps=group['steps']
+    order=state['original_operations']
+    require(not state.get('rows') and not group.get('failures') and not state.get('auxiliary')
+        and group['planned']==len(steps)==sum(len(r['stages']) for r in rows)
+        and [e['name'] for e in steps]==order==state['operations'] and len(set(order))==len(order),
+        '独立孔板原工序丢失、重复、错序或混入派生刀')
+    groups=[];offset=0
+    for r in rows:
+        end=offset+len(r['stages'])
+        cuts=steps[offset:end]
+        for a,e in zip(r['stages'],cuts):
+            require(e['feature']==r['feature_id'] and e['source']==a and e.get('retained') is True
+                and not e.get('rolled_back') and not e.get('error') and 'derived_from' not in e
+                and 'derived_from' not in a and e['tool']==uid(a) and e['builder']==a['nx_builder'],
+                '%s 原行 %s 缺失、跨孔或未留存'%(r['feature_id'],a['line']))
+        groups.append((r,cuts))
+        offset=end
+    return groups
+
+
+def _recorded_origin(plan,row):
+    """Reconstruct the full through depth from the mouth, not the cylindrical length."""
+    item,=[m for m in plan['template_matches'] if m['feature_id']==row['feature_id']]
+    ref=plan['workbench_binding']['resources']['hole']
+    candidate=cycles.drills.candidate(plan,item,ref)
+    d=row['dimensions']
+    require(row['kind']=='countersunk_through_bore' and cycles.dimensions(d,group=True)
+        and item['descriptor']==d and item['face_tags']==row['face_tags']
+        and row['source']==dict(ref,line=candidate['source']['line']),'孔径、原表块或柱面来源不一致')
+    s,=d['axial_segments']
+    mouth=plan['original_hole_matches'][row['feature_id']]['feature']['source']['conical_entry']
+    width=cycles.drills.prep.width(plan,item)
+    center=mouth['large_center']
+    bottom,top=plan['analysis']['bounds'][2::3]
+    require([mouth['face_tag']]==d['cone_face_tags'] and pilot.same(mouth['small_center'],center[:2]+[s['top_z']])
+        and pilot.same([mouth['depth'],mouth['small_diameter'],mouth['large_diameter']],
+                       [width,s['diameter'],s['diameter']+2.*width])
+        and pilot.same([center[2],s['top_z'],s['bottom_z']],[top,top-width,bottom]),
+        '通孔孔口、倒角或柱段底深不符')
+    native,=[o['parameters'] for g in item['nx_features'] if set(g['face_tags'])==set(row['face_tags'])
+             for o in g['observations'] if o['mode']=='Parametric' and o['type']=='STEP1HOLE']
+    vals=native['values']
+    require(not native['errors'] and pilot.same([vals['DEPTH'],vals['DIAMETER_1']],[top-bottom,s['diameter']])
+        and pilot.same([vals[k+'_POSITION'] for k in 'XYZ'],center)
+        and pilot.same([vals[k+'_ORIENTATION_D'] for k in 'XYZ'],[0.,0.,-1.]),
+        '原生孔口中心、入口方向、孔径或总深未核实')
+    return dict(face_tag=s['face_tag'],rim=mouth['face_tag'],center=center,axis=[0.,0.,1.],
+                depth=top-bottom,diameter=s['diameter']),mouth
+
+
+def _cycle_record(ev,tool,origin,mouth):
+    a=ev['source'];f=a['parameter_source'];kind=a['process_type']
+    target=cycles.target(origin,a)
+    planar=cycles.drills.ream.planar(a)
+    actual=ev['actual']
+    require(ev['cycle_origin']==origin and ev.get('segment')==target
+        and ev['geom_tags']==[mouth['small_edge_tag' if planar else 'large_edge_tag']]
+        and actual['toggle']==1 and pilot.same([actual['spindle_rpm'],actual['feed']],
+                                               [float(f['spindle_rpm']),float(f['cut_feed'])]),
+        ev['name']+' 原孔口、刀轴、目标深度或进给不符')
+    if planar:
+        require(kind=='18' and ev['nominal_rim']==dict(center=origin['center'],radius_mm=origin['diameter']*.5)
+            and pilot.same([actual['floor'],actual['side_stock'],actual['floor_stock']],
+                [origin['center'][2]-float(f['bottom_offset']),float(f['side_stock']),float(f['floor_stock'])]),
+            '原表平面倒角孔口或底面不符')
+        return
+    deep=kind in ('12','14')
+    p=tool['parameters']
+    motion=ev['full']['cycle']
+    require(kind in ('11','12','14','17') and actual['cycle']==cycles.applied_cycle(a)
+        and ev['prior']['cycle']==cycles.template_cycle(a) and actual['depth_type']==int(not deep)
+        and pilot.close(actual['depth'],0. if deep else target['depth'])
+        and pilot.close(actual['cut_feed'],actual['feed']) and 0.<target['depth']<=p['TlFluteLnBuilder']
+        and motion and math.dist(motion['entry'],origin['center'])<=.0002
+        and pilot.same(motion['axis'],origin['axis']) and abs(motion['feedto']+target['depth'])<.00015
+        and pilot.close(motion['rate'],actual['feed'])
+        and ev['solid_tool']['loaded'] is True and ev['solid_tool']['clsf_sha256']==ev['clsf_sha256'],
+        ev['name']+' 原生循环、深度模式或实体刀具不符')
+    if cycles.template_cycle(a)==5:
+        require(ev.get('rear_cycle_adjustment')==cycles.adapt_cycle(a),'反面原表循环调整记录不符')
+    else:
+        require('rear_cycle_adjustment' not in ev,'非反面循环不得继承反面调整')
+    if deep:
+        d,fl=cycles.drills.ream.DIM[cycles.drills.common(a),a['tool']]
+        require(pilot.same([p['TlDiameterBuilder'],p['TlFluteLnBuilder']],[d,fl]),'预钻或铰刀实测尺寸与原刀库不符')
+        if kind=='12':
+            require(pilot.close(p['TlPointAngBuilder'],2.*math.degrees(cycles.drills.half_angle(a)))
+                and pilot.close(actual['peck'],float(f['depth_per_cut'])) and actual['peck_mode']==1,
+                '原表钻尖角或分步深度不符')
+        else:
+            require(tool.get('reamer') and actual['peck_mode']==ev['prior']['peck_mode']
+                and actual['peck']==ev['prior']['peck'],'铰刀型式或继承值不符')
+
+
+def verify_hole_chain(plan,state):
+    """Read-only verification of retained rows. No NX call or dimensional release.
+
+    The caller still verifies physical CSV rows, individual CLSF files and
+    native stock measurements. Hidden front Tooling Boxes need NX on reopen.
+    """
+    import WorkbenchCsvFrame as frame,WorkbenchMatch as match
+    q=plan['process_lookup'];bound=plan['workbench_binding']['resources']
+    rows=sequence(q)
+    require(rows and len(rows)<=12 and plan['analysis']['units']=='mm'
+        and plan['config']['mcs_origin']==plan['config']['setup_binding']['mcs_origin']==[0.,0.,0.]
+        and all(plan['config'][k]==0. for k in ('stock_top','stock_side','stock_bottom'))
+        and cycles.net_block(plan) and all(r['kind'] in ('countersunk_through_bore','stepped_through_bore')
+        for r in rows) and plan['config']['automatic_sources']==bound and q['tool_library']==bound['tool_library']
+        and len({r['feature_id'] for r in rows})==len(rows),'要求独立孔板原表链与原刀库')
+    match._plate_binding(plan,rows)
+    ordered=frame.ordered(plan)
+    require(len(ordered)==len(rows) and all(r in rows for r in ordered),'独立孔板排序后工序不全')
+    groups=_retained_groups(ordered,state)
+    guard=state['csv_frame']['steps'][0]['full']['guard_tags']
+    entries={e['name']:e for e in state['csv_frame']['steps']}
+    for row,cuts in groups:
+        h=row['source']['sha256']
+        for e in cuts:
+            frame.require_guard(e)
+            require(e['full']['part_tags']==[plan['analysis']['body_tag']] and e['full']['guard_tags']==guard
+                and not e['raw_diagnostics'] and e['length']>0.,'同一装夹的工件、夹具或独立回放发生变化')
+        if row['kind']=='stepped_through_bore':
+            require(h in pilot.TABLES and len(groups)==1,'预钻两段孔仅支持独立单孔板')
+            check_plate(plan,rows)
+            for e in cuts:
+                verify_depth(plan,e)
+                verify_preceding(e,entries,state['operations'])
+            continue
+        origin,mouth=_recorded_origin(plan,row)
+        if h in pilot.REAR:
+            require(len(cuts)==1 and cuts[0]['source']['process_type'] in ('17','18'),'反面原表仅核孔口')
+            cycles.drills.check_pilot(plan,origin)
+        else:
+            require(cycles.drills.ream.sequence(h,row['source']['line']) and len(cuts)==4,
+                    '仅支持已确认的独立四道铰孔链')
+            _ream_depths(origin,row)
+        for e in cuts:
+            tool,=[t for t in state['tools'] if t['source_id']==e['tool']]
+            _cycle_record(e,tool,origin,mouth)
+    return groups

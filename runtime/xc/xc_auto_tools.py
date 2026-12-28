@@ -6,6 +6,9 @@ geometry inference, named-tool matching, source writes or fallback relaxation.
 See research/auto_tools_v046/README.md for evidence and integration boundaries.
 """
 import copy
+from contextlib import contextmanager
+from contextvars import ContextVar
+import hashlib
 import math
 from pathlib import Path
 
@@ -18,6 +21,22 @@ KINDS = {'flat': (101, '{自动铣刀}'), 'ball': (102, '{自动球刀}'),
          'bull_nose': (103, '{自动圆鼻刀}')}
 DIMENSIONS = {'D': '1B0', 'R': '1D0', 'L': '268', 'FL': '2B0'}
 FIELD_KEYS = ('1B0', '1B8', '1D0', '268', '2B0', '2B8', '248', '250')
+_operation_fit = ContextVar('xc_auto_tools_operation_fit', default=None)
+
+
+@contextmanager
+def real_operation(real_fit, *, envelope=None):
+    """Carry one audited operation through rough-family comparison and any priority re-pick."""
+    from WorkbenchToolFit import RealToolFit
+    if not isinstance(real_fit, RealToolFit) or real_fit.tool_audit is None:
+        raise ValueError('An audited operation and a complete tool register snapshot are required')
+    if _operation_fit.get() is not None:
+        raise ValueError('A physical selection may not replace an active operation')
+    token = _operation_fit.set((real_fit, copy.deepcopy(vars(real_fit)), copy.deepcopy(envelope)))
+    try:
+        yield
+    finally:
+        _operation_fit.reset(token)
 
 
 def _result():
@@ -104,6 +123,8 @@ def _record(record, parsed, raw, source, purpose, *, native_types=False):
     reasons = row['reasons']
     if kind is None:
         reasons.append('UNSUPPORTED_ORIGINAL_TYPE')
+    elif code and [x['value'] for x in record['integers_a'][1:]] not in ([1, 1], [0, 0]):
+        reasons.append('CONFLICTING_MILL_TYPE')
     for key, value in dims.items():
         if not math.isfinite(value):
             reasons.append('NONFINITE_' + key)
@@ -120,6 +141,8 @@ def _record(record, parsed, raw, source, purpose, *, native_types=False):
         shape_ok = r == 0 if kind == 'flat' else r == d / 2 if kind == 'ball' else 0 < r < d / 2
         if not shape_ok:
             reasons.append('RADIUS_SHAPE_MISMATCH')
+        elif r > dims['FL']:
+            reasons.append('CORNER_ABOVE_FLUTE')
     if type(f['2B8']['value']) is not int or f['2B8']['value'] <= 0:
         reasons.append('INVALID_FLUTE_COUNT')
     if not math.isfinite(f['1B8']['value']):
@@ -143,7 +166,8 @@ def _normalized(row):
 
 
 def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
-           purpose_by_index=None, source_path=None, flat_use=None, source_id=None):
+           purpose_by_index=None, source_path=None, flat_use=None, source_id=None,
+           real_fit=None):
     """Return a JSON-safe receipt, with one diagnostic for EVERY source record.
 
     kind: flat/ball/bull_nose. bounds_mm: exactly d_min_mm,d_max_mm,r_min_mm,
@@ -165,6 +189,10 @@ def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
     purpose filter. An unqualified flat request in a chosen library excludes
     special-purpose tools and unresolved designations.
 
+    Pass WorkbenchToolFit.RealToolFit to require a verified assembly and a
+    matching sourced condition in an explicit library. The default geometry
+    search never claims availability. Missing evidence cannot enable fallback.
+
     Default source is presets.SOURCE. One byte snapshot is parsed with the same
     parse_bytes used by presets.load_tools; no shared SOURCE mutation or second
     read. Shape rules match load_tools, while rejected records remain visible.
@@ -173,6 +201,17 @@ def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
     """
     result = _result()
     try:
+        scope = _operation_fit.get()
+        if scope is not None:
+            active, snapshot, expected = scope
+            if (real_fit is not None and real_fit is not active) or vars(active) != snapshot:
+                raise ValueError('The physical operation or tool register snapshot changed')
+            real_fit = active
+        if real_fit is not None:
+            from WorkbenchToolFit import RealToolFit
+            if not isinstance(real_fit, RealToolFit) or source_path is None:
+                raise ValueError('real_fit requires RealToolFit and an explicit library')
+            result['rule_scope'] = 'physical candidate and condition screening only; no clearance or release'
         if source_id is not None and (source_path is None or not isinstance(source_id,str) or not source_id):
             raise ValueError('source_id requires an explicit library and an exact tool identity')
         if flat_use is not None and (kind!='flat' or source_path is None or flat_use not in ('face','plunge')):
@@ -195,11 +234,13 @@ def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
             result['errors'] = probe['errors']
             return result
         bounds = probe['bounds']
+        if scope is not None and expected is not None and expected != (bounds, required_flute_mm):
+            raise ValueError('The selection bounds or required flute length changed after preview')
         result.update(kind=kind, macro=macro, bounds_mm=bounds,
                       required_flute_mm=float(required_flute_mm),
                       operation_purpose=operation_purpose,
                       purpose_filter_enabled=operation_purpose != 0)
-    except (ValueError, TypeError, OverflowError) as exc:
+    except (ValueError, TypeError, OverflowError, ImportError) as exc:
         result['errors'].append(dict(code='UNSUPPORTED_INPUT', message=str(exc)))
         return result
 
@@ -237,7 +278,7 @@ def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
         reasons = row['reasons']
         if source_id is not None and row['id']!=source_id:
             reasons.append('NOT_EXPLICIT_TOOL_ID')
-        if source_path is not None and kind==row['sourcekind']=='flat':
+        if kind==row['sourcekind']=='flat':
             category=original['category_text']['value']
             role=side_mill_issue(row['name'],row['dimensions_mm']['D'],category)
             if flat_use is None:
@@ -257,6 +298,8 @@ def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
                 reasons.append('PURPOSE_UNKNOWN')
             elif row['purpose'] != operation_purpose:
                 reasons.append('PURPOSE_MISMATCH')
+        if not reasons and real_fit is not None:
+            reasons.extend(real_fit.reasons(row, required_flute_mm=required_flute_mm, flat_use=flat_use))
         row['eligible'] = not reasons
     # Winner selection, including stable ties, remains the frozen chooser's job.
     final = selection.choose_tool(_envelope([_normalized(r) for r in rows if r['eligible']], result['source']),
@@ -282,6 +325,8 @@ def select(kind, bounds_mm, required_flute_mm, *, operation_purpose=0,
         selected.update(corner_radius=d['R'], values=dict(doubleToolDiameter=d['D'],
             doubleToolLength=d['L'], doubleFluteLength=d['FL']))
         result['selected'] = selected
+        if real_fit is not None:
+            result['rule_scope'] += ' · ' + real_fit.references(winner['id'])
     return result
 
 
@@ -292,7 +337,6 @@ def native_mill_metadata(selected):
     shank retains the prior straight-shank envelope explicitly, not a measured
     assembly. Native holder geometry remains a separate bound input.
     """
-    import hashlib
     raw = Path(selected['source']).read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     if digest != selected['sha256']:
@@ -304,14 +348,37 @@ def native_mill_metadata(selected):
     if len(rows) != 1:
         raise ValueError('Selected source tool identity does not exist')
     record = rows[0]; f = record['fields_by_memory_offset']
-    native_ball=_native_ball(record)
-    if not native_ball and record['integers_a'][0]['value'] not in (101, 102, 103):
+    original = _record(record, parsed, raw, selected['source'], None, native_types=True)
+    native_ball = _native_ball(record)
+    if original['reasons'] or selected.get('reasons'):
         raise ValueError('Selected source is not a qualified milling tool')
-    for key, offset in DIMENSIONS.items():
-        actual = f['1B0']['value']/2. if key=='R' and native_ball else f[offset]['value']
-        if not math.isfinite(actual) or actual != selected['dimensions_mm'][key]:
+    # P4 projects just the ID, name, kind, source and dimensions. Verify the
+    # richer chooser receipt too whenever present, including raw count/shank.
+    if (selected.get('inventory') or selected.get('catalog_code') or selected.get('family')
+            or any(k in selected for k in ('XC_TEST_TOOL', 'XC_TEST_VENDOR'))
+            or any(k in selected and selected[k] != identity for k in ('source_id', 'tool_id'))
+            or ('original_record' in selected and selected['original_record'] != record)
+            or ('record_sha256' in selected and selected['record_sha256'] !=
+                hashlib.sha256(raw[record['offset']:record['end_offset']]).hexdigest())
+            or any(selected.get(k) != original[k] for k in ('name', 'sourcekind'))
+            or any(k in selected and selected[k] != original.get(k) for k in
+                   ('id', 'index', 'offset', 'end_offset', 'type_code', 'type_field',
+                    'name_field', 'fields', 'uf_type', 'uf_subtype', 'radius_basis', 'interpretation_units'))):
+        raise ValueError('Selected source tool identity, kind or fields changed')
+    for key in DIMENSIONS:
+        actual = original['dimensions_mm'][key]
+        value = selected['dimensions_mm'][key]
+        if type(value) not in (int,float) or actual != value:
             raise ValueError('Selected source tool dimensions changed')
+    d = original['dimensions_mm']
+    if ('corner_radius' in selected and selected['corner_radius'] != d['R']
+            or 'values' in selected and selected['values'] != dict(
+                doubleToolDiameter=d['D'], doubleToolLength=d['L'], doubleFluteLength=d['FL'])):
+        raise ValueError('Selected source milling dimensions conflict with the projected values')
     count = f['2B8']['value']; shank = f['1B8']['value']
+    if ('teeth' in selected and (type(selected['teeth']) is not int or selected['teeth'] != count)
+            or 'shank' in selected and selected['shank'] != (shank or original['dimensions_mm']['D'])):
+        raise ValueError('Selected source tool count or shank changed')
     if type(count) is not int or count <= 0:
         raise ValueError('Source tool flute count must be a positive integer')
     if not math.isfinite(shank) or shank < 0:

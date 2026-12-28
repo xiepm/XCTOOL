@@ -13,6 +13,7 @@ BACK=(0,0,-1)
 CONE='indexed_cone_bore'
 PORT='interrupted_through_bore'
 TYPES=(CONE,PORT)
+INCLINED=('inclined_through_bore','inclined_blind_bore')
 CHAIN=['SPOT_DRILLING','DRILLING']
 
 
@@ -21,39 +22,226 @@ def require(v,msg):
 
 
 def axis_label(a):
-    for k,v in zip('XYZ',a):
-        if abs(v)==1:return ('+' if v>0 else '-')+k
+    a=machine.direction(a)
+    if a in (Z,BACK,*machine.SIDES):
+        for k,v in zip('XYZ',a):
+            if v:return ('+' if v>0 else '-')+k
     return '斜向 (%+.6f, %+.6f, %+.6f)'%tuple(a)
 
 
-def margin(axis,center,depth,diameter,flute,sections,bounds,support):
-    """Minimum conservative separation from a +/-Z backing plate.
-    In the tool-axis direction a section beyond the plate edge cannot strike it.
-    Across the tool axis use its larger end diameter, including the first
-    holder cylinder from the *flute* end, without assuming extra stickout.
+def finite(value):
+    try:return type(value) in (int,float) and math.isfinite(value)
+    except OverflowError:return False
+
+
+def point3(value):
+    require(isinstance(value,(tuple,list)) and len(value)==3 and all(finite(x) for x in value),
+            '三维坐标缺失或无效')
+    return tuple(value)
+
+
+def line_minimum(start, end, axis, plate, low, high, radius):
+    """Closest pair for a translating finite, flat-ended cylinder and a box.
+
+    At a fixed position the squared distance is the sum of the squared
+    interval gap and the squared disk/rectangle gap. This is squared
+    distance to a convex set along a line. Its derivative is monotone.
+    A zero slope includes interior minima and whole contact intervals.
     """
-    require(tuple(support) in (Z,BACK) and sum(x!=0 for x in axis)==1 and math.hypot(*axis)==1.,
-            '未验证的支承或定轴方向')
-    require(len(center)==3 and len(bounds)==6 and all(math.isfinite(x) for x in
-        [*bounds,*center,depth,diameter,flute]) and 0<depth<=flute and diameter>0 and sections,'刀具包络数据不足')
-    sign=support[2]
-    floor=bounds[2 if sign>0 else 5]-6.*sign
-    height=(center[2]-floor)*sign
-    if axis[2]:return height-depth if tuple(axis)==tuple(support) else -math.inf
-    j=0 if axis[0] else 1
-    distance=(center[j]-bounds[j+(3 if axis[j]>0 else 0)])*axis[j]-10.-depth
-    low=height-diameter/2
+    a, b = point3(start), point3(end)
+    lo, hi = map(point3, plate)
+    axis = machine.direction(axis)
+    require(axis in (Z, BACK, *machine.SIDES), '直线预检仅支持正交定轴')
+    j, sign = next((i, d) for i, d in enumerate(axis) if d)
+    require(all(x < y for x, y in zip(lo, hi)) and all(finite(x) for x in (low, high, radius))
+            and 0. <= low < high and radius > 0., '检查体或刀具区间无效')
+    u, v = (low, high) if sign > 0. else (-high, -low)
+    delta = point3(tuple(y-x for x, y in zip(a, b)))
+
+    def evaluate(t):
+        p = a if t == 0. else b if t == 1. else tuple(x+t*y for x, y in zip(a, delta))
+        fixed = [max(x, min(y, z)) for x, y, z in zip(lo, hi, p)]
+        # Project the two perpendicular coordinates onto the rounded
+        # rectangle, and the axial coordinate onto the expanded interval.
+        radial = [x-y for x, y in zip(p, fixed)]
+        radial[j] = 0.
+        d = math.hypot(*radial)
+        scale = (d-radius)/d if d > radius else 0.
+        moving = [x+y*scale for x, y in zip(fixed, radial)]
+        moving[j] = max(p[j]+u, min(p[j]+v, lo[j]))
+        fixed[j] = max(lo[j], min(hi[j], moving[j]))
+        gap = point3(tuple(x-y for x, y in zip(moving, fixed)))
+        slope = sum(x*y for x, y in zip(gap, delta))
+        distance = math.hypot(*gap)
+        require(finite(slope) and finite(distance), '直线距离的数量级无效')
+        return slope, distance, p, moving, fixed
+
+    left, right = 0., 1.
+    first, last = evaluate(left), evaluate(right)
+    if first[0] == last[0] == 0.:
+        left = right = .5
+    elif first[0] >= 0.:
+        right = left
+    elif last[0] <= 0.:
+        left = right
+    else:
+        for _ in range(60):
+            t = (left+right)*.5
+            if t == left or t == right:
+                break
+            slope = evaluate(t)[0]
+            if slope == 0.:
+                left = right = t
+                break
+            if slope < 0.:
+                left = t
+            else:
+                right = t
+    t = (left+right)*.5
+    _, distance, tip, moving, fixed = evaluate(t)
+    return dict(distance_mm=distance, fraction=t, tip_abs_mm=tip,
+                tool_point_abs_mm=moving, plate_point_abs_mm=fixed,
+                end_distances_mm=[first[1], last[1]],
+                bracket_span_mm=math.hypot(*delta)*(right-left))
+
+
+def checked_plate(snapshot, tag):
+    """Recover an ABS rectangular solid from WorkbenchGeometry._cap face data.
+
+    No bounding box alone proves continuous support material. Require the six
+    planar faces and both occurrences of each of the twelve line edges.
+    """
+    from collections import Counter
+    from itertools import product
+
+    def identifier(value):
+        require(type(value) is int and value > 0, '检查几何标识无效')
+        return value
+
+    require(isinstance(snapshot, dict) and snapshot.get('solid') is True
+            and identifier(snapshot.get('tag')) == identifier(tag), '检查实体与装夹不一致')
+    faces = snapshot.get('faces')
+    require(isinstance(faces, (list, tuple)) and len(faces) == 6, '仅支持六面矩形检查体')
+    sides, edges, vertices = set(), {}, set()
+    incidence = Counter()
+    for face in faces:
+        key = identifier(face['tag'])
+        require(key not in sides and face['type'] == 22 and len(face['edges']) == 4, '检查体面或边界异常')
+        sides.add(key)
+        normal = machine.direction(face['normal'])
+        require(normal in (Z, BACK, *machine.SIDES), '检查体非正交平面')
+        j = next(i for i, x in enumerate(normal) if x)
+        value = point3(face['point'])[j]
+        local = set()
+        for edge in face['edges']:
+            eid = identifier(edge['tag'])
+            a, b = sorted(map(point3, edge['vertices']))
+            require(eid not in local and edge['kind'] == '1' and a != b
+                    and sum(x != y for x, y in zip(a, b)) == 1
+                    and a[j] == b[j] and abs(a[j]-value) < machine.EPS
+                    and finite(edge['length']) and abs(math.dist(a, b)-edge['length']) < machine.EPS
+                    and edges.setdefault(eid, (a, b)) == (a, b), '检查体直边、平面或尺寸不一致')
+            vertices.update((a, b))
+            incidence[eid] += 1
+            local.add(eid)
+        require(len({p for eid in local for p in edges[eid]}) == 4, '检查体面未形成四角')
+    coords = [sorted(set(col)) for col in zip(*vertices)]
+    require(len(vertices) == 8 and all(len(col) == 2 for col in coords)
+            and vertices == set(product(*coords)) and len(set(edges.values())) == len(edges) == 12
+            and set(incidence.values()) == {2} and not sides.intersection(edges),
+            '检查体边界不封闭或存在重复')
+    return tuple(zip(*coords))
+
+
+def bore_entry(kind,d,axis,*,reverse=False):
+    """Return a witnessed entrance. The depth direction is the negative tool axis."""
+    from xc_nx_regions import same
+    primary=machine.direction(d.get('access_axis'))
+    selected=machine.direction(axis)
+    entry=point3(d.get('entry_center_mm'))
+    depth=d.get('depth_mm')
+    require(finite(depth) and depth>0,'孔口缺少有效深度')
+    other=tuple(-v for v in primary)
+    end=point3([x-v*depth for x,v in zip(entry,primary)])
+    if 'end_center_mm' in d:
+        require(same(end,point3(d['end_center_mm'])),'孔口、孔底与加工方向不一致')
+    if 'observed_axes' in d or reverse:
+        raw=d.get('observed_axes')
+        require(isinstance(raw,(tuple,list)) and raw,'缺少孔口观察方向')
+        observed=[machine.direction(v) for v in raw]
+        require(len(set(observed))==len(observed) and primary in observed and selected in observed and
+                set(observed)<={primary,other},'孔口方向与观察证据不符')
+        if kind==PORT:require(len(observed)==2,'交叉通孔缺少双向证据')
+        if kind in (CONE,'intersecting_cone_bore','indexed_stepped_bore','back_blind_bore','inclined_blind_bore'):
+            require(observed==[primary],'盲孔或台阶孔不可反向借用孔口')
+    if selected==primary:return entry
+    require(reverse and kind==PORT and selected==other,'不能反向借用孔口')
+    return end
+
+
+def projected_margin(axis,center,depth,diameter,flute,sections,bounds,support,*,shank=None):
+    """Lower bound for a straight plunge on an explicit virtual support.
+
+    Project disks onto the support normal and each holder section also
+    onto the spindle direction. Both separations are smallest at full
+    depth for a forward-facing axis. Use the larger section radius at
+    its lower end, starting at FL without relying on extra stickout.
+    Does not cover entry arcs, traverses, moving rotaries or real clamps.
+    """
+    from WorkbenchP4Recheck import backing_box
+    axis=machine.direction(axis)
+    support=machine.direction(support)
+    require(support in (Z,BACK,*machine.SIDES),'未验证的支承方向')
+    require(support not in machine.SIDES or axis==support,'侧向另装不能推定额外转位能力')
+    require(isinstance(center,(list,tuple)) and len(center)==3 and
+            isinstance(bounds,(list,tuple)) and len(bounds)==6 and
+            all(finite(x) for x in (*bounds,*center,depth,diameter,flute)) and
+            0<depth<=flute and diameter>0 and isinstance(sections,(list,tuple)) and sections,
+            '刀具包络数据不足')
+    lo,size=backing_box(bounds,support)
+    norm=math.hypot(*axis)
+    axis=tuple(x/norm for x in axis)
+    j=next(i for i,v in enumerate(support) if v)
+    cosine=axis[j]*support[j]
+    sine=math.hypot(*(x for i,x in enumerate(axis) if i!=j))
+    def separation(vector):
+        return sum(x*(center[i]-lo[i]-(size[i] if x>0 else 0.)) for i,x in enumerate(vector))
+    # Retain R13r's arithmetic order for exact equality of archived min_gap_mm.
+    if support in (Z,BACK) and axis in (Z,BACK,*machine.SIDES):
+        sign=support[2]
+        floor=bounds[2 if sign>0 else 5]-6.*sign
+        height=(center[2]-floor)*sign-cosine*depth
+        i=0 if axis[0] else 1
+        distance=(center[i]-bounds[i+(3 if axis[i]>0 else 0)])*axis[i]-10.-depth if not axis[2] else height
+    else:
+        height=separation(support)-cosine*depth
+        distance=separation(axis)-depth
+    low=height-diameter*.5*sine
+    if shank is not None:
+        require(finite(shank) and shank>0,'刀杆直径无效')
+        low=min(low,max(distance+flute,height+cosine*flute-shank*.5*sine))
     for s in sections:
-        a,b,h=(s[k] for k in ('lower_diameter_mm','upper_diameter_mm','length_mm'))
-        require(all(math.isfinite(x) and x>0 for x in (a,b,h)),'刀柄分段尺寸无效')
-        low=min(low,max(distance+flute,height-max(a,b)/2))
+        require(isinstance(s,dict),'刀柄分段无效')
+        a,b,h=(s.get(k) for k in ('lower_diameter_mm','upper_diameter_mm','length_mm'))
+        require(all(finite(x) and x>0 for x in (a,b,h)),'刀柄分段尺寸无效')
+        low=min(low,max(distance+flute,height+cosine*flute-max(a,b)*.5*sine))
         flute+=h
-    return low
+    require(all(finite(v) for v in (low,height,distance,flute,*lo,*size)),'包络投影无效')
+    return low if cosine>=0. else -math.inf
+
+
+def margin(axis,center,depth,diameter,flute,sections,bounds,support):
+    """The original P4 motion replay is restricted to orthogonal +/-Z setups."""
+    require(machine.direction(support) in (Z,BACK) and machine.direction(axis) in (Z,BACK,*machine.SIDES),
+            '未验证的支承或定轴方向')
+    return projected_margin(axis,center,depth,diameter,flute,sections,bounds,support)
 
 
 def assembly(tool):
     import WorkbenchHolders as hh,xc_tool_assembly as th
-    holder=next(x for x in hh.combinations() if x['label']=='BT40-28-L73')
+    holders=[x for x in hh.combinations() if x['label']=='BT40-28-L73']
+    require(len(holders)==1,'模拟刀柄来源缺失或不唯一')
+    holder=holders[0]
     d=tool['dimensions_mm']
     return th.prepare_assembly(tool_dimensions_mm=d,directory=str(hh.SOURCE),
         stickout_mm=tool.get('stickout',d['FL']+min(5.,d['L']-d['FL'])),holder_offset_mm=0.,**holder['selection'])
@@ -95,16 +283,19 @@ def pair(kind,d,catalog,exit_stock):
 
 def alternatives(kind,d,analysis,blank,catalog,holders):
     bounds=analysis['bounds'];stock=blank['bounds']
-    require(analysis['units']=='mm' and blank['kind']=='auto_block' and len(stock)==6 and
+    require(analysis['units']=='mm' and blank['kind']=='auto_block' and len(stock)==len(bounds)==6 and
+        all(finite(v) for v in (*bounds,*stock)) and
+        all(bounds[i]<bounds[i+3] and stock[i]<stock[i+3] for i in range(3)) and
         all(-1.e-6<=s*(stock[i]-bounds[i])<=2.+1.e-6 for i,s in enumerate((-1,-1,-1,1,1,1))),
         '需要已核对的公制自动毛坯')
+    entry=machine.direction(d['access_axis'])
+    axes=[machine.direction(x) for x in d['observed_axes']]
+    expected=[entry,tuple(-x for x in entry)] if kind==PORT else [entry]
+    require(sorted(axes)==sorted(expected),'孔口方向与观察证据不符')
     options=[]
     for axis in d['observed_axes']:
-        if tuple(axis) not in (BACK,(1,0,0),(-1,0,0),(0,1,0),(0,-1,0)):continue
-        center=list(d['entry_center_mm'])
-        if axis!=d['access_axis']:
-            require(kind==PORT and axis==[-x for x in d['access_axis']],'另一端孔口不一致')
-            center=[x+k*d['depth_mm'] for x,k in zip(center,axis)]
+        if tuple(axis) not in (BACK,*machine.SIDES):continue
+        center=list(bore_entry(kind,d,axis,reverse=True))
         j=next(i for i,v in enumerate(axis) if v)
         front=j+(3 if axis[j]>0 else 0);rear=j+(3 if axis[j]<0 else 0)
         if abs(center[j]-bounds[front])>1.e-5:continue
@@ -132,7 +323,7 @@ def choose(options):
     from itertools import combinations
     by_plate=defaultdict(dict)
     for key,choices in options.items():
-        available=[p for p in choices if p['gap']>.001 and math.isfinite(p['gap'])]
+        available=[p for p in choices if finite(p.get('gap')) and p['gap']>.001]
         if not available:continue
         support=Z if any(p['plate']==Z for p in available) else BACK
         by_plate[support][key]=[p for p in available if p['plate']==support]
@@ -157,15 +348,73 @@ def choose(options):
     return answer
 
 
+def _inclined_rim(item):
+    """Recreate the actual P4 ellipse projection, including the axial lift."""
+    from WorkbenchOriginal import inclined_segment
+    from WorkbenchP4 import cylinders
+    d=item['dimensions']
+    axis=machine.direction(d.get('access_axis'))
+    bore_entry(item['kind'],d,axis)
+    require(finite(d.get('diameter_mm')) and d['diameter_mm']>0. and finite(d.get('nx_envelope_mm')),
+            '斜孔直径或孔口包络缺失')
+    source,=cylinders({},item)
+    return inclined_segment(item,source,'DRILLING')
+
+
+def check_inclined_rows(rows,records):
+    """Region milling keeps the first plate and an actual NX hole coordinate system."""
+    from WorkbenchP4 import axes
+    for row in rows:
+        if row.get('kind')!='inclined_through_bore':continue
+        expected=_inclined_rim(row)
+        axis=machine.direction(expected['axis'])
+        segments=row.get('segments')
+        steps=row.get('native')
+        require(machine.direction(row.get('axis'))==axis and isinstance(segments,list) and len(segments)==1
+                and isinstance(steps,list) and len(steps)==1,'斜孔的装夹刀轴或孔段范围不一致')
+        events=[ev for ev in steps[0].get('attempts',()) if ev.get('retained') is True]
+        require(len(events)==1 and events[0].get('name')==steps[0].get('name') and
+                steps[0].get('name') in records,'斜孔缺少独立工步回读')
+        ev=events[0]
+        rec=records[ev['name']]
+        actual=ev.get('segment')
+        require(machine.direction(ev.get('axis'))==axis and isinstance(actual,dict) and
+                machine.direction(actual.get('backing'))==Z and machine.direction(rec.get('backing'))==Z and
+                rec.get('refixture') is False and type(ev.get('guard_tag')) is int and ev['guard_tag']>0,
+                '斜孔转位缺少共用底板或局部刀轴')
+        for seg in (segments[0],actual):
+            require(isinstance(seg,dict) and machine.direction(seg.get('axis'))==axis and
+                    seg.get('projected_rim') is True and seg.get('face_tag')==expected['face_tag'] and
+                    seg.get('diameter')==expected['diameter'] and seg.get('depth')==expected['depth'] and
+                    point3(seg.get('center'))==point3(expected['center']),'斜孔投影入口、孔壁或深度变化')
+            # NX feature CS stores X, Y, Z vectors, unlike the two MSYS rows.
+            cs=seg.get('cs') or {}
+            matrix=cs.get('matrix')
+            require(math.dist(point3(cs.get('origin')),expected['center'])<machine.EPS and
+                    isinstance(matrix,(tuple,list)) and len(matrix)==9 and
+                    all(math.dist(machine.direction(matrix[i:i+3]),v)<machine.EPS
+                        for i,v in zip((0,3,6),(*axes(axis),axis))),'斜孔局部坐标系与投影孔口不一致')
+
+
 def resolve(plan,ref,conditions):
     import xc_nx_bore_groups as bg,xc_nx_regions as nr,xc_hole_tools as ht
     cfg=plan.get('config') or {};analysis=plan.get('analysis',{})
+    # P4.build also calls resolve when there are no orthogonal pairs. At
+    # that point the selected inclined rows must still match their scans.
+    lookup=plan.get('process_lookup') or {}
+    tilted=[v for v in lookup.get('items',()) if v.get('level')=='P4' and v.get('kind') in INCLINED]
+    if tilted:
+        from WorkbenchIndexed import verify_entrances
+        verify_entrances(plan,tilted)
+        for v in tilted:
+            axis=_inclined_rim(v)['axis']
+            machine.validate(conditions,[axis])
     group=[t for t in plan.get('template_matches',[]) if t.get('kind') in TYPES]
     if not group:return {},{}
     opts={};errors={};holders={}
     if (ref.get('sha256')!=cat.V9 or cfg.get('automatic_hole_method')!='mixed' or
             cfg.get('face_policy') or cfg.get('tool_assemblies') or (conditions or {}).get('fixture')
-            or cfg.get('clearance',0)<=5. or not analysis.get('edges')):
+            or not finite(cfg.get('clearance')) or cfg['clearance']<=5. or not analysis.get('edges')):
         return {},{i['feature_id']:'需另核刀库、装夹、保护面及安全距离' for i in group}
     catalog=ht.catalog(ref['path'])
     nx=plan.get('nx_feature_recognition',{})
@@ -180,8 +429,8 @@ def resolve(plan,ref,conditions):
                     machine.reason(conditions,d['access_axis']))
             candidates=alternatives(k,d,analysis,cfg['setup_binding']['blank'],catalog,holders)
             opts[key]=[v for v in candidates if machine.reachable(conditions,v['axis'],v['plate'])]
-            require(opts[key],'当前支承下刀柄余隙不足，需翻面另装或更换刀柄')
-        except (KeyError,TypeError,ValueError,IndexError,OSError) as err:errors[key]=str(err)[:92]
+            require(opts[key],'当前许可的支承下余隙不足，需另核装夹或刀柄')
+        except (KeyError,TypeError,ValueError,IndexError,OverflowError,OSError) as err:errors[key]=str(err)[:92]
     return choose(opts),errors
 
 def binding(option):
@@ -257,18 +506,47 @@ def schedule(rows):
         schedule.extend((row,row['native']) for row in group)
     return schedule
 
-def rows_for(lookup):
+def _binding_axes(ctx,item):
+    """Recheck archived directions under the currently selected setup scope."""
+    ev=item.get('indexing')
+    require(isinstance(ev,dict),'定轴装夹绑定缺失')
+    plate=machine.direction(ev.get('plate'))
+    axis=machine.direction(ev.get('axis'))
+    require(axis in (BACK,*machine.SIDES) and machine.reachable(ctx,axis,plate),
+            '定轴方向或支承超出当前装夹范围')
+    tools=ev.get('tool_ids')
+    center=ev.get('entry_mm')
+    require(finite(ev.get('min_gap_mm')) and ev['min_gap_mm']>.001 and
+            isinstance(tools,(list,tuple)) and len(tools)==2 and tools[0]!=tools[1] and
+            all(isinstance(t,str) and t.strip() for t in tools) and
+            isinstance(center,(list,tuple)) and len(center)==3 and all(finite(x) for x in center),
+            '孔口、刀具或支承余隙记录待核')
+    dims=item.get('dimensions') or {}
+    observed=dims.get('observed_axes')
+    require(isinstance(observed,(list,tuple)) and
+            axis in [machine.direction(a) for a in observed],'定轴入口缺少对应观察方向')
+    if any(k in dims for k in ('entry_center_mm','end_center_mm','access_axis')) or len(observed)>1:
+        expected=bore_entry(item.get('kind'),dims,axis,reverse=True)
+        require(math.dist(expected,center)<=machine.EPS,'定轴入口与选定观察方向不一致')
+    return plate,axis
+
+
+def rows_for(lookup,*,strict=True):
     if not lookup:return []
     items=[it for it in lookup.get('items',[]) if it['level']!='REF']
-    if not any(it.get('dimensions',{}).get('native_basis') for it in items):return []
+    if not any('indexing' in it or it.get('dimensions',{}).get('native_basis') for it in items):return []
     groups=defaultdict(list)
     for it in items:
-        if it.get('indexing'):
-            ev=it['indexing']
-            groups[tuple(ev['plate']),tuple(ev['axis'])].append(it)
-        elif (it['level']=='P4' and it['kind'] in ('cone_bottom_bore','filleted_slot','through_bore','blind_bore','countersunk_through_bore')
-              and tuple(it['dimensions'].get('access_axis',Z))==Z):
-            groups[Z,Z].append(it)
+        try:
+            if 'indexing' in it:
+                require(it['level']=='P4' and it.get('kind') in TYPES,'无可用定轴方案')
+                groups[_binding_axes(lookup.get('context'),it)].append(it)
+            elif (it['level']=='P4' and it.get('kind') in ('cone_bottom_bore','filleted_slot','through_bore','blind_bore','countersunk_through_bore')
+                  and 'access_axis' in it.get('dimensions',{}) and machine.direction(it['dimensions']['access_axis'])==Z and
+                  machine.reachable(lookup.get('context'),Z)):
+                groups[Z,Z].append(it)
+        except ValueError:
+            if strict:raise
     ordered=sorted(groups,key=lambda p:(p[0]!=Z,p[1]!=p[0],p[1]))
     return [(plate,axis,groups[plate,axis]) for plate,axis in ordered]
 
@@ -278,32 +556,48 @@ def reorient(lookup):
     ctx=(lookup or {}).get('context',{})
     if 'machine' not in ctx:return []
     sides=defaultdict(int)
+    oblique=defaultdict(int)
+    flip=machine.settings(ctx)[1]
+    unknown=0
     for it in lookup.get('items',[]):
         if it.get('level')!='P5':continue
-        d=it.get('dimensions',{})
-        axes=d.get('observed_axes') or [d.get('access_axis')]
-        if not axes[0] or any(machine.permitted(ctx,u) for u in axes):continue
-        if not all(isinstance(u,(list,tuple)) and len(u)==3 and
-                   all(type(x) in (int,float) for x in u) and abs(math.hypot(*u)-1)<1.e-6 for u in axes):continue
-        sides[' 或 '.join(dict.fromkeys(axis_label(u) for u in axes))]+=1
-    return [('需另装 · '+key,'%d 项 · 转至主轴方向后重建 MCS，另核夹持与刀具'%n) for key,n in sorted(sides.items())]
+        d=it.get('dimensions') or {}
+        axes=d.get('observed_axes',[d.get('access_axis')])
+        if (not isinstance(axes,(tuple,list)) or not axes or
+                any(machine.approach(ctx,u).state=='unknown' or
+                    (flip and machine.approach(ctx,u,BACK).state=='unknown') for u in axes)):
+            unknown+=1
+            continue
+        if any(machine.permitted(ctx,u) for u in axes):continue
+        key=' 或 '.join(dict.fromkeys(axis_label(u) for u in axes))
+        if flip and not any(machine.direction(u) in machine.SIDES for u in axes):oblique[key]+=1
+        else:sides[key]+=1
+    action='需另装' if flip else '当前装夹不可达'
+    note='另装前需确认支承、基准、刀具与夹持' if flip else '禁止翻面或侧向另装，本次未排程'
+    rows=[(action+' · '+key,'%d 项 · '%n+note) for key,n in sorted(sides.items())]
+    rows.extend(('斜装待核 · '+key,'%d 项 · 正反面均不可达，缺少斜装基准和夹持证据'%n)
+                for key,n in sorted(oblique.items()))
+    if unknown:rows.append(('方向待核','%d 项 · 观察方向、刀轴或转位精度待核'%unknown))
+    return rows
 
 
 def preview(lookup):
-    groups=rows_for(lookup)
+    groups=rows_for(lookup,strict=False)
     ctx=(lookup or {}).get('context',{})
     brief=machine.title(ctx)
-    if not groups:
+    items=(lookup or {}).get('items',[])
+    if not groups and not any('indexing' in it for it in items):
         return [('机床与装夹',brief+' · 行程和实夹待核')]+reorient(lookup) if 'machine' in ctx else []
-    n=sum(i['level']!='REF' for i in lookup['items'])
+    n=sum(i['level']!='REF' for i in items)
     current=sum(len(v)for plate,axis,v in groups if plate==Z)
     rear=sum(len(v)for plate,axis,v in groups if plate==BACK)
     rest=n-current-rear
     return [('模拟装夹 · 特征覆盖',brief+' · 首装 %d/%d · 翻面 %d · 待核 %d'%(current,n,rear,rest)),
-            ('同一支承完成全部特征','首装无法覆盖全部' if current<n else '方向初筛覆盖，实夹与精度待核')]+[
+            ('同一支承完成全部特征','首装未证实全部覆盖' if current<n else '方向初筛覆盖，实夹与精度待核')]+[
         (('首装' if plate==Z else '翻面')+' · '+axis_label(axis),
-         '%d 项 · '%len(v)+'、'.join(dict.fromkeys(it['label'] for it in v)))for plate,axis,v in groups]+reorient(lookup)+[
-        ('限制','按模拟底板和刀柄包络试算。机床转位、实际夹具、定位精度待核。')]
+         machine.approach(ctx,axis,plate).reason+' · %d 项 · '%len(v)+
+         '、'.join(dict.fromkeys(it['label'] for it in v)))for plate,axis,v in groups]+reorient(lookup)+[
+        ('限制','按模拟底板和刀柄包络试算。机床行程、回转角限、转位扫掠、实际夹具、定位精度待核。')]
 
 
 def measured(ops,state,nx):
@@ -327,48 +621,87 @@ def measured(ops,state,nx):
     return dict(tool_tags=tools,geometry_tags=frames,minutes=minutes)
 
 
+def measurements(state):
+    """An NX tag identifies one object within this measurement only."""
+    names=state['operations']
+    m=state['index_measurement']
+    require(len(names)==len(set(names)),'工序标识重复')
+    rows=dict(zip(names,zip(m['tool_tags'],m['geometry_tags'],m['minutes'],strict=True),strict=True))
+    for tool,frame,minutes in rows.values():
+        require(all(type(tag) is int and tag>0 for tag in (tool,frame)),'刀具或局部坐标标识无效')
+        require(minutes is None or (finite(minutes) and minutes>0),'工时记录无效')
+    return rows
+
+
+def motion_matches(motion,axis,plate,*,indexed=False):
+    """Only attest the recorded scope. A nominal side plane is not the shared plate."""
+    if not isinstance(motion,dict) or motion.get('clear') is not True:return False
+    try:
+        if not machine.axis_matches(axis,motion.get('axis')):return False
+        if 'backing' in motion and machine.direction(motion['backing'])!=plate:return False
+    except ValueError:return False
+    for key in ('axis_match','within_flute','reached','ptp_match'):
+        if (key in motion or indexed) and motion.get(key) is not True:return False
+    for key in ('plate_clearance_mm','holder_clearance_lower_bound_mm'):
+        if key in motion or indexed:
+            if not finite(motion.get(key)) or motion[key]<=.001:return False
+    return not indexed or 'backing' in motion
+
+
 def audit(lookup,state,checks):
     groups=rows_for(lookup)
     if not groups:return []
-    m=state['index_measurement']
     names=state['operations'];raw=state[state['final_verification']]
     moves=raw.get('motion',{}).get('operations',{})
     sample=raw.get('residual',{}).get('faces',{})
-    actual=dict(zip(names,zip(m['tool_tags'],m['geometry_tags'],m['minutes'],strict=True),strict=True))
+    actual=measurements(state)
     stages={t['feature_id']:t for t in state['rows']}
+    require(len(stages)==len(state['rows']),'重复特征工步')
     results=[];plates={};frames={}
+    visits={}
     for plate,axis,items in groups:
         ops=[];confirmed=0;clean=0
         for it in items:
             row=stages[it['feature_id']]
             valid=row['status']=='PATH' and bool(row['native'])
+            indexed='indexing' in it
+            if indexed and [s['stage']['subtype'] for s in row['native']]!=CHAIN:valid=False
             found=[]
-            for stage in row['native']:
-                retained=[e for e in stage['attempts'] if e.get('retained')]
-                if not retained:valid=False
+            for step,stage in enumerate(row['native'],1):
+                retained=[e for e in stage['attempts'] if e.get('retained') is True]
+                if not retained or (indexed and len(retained)!=1):valid=False
                 for e in retained:
                     name=e['name'];ops.append(name);found.append(name)
+                    require(name in actual and name not in visits,'装夹工序缺失或重复')
+                    visits[name]=(plate,axis)
                     ev=checks[name];motion=moves.get(name,{})
-                    if (not ev.get('verified') or not motion.get('clear') or not motion.get('within_flute',True)
-                        or math.dist(motion.get('axis',[-2]*3),axis)>1.e-6):valid=False
-                    if len(ev.get('guard_tags',[]))!=1:valid=False
+                    if ev.get('verified') is not True or not motion_matches(motion,axis,plate,indexed=indexed):valid=False
+                    tags=ev.get('guard_tags')
+                    if not isinstance(tags,list) or len(tags)!=1 or type(tags[0]) is not int or tags[0]<=0:valid=False
                     else:
-                        tag=ev['guard_tags'][0]
+                        tag=tags[0]
                         require(plates.setdefault(plate,tag)==tag,'同一装夹引用了不同支承')
-                        if 'indexing' in it:
+                        if indexed:
                             expected=it['indexing']
-                            require(e.get('guard_tag')==tag and e['tool']==expected['tool_ids'][e['index']-1]
+                            segment=e.get('segment') or {}
+                            center=segment.get('center')
+                            require(machine.direction(segment.get('axis'))==axis and
+                                    machine.direction(segment.get('backing'))==plate and
+                                    isinstance(center,(list,tuple)) and len(center)==3 and all(finite(x) for x in center)
+                                    and math.dist(center,expected['entry_mm'])<=1.e-6,'孔段与定轴入口不一致')
+                            require(type(e.get('guard_tag')) is int and e['guard_tag']==tag and
+                                type(e.get('index')) is int and e['index']==step and step<=len(CHAIN)
+                                and e['tool']==expected['tool_ids'][step-1]
                                 and actual[name][1]==frames.setdefault((plate,axis),actual[name][1]),
                                 '定轴工序的支承、刀具或局部坐标系不一致')
-                            if (motion.get('backing')!=list(plate) or motion.get('ptp_match') is not True
-                                or motion.get('plate_clearance_mm',0)<expected['min_gap_mm']-.001):valid=False
+                            if valid and motion['plate_clearance_mm']<expected['min_gap_mm']-.001:valid=False
             if valid and found:
+                if indexed:require(names.index(found[0])<names.index(found[1]),'钻孔先于定心工步')
                 confirmed+=1
                 if (all(s['status']=='CHECKED' for s in row['native']) and it['face_tags']
                         and all(sample.get(str(t),{}).get('count',0)>0 and sample[str(t)].get('stock')==[]
                             and sample[str(t)].get('missing')==[] for t in it['face_tags'])):clean+=1
         in_order=sorted(ops,key=names.index)
-        require(len(in_order)==len(set(in_order)),'装夹工序重复')
         def changes(seq):
             return sum(actual[x][0]!=actual[y][0]for x,y in zip(seq,seq[1:]))
         times=[actual[n][2]for n in in_order]
@@ -377,6 +710,13 @@ def audit(lookup,state,checks):
             changes_before=changes(ops),changes_after=changes(in_order),
             minutes=sum(times)if times and all(times)else None))
     require(len(set(plates.values()))==len(plates),'两次装夹混用了同一底板')
+    require(len(set(frames.values()))==len(frames),'不同定轴方向或支承共用局部坐标系')
+    # The P4 scheduler batches consecutive holes within one support and
+    # orientation. Grouping by support alone can hide Y -> X -> Y returns.
+    runs=[key for key,_ in groupby(visits[n] for n in names if n in visits)]
+    visit_order=[plate==BACK for plate,_ in runs]
+    require(visit_order==sorted(visit_order),'翻面后回到首装支承，装夹记录不连续')
+    require(len(runs)==len(set(runs)),'同一支承重复返回已加工刀轴，转位记录不连续')
     return results
 
 

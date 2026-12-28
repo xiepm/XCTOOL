@@ -1,0 +1,6 @@
+{
+  "pattern": "Spiral",
+  "tool_diameter_mm": 4.0,
+  "radial_gap_mm": 1.0,
+  "layer_limit_mm": 1.5
+}

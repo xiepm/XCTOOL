@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 工序参数审查",
+  "description": "parameters.json 保存原生回读与条件审查。通过结构校验不证明实际加工条件成立。",
+  "type": "object",
+  "required": ["version", "production_release", "part", "operations", "summary"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {"const": 1},
+    "production_release": {"const": false},
+    "part": {"$ref": "#/$defs/text"},
+    "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+    "summary": {
+      "type": "object",
+      "required": ["count", "errors", "review", "references", "native", "unread"],
+      "additionalProperties": true,
+      "properties": {
+        "count": {"$ref": "#/$defs/count"},
+        "errors": {"$ref": "#/$defs/count"},
+        "review": {"$ref": "#/$defs/count"},
+        "references": {"$ref": "#/$defs/count"},
+        "native": {"$ref": "#/$defs/count"},
+        "unread": {"$ref": "#/$defs/count"}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "text": {"type": "string", "pattern": "\\S"},
+    "messages": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "operation": {
+      "type": "object",
+      "required": ["id", "label", "record", "native", "unresolved", "assessment"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "label": {
+          "type": "string",
+          "description": "英文标识和全角括号内的中文名称。允许用序号区分同类工序。",
+          "pattern": "^[A-Za-z][A-Za-z0-9_ ./+\\-]*（[^（）\\r\\n]*[㐀-鿿][^（）\\r\\n]*）$"
+        },
+        "bracket_helix": {
+          "type": "object",
+          "description": "独立支架横孔的未改名刀位复核。分层下降包括毛坯上方的进刀空间，不作为实切深度。",
+          "additionalProperties": false,
+          "required": [
+            "layers",
+            "closed_orbits",
+            "radius_mm",
+            "layer_drops_mm",
+            "max_layer_mm",
+            "turns",
+            "pitch_mm",
+            "max_pitch_mm",
+            "angles_deg",
+            "max_ramp_deg",
+            "radial_stepover_verified",
+            "requires_ipw"
+          ],
+          "properties": {
+            "layers": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "closed_orbits": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "radius_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "layer_drops_mm": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "max_layer_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "turns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "pitch_mm": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "max_pitch_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "angles_deg": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "max_ramp_deg": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1.0001
+            },
+            "radial_stepover_verified": {
+              "const": false
+            },
+            "requires_ipw": {
+              "const": true
+            }
+          }
+        },
+        "record": {
+          "type": "object",
+          "properties": {
+            "peck_mm": {"type": "number", "description": "活动啄钻循环的增量，单位 mm。"},
+            "helix_diameter": {"type": "number", "description": "刀心轨道直径，单位 mm。"},
+            "axial_mode": {"enum": ["AxialDistance","AxialStepover","LevelCount"]},
+            "taper_angle_deg": {"type": "number", "description": "锥刀实测设置半角，单位度。"},
+            "chamfer_width_mm": {"type": "number", "description": "锥刀刃宽设置，单位 mm。"}
+          },
+          "dependentRequired": {"stepover_percent":["profile_depth_mode"]},
+          "dependentSchemas": {
+            "depth_basis": {
+              "description":"仅对已核实固定轴铣削。depth 为沿刀轴从初始毛坯顶面到最深刀位的距离，含非切削移动。实际啮合和可达性另核。",
+              "required":["depth","builder","kind","radius"],
+              "properties":{
+                "depth":{"type":"number","exclusiveMinimum":0},
+                "builder":{"enum":["CavityMillingBuilder","VolumeBased25DMillingOperationBuilder","ZLevelMillingBuilder"]},
+                "kind":{"const":"flat"}, "radius":{"const":0},
+                "depth_basis":{
+                  "type":"object","additionalProperties":false,
+                  "required":["source","axis","stock_top_mm","clsf_tip_min_mm","clsf_sha256"],
+                  "properties":{
+                    "source":{"const":"initial_block_clsf"},
+                    "axis":{"enum":[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]},
+                    "stock_top_mm":{"type":"number"},
+                    "clsf_tip_min_mm":{"type":"number"},
+                    "clsf_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+                  }
+                }
+              }
+            },
+            "profile_depth_mode": {
+              "description":"NX 2412 轮廓工序的名义设置，UF336 与 DepthPerCut、UF273 与 PercentToolFlatBuilder 相符。切宽和实际切深仍需核对轨迹。",
+              "required":["stepdown","stepover","stepover_percent","stepover_mode","d","radius","kind","builder"],
+              "properties":{
+                "builder":{"const":"VolumeBased25DMillingOperationBuilder"},
+                "kind":{"const":"flat"}, "radius":{"const":0}, "d":{"type":"number","exclusiveMinimum":0},
+                "stepdown":{"type":"number","exclusiveMinimum":0},
+                "stepover":{"type":"number","exclusiveMinimum":0},
+                "stepover_mode":{"const":"3"}, "stepover_percent":{"type":"number","exclusiveMinimum":0},
+                "profile_depth_mode":{"enum":[0,1],"description":"UF7390 和 CutDepths。0 分层，1 按深度斜坡。"}
+              }
+            }
+          },
+          "if": {"anyOf":[{"required":["uf_point_angle_deg"]},{"required":["catalog_face_deg"]},
+                             {"required":["catalog_pilot_deg"]},{"required":["pilot_diameter_mm"]},{"required":["pilot_projection_mm"]}]},
+          "then": {
+            "description": "只限已按目录及 NX 导头构建器复核的台肩沉孔刀。保留原始 UF1016 读数，不折算成标准钻头角度。",
+            "required": ["uf_point_angle_deg","catalog_face_deg","catalog_pilot_deg","pilot_diameter_mm","pilot_projection_mm",
+                         "kind","builder","subtype","tool_id"],
+            "properties": {
+              "kind":{"const":"long"}, "builder":{"const":"HoleDrillingBuilder"},
+              "subtype":{"enum":["DRILLING","BORING_REAMING"]},
+              "tool_id":{"type":"string","pattern":"^catalog:VAPDSCBD(1780|1800|1980|2000):[a-f0-9]{64}$"},
+              "point_angle":{"type":"null"},
+              "uf_point_angle_deg":{"const":0,"description":"UF1016 以度表示的原始值。"},
+              "catalog_face_deg":{"const":180,"description":"目录平肩夹角。由输出的 TLDATA 另行复核。"},
+              "catalog_pilot_deg":{"const":118,"description":"目录导头角。NX 只按导头圆柱包络核验。"},
+              "pilot_diameter_mm":{"enum":[6.5,7.5]},"pilot_projection_mm":{"enum":[1.6,1.8]}
+            }
+          },
+          "description": "保留本次实际读取的信息，允许有待查或缺失参数。",
+          "additionalProperties": true
+        },
+        "ncm": {"$ref":"#/$defs/ncm"},
+        "native": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": true,
+            "properties": {
+              "id": {"type": "integer"},
+              "name": {"type": "string"},
+              "type": {"type": "integer"},
+              "inherited": {"type": ["boolean", "null"]},
+              "pending": {"$ref": "#/$defs/text"},
+              "effective": {"$ref": "#/$defs/effective"}
+            },
+            "if":{"required":["effective"],"properties":{"effective":{"required":["channel_ids"]}}},
+            "then":{"required":["type","name","pending"],"properties":{
+              "id":{"const":2034},"type":{"const":20},"name":{"const":"All Channel IDS"},"value":false
+            }}
+          }
+        },
+        "unresolved": {"$ref": "#/$defs/messages"},
+        "assessment": {
+          "type": "object",
+          "required": ["errors", "review", "sources", "ranges", "derived", "recommendation"],
+          "additionalProperties": true,
+          "properties": {
+            "production_release": {"const": false},
+            "errors": {"$ref": "#/$defs/messages"},
+            "review": {"$ref": "#/$defs/messages"},
+            "sources": {"$ref": "#/$defs/messages"},
+            "ranges": {"type": "object", "additionalProperties": {"type": "string"}},
+            "derived": {"type": "object", "additionalProperties": {"type": "number"}},
+            "recommendation": {
+              "description": "没有匹配的厂商工况时保留 null。",
+              "type": ["object", "null"],
+              "additionalProperties": true,
+              "properties": {
+                "code": {"$ref": "#/$defs/text"},
+                "rpm": {"type": "number", "exclusiveMinimum": 0},
+                "fn_mm_rev": {"$ref": "#/$defs/pair"},
+                "feed_mm_min": {"$ref": "#/$defs/pair"},
+                "fz_mm_tooth": {"type": "number", "exclusiveMinimum": 0},
+                "ap_mm": {"type": "number", "exclusiveMinimum": 0},
+                "ae_mm": {"type": ["number", "null"], "exclusiveMinimum": 0}
+              }
+            }
+          }
+        }
+      }
+    },
+    "ncm": {
+      "description":"NX 2412 非切削移动构建器回读，包含未启用字段。坐标用毫米，方向用分量，枚举使用 NX 原值。",
+      "type":"object","additionalProperties":false,"required":["via","fields","unread"],
+      "properties":{
+        "via":{"const":"NcmPlanarBuilder"},
+        "fields":{"type":"object","additionalProperties":{"oneOf":[
+          {"type":["boolean","number","null"]},
+          {"type":"array","items":{"type":"number"},"oneOf":[{"minItems":3,"maxItems":3},{"minItems":6,"maxItems":6}]},
+          {"type":"object","additionalProperties":false,"required":["value"],"dependentRequired":{"unit":["intent"],"intent":["unit"]},"properties":{"value":{"type":"number"},"value_intent":{"type":"integer"},"intent":{"type":"integer","minimum":0,"maximum":4},"unit":{"enum":["mm","%D","function","%FL"]},"expression":{"type":"string"}},"allOf":[{"if":{"required":["intent"],"properties":{"intent":{"const":0}}},"then":{"properties":{"unit":{"const":"mm"}}}},
+           {"if":{"required":["intent"],"properties":{"intent":{"const":1}}},"then":{"properties":{"unit":{"const":"%D"}}}},
+           {"if":{"required":["intent"],"properties":{"intent":{"const":2}}},"then":{"properties":{"unit":{"const":"function"}}}},
+           {"if":{"required":["intent"],"properties":{"intent":{"const":3}}},"then":{"properties":{"unit":{"const":"%FL"}}}},
+           {"if":{"required":["intent"],"properties":{"intent":{"const":4}}},"then":{"properties":{"unit":{"const":"%FL"}}}}]}
+        ]}},
+        "unread":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/text"}}
+      }
+    },
+    "effective": {
+      "description": "NX 公开接口的生效状态或部分视图，不替代 UF 原始结构。",
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "via", "message"],
+      "dependentSchemas":{
+        "roles":{"properties":{"status":{"const":"partial"},"via":{"const":"GetFeatureGeometry"}}},
+        "channel_ids":{"required":["fields"],"properties":{
+          "status":{"const":"partial"},"via":{"const":"ChannelName"},
+          "fields":{"required":["channel"],"properties":{"channel":{"type":"string"}}}
+        }}
+      },
+      "properties": {
+        "status": {"enum": ["partial","inactive","blocked","unresolved"]},
+        "via": {"$ref":"#/$defs/text"},
+        "message": {"$ref":"#/$defs/text"},
+        "mode": {"$ref":"#/$defs/text"},
+        "driver": {"type":"integer"},
+        "fields": {"type":"object","additionalProperties":{"type":["number","string","boolean"]},
+          "properties":{
+            "ReplaySpeed":{"type":"integer","minimum":1,"maximum":10},
+            "LineNumberDisplayFlag":{"type":"boolean"},
+            "PatternFile":{"type":"string"}
+          }},
+        "channel_ids":{"type":["array","null"],"items":{"type":"string"},
+          "description":"UF 2034 对应名称的 GetStringArrayValue 读数。空数组表示此接口返回零项，null 表示读数不可用。不能据此推断机床通道数量或同步状态。"},
+        "roles": {
+          "type":"object","additionalProperties":false,
+          "required":["feature_type","source","selected_count","faces"],
+          "properties":{
+            "feature_type":{"enum":["NXHOLE","NXHOLECENTER"]},
+            "source":{"enum":["CAMFeature.GetFaces + FBM.Feature.GetMachiningArea","Body.GetFaces + FBM.Feature.GetMachiningArea"]},
+            "selected_count":{"type":"integer","minimum":1},
+            "faces":{"type":"array","minItems":1,"items":{
+              "type":"object","additionalProperties":false,
+              "required":["area","uf_type","sense","bounds_mm"],
+              "properties":{
+                "area":{"$ref":"#/$defs/text"},"uf_type":{"type":"integer","minimum":1},"sense":{"enum":[-1,1]},
+                "bounds_mm":{"type":"array","items":{"type":"number"},"minItems":6,"maxItems":6},
+                "axis":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
+                "radius_mm":{"type":"number","exclusiveMinimum":0}
+              },
+              "if":{"properties":{"uf_type":{"const":16}}},
+              "then":{"required":["axis","radius_mm"]},
+              "else":{"properties":{"axis":false,"radius_mm":false}}
+            }}
+          }
+        },
+        "entries": {
+          "type":"array","maxItems":4096,
+          "items": {
+            "type":"object","additionalProperties":false,
+            "required":["passes","value","intent"],
+            "properties": {
+              "passes":{"type":"integer"},
+              "value":{"type":"number"},
+              "intent":{"type":"integer"}
+            }
+          }
+        }
+      }
+    },
+    "pair": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"type": "number", "exclusiveMinimum": 0}
+    }
+  }
+}

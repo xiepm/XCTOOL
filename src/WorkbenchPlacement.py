@@ -7,26 +7,37 @@ import WorkbenchMachine as machine
 Z=(0,0,1)
 
 
+def _principal(axis):
+    """Only exact cardinal directions have a signed-permutation placement."""
+    try:axis=machine.direction(axis)
+    except ValueError:return None
+    if axis in (Z,machine.BACK,*machine.SIDES):return tuple(map(int,axis))
+
+
 def hint(a):
     from xc_trimmed_profile import Body,groups,array_axis
     body=Body(a)
     pairs=groups(body)
-    axis=array_axis(pairs)
-    if axis:
+    proposed=array_axis(pairs)
+    if proposed is not None:
+        axis=_principal(proposed)
+        if not axis:return
         return tuple(axis),'%d 个锥口在同一侧'%len(pairs),False
     # Parallel full through holes can also suggest a new principal direction.
     # Ignore all partial cylinders, blends and slant holes.
     from xc_trimmed_profile import straight_port
     counts=Counter()
     for t,f in body.faces.items():
+        u=_principal(f.get('direction'))
+        if not u:continue
         if not straight_port(body,t):continue
-        n=next((j for j,v in enumerate(f['direction']) if abs(abs(v)-1)<1.e-9),None)
-        if n is not None:counts[n]+=1
+        counts[next(j for j,v in enumerate(u) if v)]+=1
     # A narrow flange may have many plain ports. Prefer a verified bank
     # of directional countersinks on the broad face, including a current
     # +Z recommendation. Keep the opposite side available for the pockets.
     from xc_multiview import sink_groups
-    ports=Counter(tuple(d['access_axis']) for kind,_,d in sink_groups(body) if kind=='mv_sink_through')
+    ports=Counter(_principal(d.get('access_axis')) for kind,_,d in sink_groups(body) if kind=='mv_sink_through')
+    if None in ports:return
     if ports and a.get('bounds'):
         dims=[a['bounds'][i+3]-a['bounds'][i] for i in range(3)]
         best=[axis for axis,n in ports.items() if n>=2 and n==max(ports.values()) and
@@ -72,9 +83,8 @@ def proposal(part,nx,body,prior):
 
 def rotation(axis):
     """Right-handed absolute basis, preserving the original X where possible."""
-    z=tuple(axis)
-    require(len(z)==3 and sum(t*t for t in z)==1 and all(t in (-1,0,1) for t in z),
-            '当前摆正支持正交主方向，斜轴请另核加工基准')
+    z=_principal(axis)
+    require(z,'当前摆正支持正交主方向，斜轴请另核加工基准')
     x=(1,0,0) if not z[0] else (0,1,0)
     y=tuple(z[(i+1)%3]*x[(i+2)%3]-z[(i+2)%3]*x[(i+1)%3] for i in range(3))
     return x,y,z

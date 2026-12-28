@@ -42,7 +42,8 @@ def _check(field, actual, expected, predicate):
 
 
 def _conditional(rec):
-    return 1 <= rec['color'] <= 216 or bool(rec['attribute_title'] and rec['attribute_value'])
+    # A half-filled selector is unresolved, never an ordinary fallback.
+    return 1 <= rec['color'] <= 216 or bool(rec['attribute_title'] or rec['attribute_value'])
 
 
 def _dimension_checks(feature, block):
@@ -53,7 +54,13 @@ def _dimension_checks(feature, block):
     enabled = any(active(ranges[k]) for k in ('length_mm','width_mm','depth_mm','inner_radius_mm'))
     enabled = enabled or active(rec['slope_range']) or _conditional(rec)
     checks.append(dict(field='recognition_enabled_1c94f0', status='match' if enabled else 'no_match'))
-    dims = {key:feature.get(key) for key in ('length_mm','width_mm','depth_mm')}
+    # Also used by the alternative table filter, outside the full feature
+    # parser. Sorting an unknown value (especially NaN) can repeat the known
+    # side twice and turn an incomplete pair into a false dimension match.
+    dims = {}
+    for key in ('length_mm','width_mm','depth_mm'):
+        value=feature.get(key)
+        dims[key]=value if type(value) in (int,float) and math.isfinite(value) and value>=0 else None
     length, width = dims['length_mm'], dims['width_mm']
     if length is not None and width is not None:
         dims['length_mm'], dims['width_mm'] = max(length,width), min(length,width)
@@ -85,15 +92,18 @@ def _dimension_checks(feature, block):
 
 
 def _face_checks(face, rec):
+    if bool(rec['attribute_title']) != bool(rec['attribute_value']):
+        return [dict(field='face.string_attribute',status='unknown',reason='incomplete_source_selector')]
     # This consumer tests color equality even for an attribute-only condition.
-    checks = [_check('face.color',face.get('color'),rec['color'],lambda v:v == rec['color'])]
+    color=face.get('color')
+    checks = [_check('face.color',color if type(color) is int else None,rec['color'],lambda v:v == rec['color'])]
     if checks[0]['status'] == 'no_match':return checks
     attrs = face.get('attributes')
     actual = None
-    if isinstance(attrs,dict):
+    if isinstance(attrs,dict) and face.get('attributes_complete') is True:
         value = attrs.get(rec['attribute_title'])
         if isinstance(value,str):actual = value
-        elif face.get('attributes_complete') is True:actual = ''
+        else:actual = ''
     checks.append(_check('face.string_attribute',actual,
         [rec['attribute_title'],rec['attribute_value']],lambda v:v == rec['attribute_value']))
     return checks
@@ -106,6 +116,7 @@ def _faces(feature):
     explicit = feature.get('match_faces')
     if explicit is not None:
         if (not isinstance(explicit,list) or not all(isinstance(x,dict) for x in explicit)
+                or any(type(x.get('face_tag')) is not int for x in explicit)
                 or [x.get('face_tag') for x in explicit] != tags):
             raise ValueError('match_faces must correspond exactly to ordered seed_face_tags')
         return copy.deepcopy(explicit)
@@ -124,8 +135,18 @@ def match(feature, catalog, *, schema, version, row_intent):
         match_policy=copy.deepcopy(MATCH_POLICY),source=copy.deepcopy(catalog['source']),
         evidence=copy.deepcopy(EVIDENCE),native_verified=False,original_semantics_complete=False)
     originals = {b['id']:b for b in catalog['blocks']}
+    if len(originals)!=len(catalog['blocks']):raise ValueError('Duplicate frame block identity')
+    lines={key:[] for key in originals}
+    for row in catalog['rows']:
+        if row['block_id'] not in lines:raise ValueError('Unknown frame block identity')
+        lines[row['block_id']].append(row['source']['line'])
     for b in catalog['blocks']:
         checks = _dimension_checks(feature,b)
+        actual=lines[b['id']]
+        if (not actual or actual!=b.get('row_lines') or any(type(n)!=int or n<1 for n in actual)
+                or actual!=sorted(set(actual))):
+            checks.append(dict(field='strategy_rows',status='unknown',actual=actual,expected=b.get('row_lines')))
+            out['diagnostics'].append(dict(code='SOURCE_FRAME_ROWS_UNRESOLVED',block_id=b['id']))
         out['blocks'].append(dict(id=b['id'],name=b['name'],source=copy.deepcopy(b['source']),
             status=_state(checks),conditions=checks,subtype=b['subtype'],conditional=_conditional(b['recognition'])))
     positive = any(b['status']=='match' and b['subtype']>0 for b in out['blocks'])

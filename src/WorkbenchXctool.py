@@ -3,6 +3,7 @@ import math
 import json,time
 from pathlib import Path
 import MosmNative as m
+import WorkbenchLabels as labels
 from MosmCatalog import read_catalog,index_tools
 
 from WorkbenchPaths import XC, INSTALLED as INSTALLED_ROOT
@@ -317,7 +318,7 @@ def inventory(c,state):
 def summary(c,state):
     selected=selections(c,state)
     lines=['XCTOOL · V1/V3/V6/V9 刀库 / 单实体 / 六向识别，常规 +Z 与已核定轴支架。未验证的模板只供预览']
-    lines += [ROLES[k]+'：'+v+('（已确认）' if k in state.get('xc_selection',{}) else '（XC 默认）') for k,v in selected.items()]
+    lines += [ROLES[k]+'：'+labels.resource(v,state.get('xc_selection',{}).get(k,{}).get('sha256'))+('（已确认）' if k in state.get('xc_selection',{}) else '（XC 默认）') for k,v in selected.items()]
     saved=state.get('xc_selection',{}).get('tool_library',{})
     if saved.get('origin')=='dedicated':
         import WorkbenchDedicatedPack as dedicated
@@ -336,7 +337,7 @@ def status_row(c,live,state):
         contract(c,state)
         chosen=selected_item(c,state,'tool_library')
         origin='专用刀具版' if chosen['origin']=='dedicated' else '补充底孔钻' if chosen['origin']=='pilotpack' else '实测校订 '+chosen['selection_key'][10:18] if chosen['origin']=='measured' else '本机刀库' if chosen['origin']=='installed' else 'XC 参考库'
-        text='当前刀库：'+name+'（XCTOOL · V%d · %s · %s）'%(chosen['version'],origin,'已确认' if 'tool_library' in state.get('xc_selection',{}) else '待确认')
+        text='当前刀库：'+labels.resource(name,chosen['sha256'])+'（XCTOOL · V%d · %s · %s）'%(chosen['version'],origin,'已确认' if 'tool_library' in state.get('xc_selection',{}) else '待确认')
     except Exception as exc:text='XCTOOL 资源待确认：'+str(exc)
     return live.row(text,'@tool_library')
 
@@ -355,7 +356,7 @@ def checked_planner(planner):
 
 
 def source_dialog(c,state,live,nx):
-    import WorkbenchThreads as threads
+    import WorkbenchThreads as threads,WorkbenchProcess as process
     m.require(not threads.load(nx.Session.GetSession().Parts.Work)['bindings'],'已设置逐孔螺纹，请使用 XCTOOL 自动编程；源模板入口尚未消费逐孔参数')
     import xc_part_source_ui as ui
     bound=contract(c,state,True,source_mode=True)
@@ -366,12 +367,18 @@ def source_dialog(c,state,live,nx):
             if self.ready:
                 self.control.reference_root=Path(bound['request']['reference_root'])
                 self.control.planner=checked_planner(self.control.planner)
+                live.bind_source_names(self,nx,state)
                 for role,key in ui.BLOCKS.items():
+                    # Only the caption is translated. NX restores ValueAsString
+                    # after Apply and the source controller compares the raw key.
+                    self.blocks[key].Label=ui.ROLES[role]+' · '+labels.resource(selected[role],state.get('xc_selection',{}).get(role,{}).get('sha256'))
                     self.blocks[key].SetEnumMembers([selected[role]])
                     self.blocks[key].ValueAsString=selected[role]
                     self.blocks[key].Enable=False
                 self.initial_values['selections']=selected.copy()
                 self.blocks['labelStatus'].Label='已绑定工作台刀库与模板；选择 MCS，点击自动匹配，再确认生成。'
+        def render(self,rows):
+            return super().render(live.source_dialog_rows(self,rows))
         def error(self,exc):
             super().error(exc)
             if 'labelStatus' in self.blocks:self.blocks['labelStatus'].Label=str(exc)
@@ -386,24 +393,42 @@ def source_dialog(c,state,live,nx):
                 return 1
     dialog=BoundDialog(nx)
     dialog.run()
+    result=dialog.control.result or {}
     state['xc_last_execution']=dict(directory=str(dialog.directory),attempted=dialog.control.attempted,
-        result={k:(dialog.control.result or {}).get(k) for k in ('ok','toolpaths_complete')},
-        error=dialog.last_error,contract_id=bound['contract_id'])
+        result=process.legacy_result(result,'ok','toolpaths_complete','review_required'),
+        error=result.get('xc_display_error') or dialog.last_error,contract_id=bound['contract_id'])
     if dialog.last_error and not dialog.control.attempted:
         raise ValueError(dialog.last_error)
     return live.receipt_rows(ui,dialog)
 
 def operations(live,c,state,nx,session,part):
     import NXOpen.UF
-    _,entries=live.program(session,part,nx.CAM)
+    group_paths={}
+    _,entries=live.program(session,part,nx.CAM,group_paths=group_paths)
     # Reading operations remains possible before resource confirmation.
     idx={}
     try:_,idx=inventory(c,state)
     except ValueError:pass
     records=m.inspect([e[-1] for e in entries],nx.CAM,nx.UF.UFSession.GetUFSession(),idx)
-    return [live.row('XCTOOL / NX 工序 · %d 道'%len(entries))]+[
-        live.row('%s · %s · %s'%(r['name'],r['tool'],('有效刀路 %.2f mm'%r['length']) if r['valid'] else '需重算或核查'),
-                 live.token(part,g,members,op)) for (g,members,_,op),r in zip(entries,records)]
+    return _playback_rows(live,part,entries,records,group_paths)
+
+
+def _playback_rows(live,part,entries,records,group_paths=None):
+    """Display the actual program group, NX name and stable XC ID without retargeting selection."""
+    import WorkbenchProcess as process
+    if len(entries)!=len(records):raise ValueError('工序数量已变化，请重新读取')
+    result=[live.row('XCTOOL / NX 工序 · %d 道'%len(entries))]
+    for (group,members,_,op),r in zip(entries,records):
+        if int(op.Tag)!=r['tag'] or op.Name!=r['name']:
+            raise ValueError('工序顺序或名称已变化，请重新读取')
+        path=(group.Name or '未分组') if group_paths is None else group_paths.get(int(group.Tag))
+        if not path:raise ValueError('工序所属程序组已变化，请重新读取')
+        fields=[path,r['name']]
+        source=process.attr(op,process.ID)
+        if source and source!=r['name']:fields.append(source)
+        fields.extend([r['tool'] or '未指定刀具','有效刀路 %.2f mm'%r['length'] if r['valid'] else '需重算或核查'])
+        result.append(live.row(' · '.join(fields),live.token(part,group,members,op)))
+    return result
 
 def native_operation(action,selected,state,live,nx,session,part):
     import NXOpen.UF

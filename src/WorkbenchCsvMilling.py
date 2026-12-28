@@ -36,12 +36,33 @@ PLANAR_FINISH={'2c249308bae165221c5e9b6b7e50a5caf3c0941029f9d5f851c218f9520888a7
                                                                       950: '954cf2e263b166edaf79c52bfd74d4bbdf28f60736bef76784933de4e7be2542',
                                                                       1095: '2e0f1be361d66ec4f26b6bbe42902964a582fc5b972027749250ca5ed2cde1bc'}}
 
+def _pocket_wall(ev):
+    """The main pocket table is separate from the V9 tables. Require its real terminal 503 row."""
+    import WorkbenchCsvPocket as pk
+    try:
+        a=ev['source']
+        h=a['csv_sha256']
+        if (h!=pk.MAIN_TABLE or a['process_type']!='503' or a['subtype']!='底侧精'
+                or a.get('equivalent') or ev['tool']!=pk.uid(a)):return False
+        n=a['line']
+        block,digest,fields=frame._bound_rows(h)[n]
+        types=pk.block_map(h)[block]
+        actual=ev['actual']
+        return (types in (('301','303','503','503'),('301','303','303','503','503'))
+                and n==block+7+len(types) and digest==a['row_sha256'] and fields==a['parameter_source']
+                and fields['area_face_type']=='3' and fields['tool_name']==a['tool']
+                and len(actual['area'])==1 and actual['auto_wall'] and not actual['walls_only']
+                and not actual['walls'] and actual['area']==ev['geom_tags'])
+    except (ValueError,TypeError,KeyError,IndexError,OSError,AttributeError):
+        return False
+
+
 def bound_25d(ev):
     """Rebind a previously unlisted 503 stage by file, row, native builder, tool and measured region."""
     import WorkbenchMatch as match,WorkbenchCsv as cv,WorkbenchCsvTools as tools
     import WorkbenchCsvPocket as pk,WorkbenchXctool as xc,xc_part_process_config as cfg
     a=ev['source'];h=a['csv_sha256']
-    if h not in frame.FRAME6|frame.V9 or a['process_type']!='503':raise ValueError('未验证的平面补偿工序')
+    if (h not in frame.FRAME6|frame.V9 and not _pocket_wall(ev)) or a['process_type']!='503':raise ValueError('未验证的平面补偿工序')
     m,t=match.catalog(cfg,{})[0]['frame',h]
     row=cv.validate_rows(m,t,match.checked(m))[a['line']]
     native=cv.native_map()[cv.native_key(row)]
@@ -91,6 +112,92 @@ def pinned_bore_finish(ev):
         lead=actual['cut_feed']*(.3 if a['template']=='DK-45' and a['subtype']=='孔侧' else .9)
     return ident,diameter,(ev['effective']['target_diameter']-diameter)/2,lead
 
+def _steel_slot_lead(lines,ev,tool,modal_load):
+    """Validate a paired FBSJ-45 slot on the replayed centreline, never a machine D offset.
+
+    NX keeps a short radial extension on the first entry and the opposite
+    exit. It is NOT tangent to the arc. The wall cut must be tangent to
+    both quarter circles. Check the whole pair, not just the command count.
+    """
+    import hashlib
+    a=ev['source'];v=ev['actual']
+    if (a['row_sha256']!='0ba0fbbf30f828d920c38912b739edc5fda209a33b528b78f915e3e1d41e8179'
+            or a.get('equivalent') or a['tool']!='E3' or tool['parameters']['TlDiameterBuilder']!=3.
+            or not v['auto_wall'] or v['walls_only'] or v['walls'] or len(v['area'])!=1
+            or (v['cut_feed'],v['depth_per_cut'],v['side_stock'],v['floor_stock'])!=(800.,4.,.05,.01)
+            or any(v[k]!=0. for k in ('top_offset','bottom_offset','offset'))):
+        raise ValueError('钢件槽底侧精原表、刀具或余量不符')
+    checked_origin(lines,ev)
+    def point(line):
+        vals=tuple(map(float,line.partition('/')[2].split(',')))
+        if not all(math.isfinite(x) for x in vals):raise ValueError('钢件槽刀位数值无效')
+        if line.startswith('CIRCLE/'):
+            if len(vals)!=11 or vals[3:7]!=(0.,0.,-1.,1.):
+                raise ValueError('钢件槽圆弧轴向或半径不符')
+        elif len(vals)!=3 and not (len(vals)==6 and vals[3:]==(0.,0.,1.)):
+            raise ValueError('钢件槽刀位坐标或轴向不符')
+        return vals[:3]
+
+    # Ignore only display records and headers already verified by the caller.
+    path=[s for s in lines if not s.startswith(('PAINT/','TLDATA/','LOAD/','MSYS/','TOOL PATH/'))
+          and s not in ('$$ centerline data','END-OF-PATH','')]
+    words=['FEED' if s.startswith('FEDRAT/') else s.partition('/')[0] for s in path]
+    if words!=('RAPID GOTO RAPID GOTO FEED GOTO CUTCOM GOTO GOTO CIRCLE GOTO FEED GOTO CIRCLE GOTO '
+               'CUTCOM GOTO GOTO CUTCOM FEED GOTO CIRCLE GOTO FEED GOTO CIRCLE GOTO GOTO CUTCOM GOTO '
+               'GOTO RAPID GOTO').split():
+        raise ValueError('钢件槽进退刀、切削或刀补顺序不符')
+    p=[point(s) for s in path if s.startswith('GOTO/')]
+    c=[point(s) for s in path if s.startswith('CIRCLE/')]
+    tol=.00025  # Four decimal CLSF output, including vector differences.
+    z=p[2][2]
+    if (not 0.<-z<=v['depth_per_cut'] or any(abs(q[2]-z)>.000051 for q in p[2:16]+c)
+            or abs(p[1][2]-z-.5)>tol or abs(p[16][2]-z-.5)>tol
+            or not p[0][2]>0 or abs(p[0][2]-p[17][2])>tol
+            or any(math.dist(p[i][:2],p[j][:2])>tol for i,j in ((0,2),(1,2),(16,15),(17,15)))):
+        raise ValueError('钢件槽进退刀高度、下刀量或切削层不符')
+
+    def delta(q,r):return (q[0]-r[0],q[1]-r[1])
+    def scaled(u,k):return (u[0]*k,u[1]*k)
+    def verify(q,r,d):
+        if math.dist(delta(q,r),d)>tol:raise ValueError('钢件槽直线、圆弧或相切方向不符')
+    length=math.dist(p[5][:2],p[6][:2])
+    if not math.isfinite(length) or length<=tol:raise ValueError('钢件槽缺少直壁切削')
+    u=scaled(delta(p[6],p[5]),1./length)
+    t=(u[1],-u[0])
+    # In local wall coordinates each R1 starts/ends at the normal to the
+    # straight cut. The two wall cuts traverse in opposite directions.
+    for i,j,sign in ((4,0,1.),(10,2,-1.)):
+        verify(p[i],c[j],scaled(u,-sign))
+        verify(p[i+1],c[j],scaled(t,sign))
+        verify(p[i+2],p[i+1],scaled(u,length*sign))
+        verify(p[i+2],c[j+1],scaled(t,sign))
+        verify(p[i+3],c[j+1],scaled(u,sign))
+    verify(p[4],p[3],scaled(u,.2))
+    verify(p[14],p[13],scaled(u,-.2))
+    # Paired .3 mm compensation leads at 10 degrees in the XY plane.
+    angle=math.radians(10.)
+    a1,b1=.3*math.cos(angle),.3*math.sin(angle)
+    for i,j,s,r in ((3,2,a1,b1),(8,7,-b1,-a1),(10,9,b1,-a1),(15,14,-a1,b1)):
+        verify(p[i],p[j],(u[0]*s+t[0]*r,u[1]*s+t[1]*r))
+    across=delta(p[11],p[6])
+    width=-(across[0]*t[0]+across[1]*t[1])
+    if not tol<width<3.:raise ValueError('钢件槽双侧刀位间距不符')
+    verify(p[11],p[6],scaled(t,-width))
+
+    # Bind absolute depth and every move to the zero-allowance single-op
+    # replay. In a combined CLS NX may omit the already modal LOAD.
+    records=list(lines)
+    if not any(s.startswith('LOAD/') for s in records):
+        if not modal_load or 'PAINT/SPEED,10' not in records:raise ValueError('钢件槽缺少连续刀号')
+        position=records.index('PAINT/SPEED,10')+1
+        records[position:position]=modal_load
+    if not records[0].startswith('TOOL PATH/'):
+        if not ev.get('name') or not tool.get('name'):raise ValueError('钢件槽缺少原始工序或刀具名')
+        records.insert(0,'TOOL PATH/'+ev['name']+',TOOL,'+tool['name'])
+    raw=('\r\n'.join(records)+'\r\n').encode('gb18030')
+    if hashlib.sha256(raw).hexdigest()!=ev['clsf_sha256'] or ev['full'].get('motions')!=len(p):
+        raise ValueError('钢件槽刀位与零余量复验不符')
+
 def finish_register(lines,ev,tool,modal_load=None,archived=False):
     """Selected centreline paths only. D is checked on the live NX tool at creation and reopen."""
     from WorkbenchCsvFrame import require_guard
@@ -98,7 +205,7 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
     a=ev['source']
     h=a['csv_sha256']
     hole=(h,a['line']) in ((HOLE,34),(INSTALLED_HOLE,32))
-    wall=(h in pk.WIDE_IDS and a['line'] in ((1206,1222) if h==pk.MAIN_TABLE else (1140,1155))
+    wall=(h in pk.WIDE_IDS and a['line'] in ((1158,1206,1222) if h==pk.MAIN_TABLE else (1140,1155))
           or h=='84d1ff0fc91cfc02aa23e634501edfe87ad5b91c6f232a7fe18d45efd3e4ff2a' and a['line']==352)
     # Identical pinned operation rows also occur in the base V9 tables.
     from WorkbenchCsvFrame import V9,FRAME6
@@ -113,7 +220,7 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
     pinned=(not hole and not small and h in bores.PAIRS and a['process_type']=='13' and
             any(x.startswith('CUTCOM/') for x in lines))
     dynamic=not (hole or wall or extra or narrow or small or pinned)
-    if dynamic and (h not in V9|FRAME6 or a.get('process_type')!='503' or
+    if dynamic and ((h not in V9|FRAME6 and not _pocket_wall(ev)) or a.get('process_type')!='503' or
             not any(x.startswith('CUTCOM/') for x in lines)):return 0
     dia=6.
     radius=3.
@@ -201,6 +308,9 @@ def finish_register(lines,ev,tool,modal_load=None,archived=False):
         [l for l in lines if l.startswith('FEDRAT/')]!=['FEDRAT/MMPM,%.4f'%steel_lead,'FEDRAT/%.4f'%steel_cut]+
         ['FEDRAT/%.4f'%steel_lead,'FEDRAT/%.4f'%steel_cut]*(count-1)):
         raise ValueError('钢件进刀或切削进给不符')
+    if steel and dynamic and a['line']==908:
+        _steel_slot_lead(lines,ev,tool,modal_load)
+        return n
     feed=None;active=False;levels=[];lead=[];cut=False
     for x in lines:
         if x.startswith('FEDRAT/'):feed=float(x.split('/')[-1].split(',')[-1])
@@ -234,17 +344,27 @@ def make(ctx,nx,r,a,ev):
     f=a['parameter_source'];kind=f['process_type']
     import WorkbenchCsvBores as bores
     import WorkbenchCsvBoreMill as bm
+    import WorkbenchFeedDrive as drive
     inherit=kind=='13' and not bm.row(a) and a['csv_sha256'] in bores.PAIRS and a['csv_sha256'] not in bores.MIXED
     name=ev['name']
     tool=ctx['tools'][ev['tool']]
     from WorkbenchCurrent import allowed
     if not allowed(nx,ctx['part']) or not eligible(r):
         raise ValueError('unsupported CAM context')
+    trial=None
+    if 'bore_feed_trial' in ctx:
+        import WorkbenchBoreFeedProof as bore
+        trial=ctx['bore_feed_trial']
+        if (type(trial) is not bore.Trial or getattr(trial,'context_id',None)!=id(ctx)
+                or trial.mode not in ('probe','sync') or trial.phase!='ready'
+                or nx.Session.GetSession().IsBatch is not True or not inherit or r!=trial.row
+                or a!=ev['source'] or ctx['part'].Tag!=trial.part):
+            raise ValueError('孔铣诊断上下文未绑定当前批次和继承工序')
     op=oc.Create(ctx['program'],ctx['method'],tool,ctx['wp'],a['template'],a['subtype'],cam.OperationCollection.UseDefaultName.FalseValue,name)
     setup.SetTemplateStatus([op],False,False)
     for k,v in [('TABLE',a['csv_sha256']),('LINE',str(a['line'])),('HASH',a['row_sha256']),
                ('TEMPLATE',a['native_sha256']),('FEATURE',r['feature_id']),('TOOL',ev['tool'])]:
-        op.SetUserAttribute('XC_CSV_'+k,-1,v,nx.Update.Option.Now)
+        op.SetUserAttribute(('XC_PARENT_' if 'derived_from' in ev else 'XC_CSV_')+k,-1,v,nx.Update.Option.Now)
     def plane():
         return part.Planes.CreatePlane(nx.Point3d(0.,0.,ctx['bounds'][5]+c['stock_top']+c['clearance']),nx.Vector3d(0.,0.,1.),nx.SmartObject.UpdateOption.WithinModeling)
     if kind in ('13','29'):
@@ -269,7 +389,11 @@ def make(ctx,nx,r,a,ev):
             ev['prior']=dict(cut_pattern=str(b.CutPattern),axial_mode=str(b.DepthPerRevolution),feed=b.FeedsBuilder.FeedCutBuilder.Value)
             if inherit:
                 f=bores.inheritance(b,nx,ev)
-            if not inherit or float(a['parameter_source']['side_stock'])!=-200.:cp.PartStock.Value=float(f['side_stock'])
+            if 'derived_from' in ev:
+                if not inherit or f['side_stock']!=0.:raise ValueError('未核定的派生孔铣')
+                cp.PartStock.Value=0.
+                cp.BottomStock.Value=0.
+            elif not inherit or float(a['parameter_source']['side_stock'])!=-200.:cp.PartStock.Value=float(f['side_stock'])
             if not inherit:cp.BottomStock.Value=float(f['floor_stock'])
             cp.TopOffset.Distance=float(f['top_offset'])
             cp.BottomOffset.Distance=float(f['bottom_offset'])
@@ -291,7 +415,13 @@ def make(ctx,nx,r,a,ev):
             fg=b.GetFeatureGeometry();fg.InitializeData(False)
             fg.GeometryList.Clear(nx.ObjectList.DeleteOption.Delete)
             fg.UseModelDepth=False
-            hit,=fg.CreateFeatures([face],op.GetInProcessFeatureType())
+            if bm.enabled(r):
+                feature=ctx['bore_features'][tag]
+                if str(feature.Type)!='STEP1POCKET' or sorted(obj.Tag for obj in feature.GetFaces())!=sorted(r['face_tags']):
+                    raise ValueError('铣孔特征关联面不符')
+                hit,=fg.CreateFeatures([feature],op.GetInProcessFeatureType())
+            else:
+                hit,=fg.CreateFeatures([face],op.GetInProcessFeatureType())
             fs,=fg.GeometryList.GetContents()
             if fs.GetFeature().Tag!=hit.Tag:raise ValueError('feature mismatch')
             area=fs.GetFeature().GetMachiningArea(face)
@@ -361,9 +491,17 @@ def make(ctx,nx,r,a,ev):
             b.FeedsBuilder.FeedCutBuilder.Unit=cam.FeedRateUnit.PerMinute
             for k,field in [('spindle_rpm','SpindleRpmBuilder'),('cut_feed','FeedCutBuilder')]:
                 cc._core._value(b.FeedsBuilder,field,float(f[k]))
+            if kind=='13':
+                feed_settings=drive.sync(b.FeedsBuilder,nx,tool,op)
+        if trial is not None:
+            trial.prepare(ctx,nx,b,op,ev,inherit=inherit)
         cc._core._commit(b)
     with cc._core._builder(oc.CreateBuilder(op))as b:
         check_registers(b,tool,nx)
+        if kind=='13' and not inherit:
+            drive.verify(b.FeedsBuilder,nx,tool,feed_settings,op)
+        if trial is not None:
+            trial.verify(ctx,nx,b,op,ev)
         actual=ev['actual']=dict(spindle_rpm=b.FeedsBuilder.SpindleRpmBuilder.Value,cut_feed=b.FeedsBuilder.FeedCutBuilder.Value)
         if kind=='13':
             cp=b.CuttingParameters
@@ -376,7 +514,7 @@ def make(ctx,nx,r,a,ev):
             target_depth=seg['depth']-(actual['floor_stock'] if r['kind'] in ('blind_bore','stepped_through_bore') else 0.)
             ev['effective']=dict(target_diameter=target_dia,target_depth=target_depth)
             expected_depth=target_depth
-            if inherit:
+            if inherit and 'derived_from' not in ev:
                 prior=ctx.setdefault('bore_passes',{}).setdefault(r['feature_id'],[])
                 expected_depth=bores.local_depth(r,ev,prior)
                 prior.append(ev)

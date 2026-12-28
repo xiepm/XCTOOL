@@ -38,9 +38,11 @@ foreach ($line in (Get-Content -LiteralPath $manifest -Encoding UTF8)) {
 }
 foreach ($item in 'Install.cmd','Uninstall.cmd','Check.cmd','scripts/install.ps1','scripts/check_package.ps1',
     'scripts/install_runtime.py','scripts/register.ps1','scripts/check_runtime.py','scripts/resource_catalog.py',
-    'src/XCToolAuto.py','bin/XCtoolWorkbench.dll','docs/RESOURCES.html','docs/XCTOOL_GUIDE.html',
+    'schemas/xc_fixture_replay.schema.json','src/XCToolAuto.py','bin/XCtoolWorkbench.dll','docs/RESOURCES.html','docs/XCTOOL_GUIDE.html',
+    'runtime/xc/cam_tool_catalog.py','runtime/xc/template_catalog.py','runtime/xc/template_assistant.py',
+    'runtime/xc/xc_command_ui.py','runtime/xc/Application/dlxs/XCCommandBrowser.dlx',
     'runtime/xc/reports/xc534_native_templates.json','reproductions/win64/embed.zip') {
     if (!$seen.ContainsKey($item)) { throw "清单不完整，缺少  $item" }
 }
-if (@($seen.Keys -like 'reproductions/win64/*.whl').Count -ne 5) { throw '离线运行环境不完整。' }
+if (@($seen.Keys -like 'reproductions/win64/*.whl').Count -ne 11) { throw '离线运行环境不完整。' }
 Write-Host "PASS  共 $($seen.Count) 个安装文件，SHA-256 全部一致。安装时将继续检查刀库和工艺表。" -ForegroundColor Green

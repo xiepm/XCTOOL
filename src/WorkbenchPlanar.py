@@ -58,11 +58,13 @@ def message(counts):
     return '平面 %d 组 · 计划 %d 步 · 另列 %d 组。自动复查并按需补加工，保留完整零件作检查。'%counts
 
 def write_list(folder,full):
+    import WorkbenchLabels as labels
     with (folder/'planar.csv').open('x',encoding='utf-8-sig',newline='')as file:
-        w=csv.writer(file);w.writerow(['特征','名称','类别','范围','级别','工艺','工序','NX面标识'])
+        w=csv.writer(file);w.writerow(['特征','名称','类别','范围','级别','工艺','工序','NX面标识','原工艺名','原工序类型'])
         for r,n in split(full):
-            w.writerow([r['feature_id'],r['label'],r['kind'],n or '计划内',r['level'],r['name'],
-                ' → '.join(a['subtype']for a in r['stages']),' '.join(map(str,r['face_tags']))])
+            w.writerow([r['feature_id'],r['label'],r['kind'],n or '计划内',r['level'],labels.template(r['name']),
+                ' → '.join(labels.stage_title(a) for a in r['stages']),' '.join(map(str,r['face_tags'])),
+                r['name'],' → '.join(a['subtype']for a in r['stages'])])
     (folder/'full_plan.json').write_text(json.dumps(full,ensure_ascii=False,allow_nan=False),'utf8')
 
 def fingerprint(scoped):
@@ -70,9 +72,10 @@ def fingerprint(scoped):
     data=jobs.signature(scoped)
     return hashlib.sha256(json.dumps(data,ensure_ascii=False,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
-def report(folder,full,result,receipt):
+def report(folder,full,result,receipt,shown=None):
     """Summarize retained operations and stock on the saved full-body sample grid."""
-    import html,WorkbenchP4Audit as audit
+    import html,WorkbenchP4Audit as audit,WorkbenchLabels as labels,WorkbenchStations as stations
+    directory,display=stations.review_names(shown,result['operations'])
     def esc(t):return html.escape(str(t))
     matched={r['feature_id']:[e for stage in r['native'] for e in stage['attempts']if e.get('retained')]
              for r in result['rows']}
@@ -93,10 +96,10 @@ def report(folder,full,result,receipt):
         kept=matched.get(group,[])
         tags={str(t)for t in row['face_tags']}
         if not note:seen.update(tags)
-        summary=' · '.join(('补加工 ' if 'owners'in e else '')+esc(e['name'])+' '+esc(tools.get(e['tool'],e['tool'])) for e in kept)
+        summary=' · '.join(('补加工 ' if 'owners'in e else '')+esc(display.get(e['name'],e['name']))+' '+esc(tools.get(e['tool'],e['tool'])) for e in kept)
         if not note and not kept:summary='未生成'
-        cells=[esc(row['label'])+'<small>'+esc(group)+'</small>',esc(note or '平面组'),esc(row['name'])+
-               '<small>'+esc(' → '.join(a['subtype']for a in row['stages']))+'</small>',summary or '—']
+        cells=[esc(row['label'])+'<small>'+esc(group)+'</small>',esc(note or '平面组'),esc(labels.template(row['name']))+
+               '<small>'+esc(' → '.join(labels.stage_title(a) for a in row['stages']))+'</small>',summary or '—']
         for key in ('stock','missing'):
             cells.append(str(sum(len(q['faces'][t][key])for t in tags)) if q and tags and all(q['faces'].get(t,{}).get('count') for t in tags) else '未核实')
         sections.append('<tr>'+''.join('<td>'+c+'</td>'for c in cells)+'</tr>')
@@ -116,7 +119,7 @@ h1{font-size:26px}a{color:#055f93}b{color:#9e5000}</style>
 <small>XCtool / PLANAR 1.1</small><h1>平面工序与未加工区域</h1>"""
     document+='<p>'+esc(header)+' · 保留 '+str(len(result['operations']))+' 道工序 · <b>仿真副本，未放行</b></p>'
     document+='<p>'+esc(detail)+'</p><p>关联面包含共用外壁。分组计数可能重叠，共用补加工按 REST 编号只计一次。未选区域保留在整件检查中。测试刀柄和虚拟底板无法代表实际装夹。</p>'
-    document+='<p><a href="status.html">验证记录</a>　<a href="planar.csv">平面范围清单</a>　<a href="P4_TEST.prt">NX 工程副本</a></p>'
+    document+='<p><a href="status.html">验证记录</a>　<a href="planar.csv">平面范围清单</a>　<a href="P4_TEST.prt">原始验证副本</a></p>'+directory
     document+='<table><tr><th>特征</th><th>范围</th><th>计划工艺</th><th>已保留工序和刀具</th><th>残料</th><th>疑似缺料</th></tr>'+''.join(sections)+'</table></html>'
     (folder/'planar_report.html').write_text(document,'utf8')
     return detail

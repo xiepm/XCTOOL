@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "production_release": false,
+  "part": "SYNTHETIC_SAMPLE",
+  "operations": [
+    {
+      "id": "DEMO_DRILL_01",
+      "label": "DRILL_01（示例钻孔）",
+      "record": {"kind": "drill", "d": 4.0},
+      "native": [{"id": 1000, "value": 4.0, "inherited": null},
+        {"id":5,"type":4,"inherited":true,"pending":"复合或内部参数",
+         "effective":{"via":"PathDisplayOptions","status":"partial","message":"显示设置，原始结构仍未解码",
+           "fields":{"PathDisplayType":0,"PathNormalType":0,"SuppressPathDisplayFlag":false,"FeedDisplayFlag":false,
+                     "ArrowDisplayFlag":false,"LineNumberDisplayFlag":false,"ReplaySpeed":10,"PercentOfTool":100.0}}},
+        {"id":7,"type":4,"inherited":true,"pending":"复合或内部参数",
+         "effective":{"via":"PathDisplayOptions","status":"partial","message":"显示图案，原始结构仍未解码",
+           "fields":{"PatternDisplayType":0,"PatternDisplayFrequency":1,"PatternFile":"",
+                     "PatternXOffset":0.0,"PatternYOffset":0.0,"PatternZOffset":0.0}}},
+        {"id":2034,"name":"All Channel IDS","type":20,"inherited":false,"pending":"复合或内部参数",
+         "effective":{"via":"ChannelName","status":"partial","message":"GetStringArrayValue 返回零项，机床通道情况待核",
+                      "fields":{"channel":""},"channel_ids":[]}},
+        {"id": 7465, "type": 22, "inherited": true, "pending": "复合或内部参数",
+         "effective": {"via":"CycleTable.AxialStepover","mode":"NotSet","status":"inactive","driver":0,
+                       "message":"当前模式未启用可变分次表，NX 与 UF 均无有效分次"}},
+        {"id":8100,"type":20,"pending":"复合或内部参数","inherited":false,
+         "effective":{"via":"GetFeatureGeometry","status":"partial","message":"示例关联面，原始角色列表待核",
+                      "fields":{"area":"FACES_CYLINDER_1","model_depth":false},
+                      "roles":{"feature_type":"NXHOLECENTER","source":"Body.GetFaces + FBM.Feature.GetMachiningArea",
+                               "selected_count":1,"faces":[{"area":"FACES_CYLINDER_1","uf_type":16,"sense":-1,
+                                   "bounds_mm":[-2,-2,0,2,2,5],"axis":[0,0,1],"radius_mm":2}]}}}],
+      "unresolved": [],
+      "assessment": {
+        "production_release": false,
+        "errors": [],
+        "review": ["合成记录缺材料、实刀和设备数据，需复核。"],
+        "sources": [],
+        "ranges": {"d": "刃径 D > 0 mm"},
+        "derived": {},
+        "recommendation": null
+      }
+    }
+  ],
+  "summary": {"count": 1, "errors": 0, "review": 1, "references": 0, "native": 6, "unread": 5}
+}

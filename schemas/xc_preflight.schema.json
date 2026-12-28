@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XCTOOL 刀路生成前的工序预检",
+  "description": "preflight.json 保存预览或排程时的候选参数。条件工序由前道 IPW 决定是否执行。须另查原生参数回读和实际刀路，预检不授予生产放行。",
+  "type": "object",
+  "required": ["allowed", "simulation_only", "production_release", "errors", "review", "items", "summary"],
+  "properties": {
+    "ncm_sha256":{"description":"prepath.json 中每个适用的原生工序在计算前的非切削移动字段摘要。","type":"object","minProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{64}$"}},
+    "allowed": {"type": "boolean", "description": "仅在工序非空且无硬错误时允许继续仿真。"},
+    "simulation_only": {"const": true},
+    "production_release": {"const": false},
+    "errors": {"$ref": "#/$defs/messages"},
+    "review": {"$ref": "#/$defs/messages"},
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+    "summary": {
+      "type": "object",
+      "description": "按工序而非消息计数。review 仅计无硬错误的待核工序。conditional 和 references 可与其他类别重叠。",
+      "required": ["count", "conditional", "errors", "review", "references"],
+      "properties": {
+        "count": {"$ref": "#/$defs/count"},
+        "conditional": {"$ref": "#/$defs/count"},
+        "errors": {"$ref": "#/$defs/count"},
+        "review": {"$ref": "#/$defs/count"},
+        "references": {"$ref": "#/$defs/count"}
+      }
+    }
+  },
+  "if": {"properties": {"allowed": {"const": false}}},
+  "then": {"properties": {"errors": {"minItems": 1}}},
+  "else": {
+    "properties": {
+      "errors": {"maxItems": 0},
+      "summary": {"properties": {"count": {"minimum": 1}, "errors": {"const": 0}}},
+      "items": {
+        "minItems": 1,
+        "items": {
+          "properties": {
+            "record": {"required": ["name"], "properties": {"name": {"$ref": "#/$defs/text"}}},
+            "assessment": {"properties": {"errors": {"maxItems": 0}}}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "text": {"type": "string", "pattern": "\\S"},
+    "messages": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "item": {
+      "type": "object",
+      "required": ["record", "conditional", "assessment"],
+      "properties": {
+        "record": {"$ref": "#/$defs/record"},
+        "conditional": {"type": "boolean"},
+        "candidate_label": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*（[^（）]+）$", "maxLength": 31,
+                            "description": "按预览及已有名称分配的条件候选双语名。record.name 是原键，保留名称不代表已执行。原始参数检查和历史回执可无此字段。",
+                            "examples": ["RESTBOTH_01（底侧补铣）", "SLOTWALL（通槽修壁）"]},
+        "assessment": {"$ref": "#/$defs/assessment"},
+        "micro_trial": {"$ref": "#/$defs/micro_trial"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"record": {"required": ["kind", "trial_rates"], "properties": {"kind": {"const": "micro"}, "trial_rates": {"const": true}}}}},
+          "then": {"required": ["micro_trial"]}
+        },
+        {
+          "if": {"required": ["micro_trial"]},
+          "then": {
+            "properties": {
+              "conditional": {"const": true},
+              "record": {
+                "required": ["name", "subtype", "kind", "tool", "tool_id", "trial_rates", "rpm", "feed", "stepdown",
+                             "approach_feed", "engage_feed", "step_feed", "departure_feed", "retract_feed"],
+                "properties": {
+                  "kind": {"const": "micro"},
+                  "subtype": {"enum": ["CAVITY_MILL", "ZLEVEL_PROFILE_STEEP"]},
+                  "trial_rates": {"const": true},
+                  "tool": {"$ref": "#/$defs/text"},
+                  "tool_id": {"type": "string", "pattern": "^catalog:[^:]+:[0-9a-f]{64}$"},
+                  "rpm": {"$ref": "#/$defs/positive"},
+                  "feed": {"$ref": "#/$defs/positive"},
+                  "stepdown": {"$ref": "#/$defs/positive"},
+                  "approach_feed": {"$ref": "#/$defs/positive"},
+                  "engage_feed": {"$ref": "#/$defs/positive"},
+                  "step_feed": {"$ref": "#/$defs/positive"},
+                  "departure_feed": {"$ref": "#/$defs/positive"},
+                  "retract_feed": {"$ref": "#/$defs/positive"}
+                },
+                "if": {"properties": {"subtype": {"const": "CAVITY_MILL"}}},
+                "then": {
+                  "required": ["ramp_deg", "stepover"],
+                  "properties": {"ramp_deg": {"const": 1}, "stepover": {"$ref": "#/$defs/positive"}}
+                },
+                "else": {"properties": {"ramp_deg": {"type": "null"}}}
+              }
+            },
+            "if": {"properties": {"micro_trial": {"properties": {"hypothetical": {"const": true}}}}},
+            "then": {
+              "properties": {
+                "assessment": {"properties": {"recommendation": {"type": "null"}}},
+                "record": {"properties": {
+                  "material": {"type": ["string", "null"], "pattern": "^\\s*([Uu][Nn][Kk][Nn][Oo][Ww][Nn]|未知)?\\s*$"},
+                  "hardness_hrc": {"type": "null"},
+                  "hardness_hb": {"type": "null"}
+                }}
+              }
+            },
+            "else": {"properties": {"record": {"required": ["material"], "properties": {"material": {"$ref": "#/$defs/text"}}}}}
+          }
+        }
+      ],
+      "if": {"properties": {"conditional": {"const": true}}},
+      "then": {"properties": {"record": {"required": ["conditional"], "properties": {"conditional": {"const": true}}}}},
+      "else": {"not": {"required": ["candidate_label"]}, "properties": {"record": {"properties": {"conditional": {"const": false}}}}}
+    },
+    "micro_trial": {
+      "type": "object",
+      "description": "保留原请求及其风险，列出单个参考工况与等比试算比例。实际提交给 NX 的候选参数在同项 record 中。hypothetical 表示工件材料未知。",
+      "required": ["hypothetical", "reference_material", "reference_mode", "reference", "sources",
+                   "simulation_only", "production_release", "request", "reference_ratio", "input_errors"],
+      "properties": {
+        "hypothetical": {"type": "boolean"},
+        "reference_material": {"$ref": "#/$defs/text"},
+        "reference_mode": {"enum": ["SLOTTING", "MILLING"]},
+        "reference": {
+          "type": "object",
+          "required": ["code", "rpm", "feed_mm_min", "fz_mm_tooth", "ap_mm", "ae_mm"],
+          "properties": {
+            "code": {"$ref": "#/$defs/text"},
+            "rpm": {"$ref": "#/$defs/positive"},
+            "feed_mm_min": {"$ref": "#/$defs/pair"},
+            "fz_mm_tooth": {"$ref": "#/$defs/positive"},
+            "ap_mm": {"$ref": "#/$defs/positive"},
+            "ae_mm": {"type": ["number", "null"], "exclusiveMinimum": 0}
+          }
+        },
+        "sources": {"$ref": "#/$defs/messages", "minItems": 1},
+        "simulation_only": {"const": true},
+        "production_release": {"const": false},
+        "request": {
+          "type": "object",
+          "required": ["rpm", "feed", "approach_feed", "retract_feed", "stepdown", "stepover", "engage_feed"],
+          "properties": {
+            "rpm": {"$ref": "#/$defs/positive"},
+            "feed": {"$ref": "#/$defs/positive"},
+            "stepdown": {"$ref": "#/$defs/positive"},
+            "stepover": {"$ref": "#/$defs/value"},
+            "approach_feed": {"$ref": "#/$defs/positive"},
+            "engage_feed": {"$ref": "#/$defs/positive"},
+            "retract_feed": {"$ref": "#/$defs/positive"}
+          }
+        },
+        "reference_ratio": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "input_errors": {"$ref": "#/$defs/messages"}
+      },
+      "if": {"properties": {"hypothetical": {"const": true}}},
+      "then": {"properties": {"reference_material": {"const": "S50C"}}}
+    },
+    "value": {
+      "description": "候选值可缺失、待核或越界。非有限浮点量只保留诊断字符串。",
+      "anyOf": [{"type": ["number", "null"]}, {"enum": ["nan", "inf", "-inf"]}]
+    },
+    "record": {
+      "type": "object",
+      "dependentRequired": {"stepover_percent":["profile_depth_mode"]},
+      "dependentSchemas": {
+        "profile_depth_mode": {
+          "description":"NX 2412 轮廓工序的名义设置，UF336 与 DepthPerCut、UF273 与 PercentToolFlatBuilder 相符。切宽和实际切深仍需核对轨迹。",
+          "required":["stepdown","stepover","stepover_percent","stepover_mode","d","radius","kind","builder"],
+          "properties":{
+            "builder":{"const":"VolumeBased25DMillingOperationBuilder"},
+            "kind":{"const":"flat"}, "radius":{"const":0}, "d":{"type":"number","exclusiveMinimum":0},
+            "stepdown":{"type":"number","exclusiveMinimum":0},
+            "stepover":{"type":"number","exclusiveMinimum":0},
+            "stepover_mode":{"const":"3"}, "stepover_percent":{"type":"number","exclusiveMinimum":0},
+            "profile_depth_mode":{"enum":[0,1],"description":"UF7390 和 CutDepths。0 分层，1 按深度斜坡。"}
+          }
+        }
+      },
+      "if": {"anyOf":[{"required":["uf_point_angle_deg"]},{"required":["catalog_face_deg"]},
+                         {"required":["catalog_pilot_deg"]},{"required":["pilot_diameter_mm"]},{"required":["pilot_projection_mm"]}]},
+      "then": {
+        "description": "只限已按目录及 NX 导头构建器复核的台肩沉孔刀。保留原始 UF1016 读数，不折算成标准钻头角度。",
+        "required": ["uf_point_angle_deg","catalog_face_deg","catalog_pilot_deg","pilot_diameter_mm","pilot_projection_mm",
+                     "kind","builder","subtype","tool_id"],
+        "properties": {
+          "kind":{"const":"long"}, "builder":{"const":"HoleDrillingBuilder"},
+          "subtype":{"enum":["DRILLING","BORING_REAMING"]},
+          "tool_id":{"type":"string","pattern":"^catalog:VAPDSCBD(1780|1800|1980|2000):[a-f0-9]{64}$"},
+          "point_angle":{"type":"null"},
+          "uf_point_angle_deg":{"const":0,"description":"UF1016 以度表示的原始值。"},
+          "catalog_face_deg":{"const":180,"description":"目录平肩夹角。由输出的 TLDATA 另行复核。"},
+          "catalog_pilot_deg":{"const":118,"description":"目录导头角。NX 只按导头圆柱包络核验。"},
+          "pilot_diameter_mm":{"enum":[6.5,7.5]},"pilot_projection_mm":{"enum":[1.6,1.8]}
+        }
+      },
+      "description": "使用 mm、度、r/min 和 mm/min。缺项不补默认切削参数。保留未绑定刀具及原始异常值，不能将目录尺寸视为现场实测。",
+      "properties": {
+        "name": {"type": "string"},
+        "subtype": {"type": "string"},
+        "kind": {"type": ["string", "null"]},
+        "tool": {"type": ["string", "null"]},
+        "tool_id": {"type": ["string", "null"]},
+        "material": {"type": ["string", "null"]},
+        "context_material": {"type": ["string", "null"]},
+        "heat_treatment": {"type": ["string", "null"]},
+        "conditional": {"type": "boolean"},
+        "trial_rates": {"type": "boolean"},
+        "d": {"$ref": "#/$defs/value"},
+        "radius": {"$ref": "#/$defs/value"},
+        "fl": {"$ref": "#/$defs/value"},
+        "length": {"$ref": "#/$defs/value"},
+        "flutes": {"$ref": "#/$defs/value"},
+        "point_angle": {"$ref": "#/$defs/value"},
+        "rpm": {"$ref": "#/$defs/value"},
+        "feed": {"$ref": "#/$defs/value"},
+        "approach_feed": {"$ref": "#/$defs/value"},
+        "retract_feed": {"$ref": "#/$defs/value"},
+        "engage_feed": {"$ref": "#/$defs/value"},
+        "step_feed": {"$ref": "#/$defs/value"},
+        "departure_feed": {"$ref": "#/$defs/value"},
+        "traverse_feed": {"$ref": "#/$defs/value"},
+        "depth": {"$ref": "#/$defs/value"},
+        "hole_diameter": {"$ref": "#/$defs/value"},
+        "peck_mm": {"$ref": "#/$defs/value", "description": "每次啄钻的轴向增量，单位 mm。与钻孔终点分开。"},
+        "helix_diameter": {"$ref": "#/$defs/value", "description": "刀心轨道直径，单位 mm，孔径减双侧壁留量和刀径。"},
+        "axial_mode": {"enum": ["AxialDistance", "AxialStepover", "LevelCount"]},
+        "ramp_source": {"type": "string"},
+        "taper_angle_deg": {"$ref": "#/$defs/value"},
+        "chamfer_width_mm": {"$ref": "#/$defs/value"},
+        "stepdown": {"$ref": "#/$defs/value"},
+        "stepover": {"$ref": "#/$defs/value"},
+        "allowance": {"$ref": "#/$defs/value"},
+        "tolerance": {"$ref": "#/$defs/value"},
+        "ramp_deg": {"$ref": "#/$defs/value"},
+        "rpm_max": {"$ref": "#/$defs/value"},
+        "feed_max": {"$ref": "#/$defs/value"},
+        "hardness_hb": {"$ref": "#/$defs/value"},
+        "hardness_hrc": {"$ref": "#/$defs/value"},
+        "stickout": {"$ref": "#/$defs/value"},
+        "reach": {"$ref": "#/$defs/value"},
+        "tool_rpm_max": {"$ref": "#/$defs/value"},
+        "ramp_max": {"$ref": "#/$defs/value"}
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "required": ["errors", "review", "sources", "ranges", "derived", "recommendation", "production_release"],
+      "properties": {
+        "production_release": {"const": false},
+        "errors": {"$ref": "#/$defs/messages"},
+        "review": {"$ref": "#/$defs/messages"},
+        "sources": {"$ref": "#/$defs/messages"},
+        "ranges": {"type": "object", "additionalProperties": {"type": "string"}},
+        "derived": {"type": "object", "additionalProperties": {"type": "number"}},
+        "recommendation": {
+          "description": "厂商参考点仅作对照。参数硬错、工况不明或参考点超出明确上限时保留 null。",
+          "type": ["object", "null"],
+          "required": ["code", "rpm", "feed_mm_min"],
+          "properties": {
+            "code": {"$ref": "#/$defs/text"},
+            "rpm": {"$ref": "#/$defs/positive"},
+            "feed_mm_min": {"$ref": "#/$defs/pair"},
+            "fn_mm_rev": {"$ref": "#/$defs/pair"},
+            "fz_mm_tooth": {"$ref": "#/$defs/positive"},
+            "ap_mm": {"$ref": "#/$defs/positive"},
+            "ae_mm": {"type": ["number", "null"], "exclusiveMinimum": 0}
+          }
+        }
+      },
+      "if": {"properties": {"errors": {"minItems": 1}}},
+      "then": {"properties": {"recommendation": {"type": "null"}}}
+    },
+    "positive": {"type": "number", "exclusiveMinimum": 0},
+    "pair": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/positive"}}
+  }
+}

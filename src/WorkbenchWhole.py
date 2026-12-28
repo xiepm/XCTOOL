@@ -27,15 +27,24 @@ def eligible(plan):
         ('freeform_region','surface','channel_end_wall','inverted_dovetail_slot','dovetail_slot','t_slot','right_angle_v_slot')
         for r in q['items']))
 
-def route(plan):
+def route(plan,*,real_selection=None):
     """Exclude ambiguous template stages only on a unique, measured straight bore.
     Keep the original selection and reasons separately for display and replay.
     """
     import WorkbenchMatch as match,xc_part_process_config as cfg
+    import WorkbenchStrategy as strategy
+    screen=strategy.execution_selection(real_selection)
+    if screen is not None:
+        if not isinstance(screen,strategy.RealSelection):raise ValueError('实刀核对输入无效')
+        screen.verify_plan(plan)
     if not eligible(plan):raise ValueError('整件模式需要已匹配的孔、倒扣或曲面工艺，未决特征请先解决')
     q=plan['process_lookup']
     pending={v['feature_id']:v for v in frame.pending(q)}
     if not pending:return plan
+    if screen is not None:
+        # The only alternate route here substitutes P4 envelope drills and
+        # thread mills. It cannot carry a verified original-table binding.
+        raise ValueError('原表尚有待核工序，禁止改用整件试算刀具')
     out=copy.deepcopy(plan)
     other=match.search(cfg,plan,plan['workbench_binding']['resources'],q.get('context'),recipes=set(pending))
     options={v['feature_id']:v for v in other['items']}
@@ -240,8 +249,9 @@ def verdict(folder,plan,record,receipt):
         return True,'整件副本在当前测点和虚拟装夹下复查通过'
     except Exception as exc:return False,'整件待复核 · '+str(exc)[:170]
 
-def report(folder,plan,record,receipt):
-    import html
+def report(folder,plan,record,receipt,shown=None):
+    import html,WorkbenchLabels as labels,WorkbenchStations as stations
+    directory,display=stations.review_names(shown,record['operations'])
     esc=lambda v:html.escape(str(v))
     ok,title=verdict(folder,plan,record,receipt)
     pending=frame.pending(load(folder/'full_plan.json')['process_lookup'])
@@ -267,6 +277,7 @@ def report(folder,plan,record,receipt):
     body=['<!doctype html><meta charset="utf-8"><title>XC 整件复查</title><style>body{max-width:1050px;margin:42px auto;font:16px/1.7 Microsoft YaHei;color:#173553}table{border-collapse:collapse;width:100%}th,td{padding:7px;border-bottom:1px solid #cedaea;text-align:left}th{background:#eef6fb}b{color:#a53d00}small{font-size:14px}</style>',
           '<small>XC 工作台　/　NX 2412　/　整件试算</small><h1>'+esc(title)+'</h1>',esc(detail),
           '<p>仅限单个模型、测试刀具与虚拟装夹。本报告未验证真实刀具、机床运动或生产放行条件。</p>']
+    body.append(directory)
     if trial_status:
         body.append('<h2>无槽单牙刀与原始牙型</h2>' if plain else '<h2>退刀槽与单牙刀试验</h2>')
         note='试验未完成，查看详细记录。'
@@ -307,12 +318,12 @@ def report(folder,plan,record,receipt):
     body.append('</table><p>各行使用相同测点。原始疑似缺料包含符号螺纹与圆柱毛坯的差异，须复核牙型。缺少复查记录的阶段不计通过。</p>')
     body.append('<h2>工艺与来源</h2><table><tr><th>区域</th><th>工艺</th><th>来源</th><th>计划步骤</th></tr>')
     for v in rest.groups(plan):
-        body.append('<tr><td>'+esc(v['feature_id'])+'</td><td>'+esc(v['name'])+'</td><td>'+esc(v['level'])+'</td><td>'+esc(' → '.join(t['subtype']for t in v['stages']))+'</td></tr>')
+        body.append('<tr><td>'+esc(v['feature_id'])+'</td><td>'+esc(labels.template(v['name']))+'</td><td>'+esc(v['level'])+'</td><td>'+esc(' → '.join(labels.stage_title(t) for t in v['stages']))+'</td></tr>')
     body.append('</table><h2>保存重开与全件回放</h2><table><tr><th>工序</th><th>刀具</th><th>回放</th><th>过切</th><th>刀柄碰撞</th></tr>')
     tools={v['name']:v.get('tool')for v in load(review/'reopen.json')['checks']} if (review/'reopen.json').exists()else {}
     for name in ops:
         c=checks.get(name,{});g=c.get('gouge',{})
-        body.append('<tr>'+''.join('<td>'+esc(t)+'</td>' for t in [name,tools.get(name,'待核'),'通过' if c.get('passed')else '待核',g.get('gouges','—'),g.get('holder_collisions','—')])+'</tr>')
-    body.append('</table><p><a href="status.html">返回副本和原始记录</a></p>')
+        body.append('<tr>'+''.join('<td>'+esc(t)+'</td>' for t in [display.get(name,name),tools.get(name,'待核'),'通过' if c.get('passed')else '待核',g.get('gouges','—'),g.get('holder_collisions','—')])+'</tr>')
+    body.append('</table><p><a href="status.html">返回副本和原始记录</a>　<a href="P4_TEST.prt">原始验证副本</a></p>')
     (folder/'whole_report.html').write_text(''.join(body),'utf8')
     return title+'。'+detail
