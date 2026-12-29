@@ -7,5 +7,8 @@
   "travel_mm": 22.0,
   "min_radius_mm": 5.000000000000001,
   "rear_finish": "D10-精",
-  "rear_finish_id": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f:37:17074"
+  "rear_finish_id": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f:37:17074",
+  "top_finish": "D10-精",
+  "top_finish_id": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f:37:17074",
+  "top_travel_mm": 22.0
 }

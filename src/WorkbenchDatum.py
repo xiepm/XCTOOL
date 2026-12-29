@@ -467,6 +467,7 @@ def _stock_checkpoint(state,read,audit=None):
         checkpoints=entry.channel_checkpoints(state,read,raw)
         channel.stock(state,[json.loads(read('channel_rough/'+filename,None))
                              for filename in ('comparison.json','fine.json')])
+        if job['channel_pair']['allowance']>=1.:channel.verify_reserve(state,read)
         return checkpoints
     # REST_BOSS is mandatory and unique to the unrouted three-view program.
     # Do not let a missing job, a null strategy or a different route skip IPW.

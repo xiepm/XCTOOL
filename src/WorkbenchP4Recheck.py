@@ -1,5 +1,6 @@
 """Independent native full-part check of exported NX CLSF. Never replace source operations or diagnostics."""
 from pathlib import Path
+import WorkbenchMeasure as measure
 import ctypes, hashlib, math, re, traceback
 
 def sha(p):
@@ -157,7 +158,7 @@ def _saved_entry(folder,report,project_shoulders):
                 and record['source_name']==proposal['tool']
                 and proposal['kind']=='flat' and proposal.get('point_angle') is None
                 and record.get('point_angle') is None
-                and all(k in record and record[k]==v for k,v in proposal.items()
+                and all(k in record and measure.matches(k,v,record[k]) for k,v in proposal.items()
                         if k not in ('tool','conditional','point_angle'))
                 and all(native[k]==v for k,v in record.items())
                 and native['depth_basis']['clsf_sha256']==inputs['cleanup.cls']

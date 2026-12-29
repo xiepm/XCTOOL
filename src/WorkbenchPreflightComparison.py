@@ -6,6 +6,7 @@ Agreement of records is not independent CLSF, geometry or machine verification.
 """
 
 import math
+import WorkbenchMeasure as measure
 import re
 
 
@@ -102,10 +103,8 @@ def _changes(plan, actual):
         elif key in _NUMERIC or type(before) in (float, int):
             if not _number(before) or not _number(after):
                 add(key, 'unread')
-            # Only absorb floating-point round trips such as degrees/radians.
-            # These are not machining tolerances or a relaxation of hard limits.
-            elif not (before == after if key in ('flutes', 'thread_starts') else
-                      math.isclose(before, after, rel_tol=1.e-12, abs_tol=1.e-10)):
+            # Compare normalized measurements only. Actual limit errors remain in assessment.
+            elif not measure.field(key, before, after):
                 add(key, 'numeric')
     return result
 

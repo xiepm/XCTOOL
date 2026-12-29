@@ -1,6 +1,8 @@
 """NX 2412 planar non-cutting moves. Never infer active dimensions from legacy UF fields."""
 import math
+import WorkbenchMeasure as measure
 from html import escape
+from WorkbenchProcessLimits import MILL_ENTRY_MAX_DEG
 
 # CAM_Typedefs.hxx, NcmPlanarBuilder and NcmPlanarEngRetBuilder.
 SECTIONS = {
@@ -349,8 +351,9 @@ def verify_closed_helix(data,record,lines):
     item=f[key+'DiameterBuilder']
     value=item['value']
     angle=f[key+'HelicalRampAngleBuilder']['value']
-    if (not _finite(angle) or not 0.<angle<90. or angle!=record['closed_helix_setting']
-            or angle!=record['ramp_deg'] or not _finite(value) or value<=0
+    if (not _finite(angle) or angle<=0. or not measure.at_most(MILL_ENTRY_MAX_DEG,angle,'deg')
+            or not measure.same(record['closed_helix_setting'],angle,'deg')
+            or not measure.same(record['ramp_deg'],angle,'deg') or not _finite(value) or value<=0
             or type(item['intent']) is not int or item['unit'] not in ('mm','%D')
             or PARAM_INTENT.get(item['intent'])!=item['unit']
             or not _finite(record['d']) or record['d']<=0):
@@ -416,6 +419,8 @@ def check(data,record,assessment):
             assessment['errors'].append(title+'坡角缺失或无效')
         elif cap is not None and angle>cap:
             assessment['errors'].append(title+'坡角超过刀具组件允许上限')
+        elif not measure.at_most(MILL_ENTRY_MAX_DEG,angle,'deg'):
+            assessment['errors'].append(title+'坡角超出车间上限 %g°'%MILL_ENTRY_MAX_DEG)
         elif cap is None:
             assessment['review'].append(title+'缺少刀具组件允许坡角')
     for key,v in fields.items():

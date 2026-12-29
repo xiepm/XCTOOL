@@ -359,6 +359,7 @@ def mill(ctx,nx,row,t,a):
             cc._core._geometry_binding(b,'CheckGeometry',ctx['fixtures'])
             if getattr(b.CutParameters,'CheckStock',None):b.CutParameters.CheckStock.InheritanceStatus=False;b.CutParameters.CheckStock.Value=0.
         if planar and slot and slot.get('ring'):ring_entry(b,nx,slot)
+        if planar:cc._planar_mill_ramps(b.NonCuttingBuilder,cam,configure=True)
         cc._core._commit(b)
     if planar:
         xf=uf.So.CreateXformDoubles(part.Tag,nx.UF.So.UpdateOption.DONT_UPDATE,[0.,0.,a['floor']],[1.,0.,0.],[0.,1.,0.],1.)
@@ -368,7 +369,12 @@ def mill(ctx,nx,row,t,a):
     elif shallow:cc._shallow_native_controls(op,uf,True)
     elif a['nx_type']!='FaceMilling':cc._contour_transfer(op,spec,uf,True)
     with cc._core._builder(oc.CreateBuilder(op))as b:
-        if planar:a['boundary_count']=b.PartBoundary.BoundaryList.Length
+        if planar or a['nx_type']=='CavityMilling':
+            cc._planar_mill_ramps(b.NonCuttingBuilder,cam)
+        if planar:
+            a['boundary_count']=b.PartBoundary.BoundaryList.Length
+            if ff and not slot:
+                cc._template_floor_engage(b,nx)
         else:a['cutarea']=cc._core._tags(b.CutAreaGeometry)
         if ctx.get('island_floors'):
             if planar and a['boundary_count']!=1+row['dimensions']['island_count']:

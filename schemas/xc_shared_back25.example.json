@@ -1,0 +1,19 @@
+{
+  "version": "offline-example",
+  "production_release": false,
+  "operations": ["SRC_FRONT", "FINISH_FRONT", "SRC_DR_001_1", "SRC_DR_001_2", "SRC_DR_002_1", "SRC_DR_002_2"],
+  "rows": [],
+  "preflight": {"count": 6, "conditional": 0, "errors": 0, "review": 6, "references": 0},
+  "auxiliary": [],
+  "multiside": {
+    "strategy": "prismatic",
+    "shared_back_axes": [[0,1,0],[1,0,0]],
+    "axes": [[0,0,1],[1,0,0],[0,1,0]],
+    "separate": [],
+    "fixtures": [
+      {"axis":[0,0,1], "support":[0,0,1], "station":1},
+      {"axis":[1,0,0], "support":[0,0,-1], "station":2},
+      {"axis":[0,1,0], "support":[0,0,-1], "station":2}
+    ]
+  }
+}

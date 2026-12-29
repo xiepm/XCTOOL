@@ -1,11 +1,13 @@
 """Plan end milling for opposed inner shoulders from existing NX face adjacency."""
+import WorkbenchMeasure as measure
 import math
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import NamedTuple
-from WorkbenchMachine import Z, BACK
+from WorkbenchMachine import Z, BACK, reachable
 import WorkbenchCatalogCutters as catalog
+import WorkbenchRoughStock as stock_policy
 
 EPS=1.e-6
 META={'SRC_TOP':'顶面找平','WEB_BACK':'背面找平','ROUGH_SIDE':'侧面开粗','FINISH_SIDE':'侧面精修',
@@ -106,6 +108,43 @@ PART='FollowPart'
 PATTERN_UF={PERIPHERY:4,PART:7}
 
 
+def stock_label(layout):
+    amount=layout['allowance']
+    note=' · 薄余量受限，需核对通孔、双肩及精修能力' if amount<1. else ''
+    return ('留 %.3g mm'%amount)+note
+
+
+def _requested(cfg,amount,automatic):
+    """Distinguish an automatic upgrade from an explicit or archived value."""
+    if not stock_policy.valid(amount):return False
+    if automatic:
+        return (cfg.get('automatic') is True and cfg.get('finish_allowance')==.2
+                and amount>=1. and stock_policy.choices(cfg)[0]==amount)
+    return (amount==cfg.get('finish_allowance')
+            and (amount<1. or stock_policy.choices(cfg)[0]==amount))
+
+
+def _reserve_fits(r,job,layout,faces):
+    """An enlarged offset requires a through web, adequate roots and a common support."""
+    cfg=r['config']
+    if (layout['rough_tool'] not in {'D%d-粗'%d for d in WIDE_SIZES}
+            or cfg['setup_binding']['blank'].get('kind')!='auto_block'
+            or not _through_web(job,layout)):
+        return False
+    ctx=r['process_lookup'].get('context')
+    if ctx and not all(reachable(ctx,axis,Z) for axis in axes(layout)[:3]):return False
+    if job.get('fixtures') and not _faced_stock(dict(job,web=layout)):return False
+    # Do not consume an entire ledge or wall at the common shoulder. Proof
+    # of the trimmed root and its remaining material is still required in NX.
+    for root in layout['roots']:
+        wall,floor=faces[root['tag']],faces[root['floor']]
+        n=root['axis']
+        p=root['vertices'][0]
+        if min(p[2]-wall['bounds'][2],extent(floor['bounds'],n)-dot(n,p))<=layout['allowance']+EPS:
+            return False
+    return True
+
+
 def plan(r,job,side):
     if not job.get('shell') or not job.get('large') or len(side)!=1 or job.get('floors'):return
     a=r['analysis']
@@ -126,8 +165,9 @@ def plan(r,job,side):
     stock=r['config']['setup_binding']['blank']['bounds']
     if abs(dot(back,faces[rear[0]]['point'])-extent(a['bounds'],back))>EPS:return
     if extent(stock,back)<=extent(a['bounds'],back)+EPS:return
-    allowance=r['config']['finish_allowance']
-    require(type(allowance) in (int,float) and .05<=allowance<=.5,'腹板开粗余量超出本流程的试算范围')
+    cfg=r['config']
+    allowance=cfg['finish_allowance']
+    require(stock_policy.valid(allowance),'腹板开粗余量应为 1–2 mm，薄余量为 0.05–0.5 mm')
     travel=[stock[5]-faces[roots[0]['floor']]['bounds'][2],extent(stock,n)+extent(stock,back)]
     for root in roots:
         u=root['axis']
@@ -135,13 +175,27 @@ def plan(r,job,side):
     require(all(math.isfinite(q) and q>0 for q in travel),'肩根投影尺寸异常')
     layout=dict(roots=roots,top=top+bevels,rear=rear,side_axis=list(n),rear_axis=list(back),
                 allowance=allowance,travel_mm=travel)
-    layout['rough_tool']=rough_tool(r,job,layout,faces)
-    return layout
+    for amount in stock_policy.choices(cfg):
+        layout['allowance']=amount
+        layout['rough_tool']=rough_tool(r,job,layout,faces)
+        if amount<1.:return layout
+        if _reserve_fits(r,job,layout,faces):
+            if amount!=allowance:layout['automatic_stock']=True
+            return layout
+    raise ValueError('腹板留量不满足 V9 宽粗刀、通孔净径、双肩开口或同装夹条件')
 
 
 def matches(layout,saved):
     """Legacy jobs always used D6. Keep their exact geometric comparison."""
     if not layout or not saved:return False
+    # A prior automatic job used the original 0.2 mm request. It may be
+    # replayed with exactly its old cutter and geometry, never regenerated
+    # as a new larger offset without a fresh preview.
+    if (layout.get('automatic_stock') is True and 'automatic_stock' not in saved
+            and saved.get('allowance')==.2):
+        layout={**layout,'allowance':.2}
+        del layout['automatic_stock']
+    if layout['allowance']>=1. and 'rough_tool' not in saved:return False
     if 'rough_tool' in saved:return layout==saved
     return {k:v for k,v in layout.items() if k!='rough_tool'}==saved
 
@@ -181,14 +235,8 @@ class SideCut(NamedTuple):
         return META[self.name]
 
 
-def _faced_stock(job):
-    """Check eligibility only. side_cuts decides whether to request it.
-
-    No projection of the rear face is used as a substitute blank. NX must
-    consume the preceding operations' actual 3D IPW, including any stock
-    left outside the trimmed rear face. Entry sweep proofs remain per MSYS.
-    """
-    layout=job['web']
+def _through_web(job,layout):
+    """Geometry shared by the pre-station planner and the live IPW trial."""
     if (job.get('strategy')!='prismatic' or job.get('bulk')
             or layout.get('rough_tool') not in {'D%d-粗'%d for d in WIDE_SIZES}
             or len(job.get('large',()))!=1):
@@ -200,7 +248,8 @@ def _faced_stock(job):
     start=dims.get('entry_center_mm') or ()
     end=dims.get('end_center_mm') or ()
     depth=dims.get('depth_mm')
-    if (not FINE<layout['allowance']<=.5 or bore.get('kind')!='radial_through_bore'
+    if (not stock_policy.valid(layout['allowance']) or not FINE<layout['allowance']
+            or bore.get('kind')!='radial_through_bore'
             or dims.get('native_basis')!='nx_axis_and_end_planes'
             or dims.get('access_axis')!=axis or len(bore.get('face_tags',()))!=1
             or dims.get('entry_face_tag') not in (job.get('shell_groups') or {}).get('腹板面',())
@@ -213,6 +262,21 @@ def _faced_stock(job):
     limits=(dot(axis,end),dot(axis,start))
     if not all(math.dist(limits,sorted(dot(axis,p) for p in root['vertices']))<=EPS
                for root in layout['roots']):return False
+    if layout['allowance']>=1.:
+        a,b=layout['roots']
+        width=dot(b['axis'],b['vertices'][0])-dot(b['axis'],a['vertices'][0])
+        diam=dims.get('diameter_mm')
+        if (bore.get('thread_data') or not stock_policy.finite(diam)
+                or min(diam,width)-2*layout['allowance']<3*WIDE_SIZES[0]
+                or min(layout['travel_mm'][2:])<WIDE_SIZES[0]):
+            return False
+    return True
+
+
+def _faced_stock(job):
+    """Require the true prior 3D IPW for a faced trial. No projected replacement."""
+    layout=job['web']
+    if not _through_web(job,layout):return False
     frames=job.get('fixtures') or []
     return (len(frames)==5 and [tuple(f['axis']) for f in frames]==axes(layout)
             and all(type(f.get('station')) is int and f['station']==1 and
@@ -281,6 +345,8 @@ def pattern_trial(pattern):
 
 def side_cuts(job):
     """The candidate and the binder share the same mandatory pair and stock sources."""
+    if job['web']['allowance']>=1.:
+        require(_faced_stock(job),'腹板大余量需要同装夹双肩、通孔和独立宽粗刀')
     pattern=_pattern.get()
     if pattern:
         require(_faced_stock(job) and not _trial.get(),'走刀试算需要同装夹双肩、贯通大孔与已验证宽粗刀')
@@ -307,7 +373,7 @@ def _side_binding(job):
     guards=tuple(f.get('guard_tag') for f in job.get('fixtures',())[:3])
     cuts=job.get('cuts') or {}
     ids=tuple((cuts.get(c.cutter) or {}).get('selected_id') for c in pair)
-    return pair,guards,ids,_faced_stock(job)
+    return pair,guards,ids,_faced_stock(job),job['web'].get('automatic_stock')
 
 
 def run(job,axis,mill,intermediate):
@@ -325,7 +391,7 @@ def run(job,axis,mill,intermediate):
             mill(name,tool,tags=tags)
         return
     binding=_side_binding(job)
-    (rough,finish),_,_,eligible=binding
+    (rough,finish),_,_,eligible,_=binding
     mill(rough.name,rough.cutter,tags=[])
     seen=intermediate()
     require(binding==_side_binding(job),'粗铣后装夹、刀具或粗精加工计划发生变化')
@@ -341,6 +407,9 @@ def _require_side_stock(job,seen):
     # and replay return faces from the two actual rough-stock scans.
     bore=job['large'][0]
     wanted={bore['dimensions']['entry_face_tag'],*bore['face_tags']}
+    if job['web']['allowance']>=1.:
+        for root in job['web']['roots']:
+            wanted.update((root['tag'],root['floor']))
     require(wanted.issubset(seen),'粗铣后未能确认腹板和大通孔的精修余量')
 
 
@@ -356,6 +425,7 @@ class PatternBinding(NamedTuple):
     axis: tuple
     guard: int
     tool_id: str
+    automatic_stock: bool = False
 
 
 def apply(job,name,tool,row,ev):
@@ -381,7 +451,8 @@ def apply(job,name,tool,row,ev):
         if name==ROUGH:
             row['allowance']=ev['rough_allowance_mm']=cut.allowance
             if cut.pattern:
-                row['_web_pattern']=PatternBinding(cut,axis,job['fixtures'][2]['guard_tag'],tool['selected_id'])
+                row['_web_pattern']=PatternBinding(cut,axis,job['fixtures'][2]['guard_tag'],tool['selected_id'],
+                                                   web.get('automatic_stock',False))
         if cut.input_after:row['ipw_rest']=True
     elif name in END.values():row['ipw_rest']=True
     if _root.get() is not None:_root.get().observe(job,name,tool,row,ev)
@@ -404,7 +475,7 @@ def pattern_binding(ctx,row,tool,name,mode):
             and tool['dimensions_mm']['D'] in WIDE_SIZES and tool['dimensions_mm']['R']==0.
             and all(type(cfg.get(k)) in (float,int) and math.isfinite(cfg[k]) and cfg[k]>0 for k in positive)
             and cfg['depth_per_cut']<=1. and 2.4<cfg['stepover']<=4.
-            and cfg.get('finish_allowance')==token.cut.allowance
+            and _requested(cfg,token.cut.allowance,token.automatic_stock)
             and (cfg.get('setup_binding',{}).get('blank') or {}).get('kind')=='auto_block'
             and not any(k in row for k in ('ipw_rest','local_links','rest_min','rest_top',
                 'micro_trial','precision_wall','follow_ledge','closed_helix_deg')),
@@ -524,6 +595,9 @@ def check_chain(state,audit=None):
     regions=[events[c.name].get('region') for c in pair]
     plain=[META[c.name] for c in pair]
     eligible=_faced_stock(job)
+    require(stock_policy.valid(web['allowance']) and (web['allowance']<1. or eligible)
+            and ('automatic_stock' not in web or web['automatic_stock'] is True and web['allowance']==1.),
+            '腹板开粗留量、孔径或同装夹条件不符')
     faced=bool(pair[0].input_after)
     pattern=pair[0].pattern
     if saved:
@@ -547,7 +621,7 @@ def check_chain(state,audit=None):
         import WorkbenchWebLead as lead
         require(eligible and not faced and not pattern,'清根引入与粗精工况冲突')
         lead.check_chain(state,events,rows,None if saved else _root.get())
-    if eligible and not (saved and not faced and regions==plain):
+    if eligible and not (web['allowance']<1. and saved and not faced and regions==plain):
         require(not (faced and pattern) and regions==[c.region for c in _pair(web,faced,pattern)],
                 '腹板毛坯模式与粗精加工的在制品来源不符')
         _check_stock_chain(state,events)
@@ -581,7 +655,7 @@ def check_chain(state,audit=None):
             require(values==[value] and type(values[0]) is int,'腹板毛坯模式不符 '+name)
             require(rec['tool_id']==ev['tool'] and rec['kind']=='flat' and rec['builder']=='CavityMillingBuilder'
                     and rec['ipw_check'] is True and rec['collision_check'] is True
-                    and all(abs(rec[k]-target)<EPS for k in ('allowance','wall_stock','floor_stock')),
+                    and all(measure.same(target,rec[k],'mm') for k in ('allowance','wall_stock','floor_stock')),
                     '腹板铣削参数或原生检查状态异常 '+name)
     return faced
 
@@ -593,7 +667,8 @@ def check_request(job,original,audit):
         return type(v) in (float,int) and math.isfinite(v) and v>0
     require(all(positive(cfg.get(k)) for k in ('depth_per_cut','stepover','spindle_rpm',
                 'cut_feed','approach_feed','retract_feed','finish_allowance'))
-            and cfg['finish_allowance']==job['web']['allowance'],'腹板请求参数或精修留量不符')
+            and _requested(cfg,job['web']['allowance'],job['web'].get('automatic_stock',False)),
+            '腹板请求参数或精修留量不符')
     records=[v for v in audit['operations'] if v['id'] in (ROUGH,FINISH)]
     require([v['id'] for v in records]==[ROUGH,FINISH],'腹板粗精实读顺序不符')
     for cut,row in zip(_pair(job['web']),records,strict=True):
@@ -606,10 +681,14 @@ def check_request(job,original,audit):
                       approach_feed=cfg['approach_feed'],engage_feed=cfg['approach_feed'],
                       retract_feed=cfg['retract_feed'],departure_feed=cfg['retract_feed'],
                       stepdown=min(limit,cfg['depth_per_cut']),stepover=min(limit,cfg['stepover']))
+        if job['web']['allowance']>=1.:
+            require(all(stock_policy.finite(rec.get(k)) and measure.same(cut.allowance,rec[k],'mm')
+                        for k in ('allowance','wall_stock','floor_stock')),
+                    '腹板侧壁或底面余量回读异常 '+cut.name)
         thresholds=[v.get('value') for v in row['native'] if v['id']==355]
         require(rec.get('tool_id')==tool['selected_id'] and rec.get('radius')==0.
                 and positive(rec.get('depth')) and rec['depth']<=job['web']['travel_mm'][1]+.0001
-                and all(positive(rec.get(k)) and abs(rec[k]-v)<EPS for k,v in expected.items())
+                and all(positive(rec.get(k)) and measure.field(k,v,rec[k]) for k,v in expected.items())
                 and thresholds==[0.] and type(thresholds[0]) in (float,int),
                 '腹板刀径、层深、步距、转速、进给、行程或在制品最小厚度不符 '+cut.name)
 

@@ -53,6 +53,20 @@
     "rear_finish_id": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}:[0-9]+:[0-9]+$"
+    },
+    "top_finish": {
+      "enum": [
+        "D8-精",
+        "D10-精"
+      ]
+    },
+    "top_finish_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}:[0-9]+:[0-9]+$"
+    },
+    "top_travel_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
     }
   },
   "dependentRequired": {
@@ -61,6 +75,16 @@
     ],
     "rear_finish_id": [
       "rear_finish"
+    ],
+    "top_finish": [
+      "top_finish_id",
+      "top_travel_mm"
+    ],
+    "top_finish_id": [
+      "top_finish"
+    ],
+    "top_travel_mm": [
+      "top_finish"
     ]
   }
 }

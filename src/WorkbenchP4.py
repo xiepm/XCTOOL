@@ -1,4 +1,5 @@
 """P4 native template binding for XC. Use the installed XC CAM builders and selected library record IDs."""
+import WorkbenchMeasure as measure
 import copy, hashlib, json, math, traceback, time
 from pathlib import Path
 
@@ -621,6 +622,12 @@ def bind(ctx,nx,row,tool,name,mode):
         row=dict(row,closed_helix_deg=1.)
     if 'closed_helix_deg' in row and not opposed:
         if mode!='rough' or row['closed_helix_deg']!=1.:raise ValueError('区域螺旋角设置不符')
+        if row.get('channel_rough'):
+            import WorkbenchRoughStock as reserve
+            if (name!='ROUGH_SIDE' or not row.get('index_links') or row.get('ipw_rest')
+                    or web_pattern is not None or web_lead is not None or spec['stock']!=row['allowance']):
+                raise ValueError('流道开粗螺旋与工序不符')
+            row=dict(row,closed_helix_deg=reserve.channel_helix(spec['stock'],dia,c['depth_per_cut']))
         with cc._core._builder(factory(op)) as b:
             cc._core._value(b.NonCuttingBuilder.EngageClosedAreaBuilder,'HelicalRampAngleBuilder',row['closed_helix_deg'])
             cc._core._commit(b)
@@ -677,7 +684,7 @@ def bind(ctx,nx,row,tool,name,mode):
         uf.Param.SetIntValue(op.Tag,350,transition)
         if name=='REST_BEVEL':
             uf.Param.SetDoubleValue(op.Tag,384,.75)
-            if not abs(uf.Param.AskDoubleValue(op.Tag,384)-.75)<1.e-6:
+            if not measure.same(.75,uf.Param.AskDoubleValue(op.Tag,384),'deg'):
                 raise ValueError('倒角层间斜坡角回读不符')
         if uf.Param.AskIntValue(op.Tag,350)!=transition:raise ValueError('斜面层间连接回读不一致')
     with cc._core._builder(factory(op)) as b:
@@ -685,14 +692,14 @@ def bind(ctx,nx,row,tool,name,mode):
         if proof is not None:
             drive.verify_nominal(b,nx,ctx['tools'][tool['selected_id']],op,proof)
         if 'closed_helix_deg' in row:
-            if not abs(b.NonCuttingBuilder.EngageClosedAreaBuilder.HelicalRampAngleBuilder.Value-row['closed_helix_deg'])<1.e-6:
+            if not measure.same(row['closed_helix_deg'],b.NonCuttingBuilder.EngageClosedAreaBuilder.HelicalRampAngleBuilder.Value,'deg'):
                 raise ValueError('区域螺旋角回读不符 '+name)
         if row.get('micro_trial'):
             import WorkbenchMicroTrial as micro
             micro.verify(b,cam,cc,c,mode)
         if row.get('index_links'):
             _indexed_links(b,cam,row.get('ipw_rest'),limits)
-            entry.apply(b,cam,cc._core,name,read=True)
+            entry.apply(b,cam,cc._core,name,read=True,angle=row.get('closed_helix_deg',1.))
             if web_pattern is not None:
                 _read_web_pattern(b,cam,cc,uf,op,web_pattern,c,spec,limits)
             if web_lead is not None:
@@ -888,6 +895,10 @@ def verify(ctx,ops,nx,folder,stage,state):
         pts=folder/'samples.json'
         if not pts.exists():pts.write_text(json.dumps(sample(part,nx,ctx)),'utf8')
         result['sampled']=len(json.loads(pts.read_bytes()))
+        if stage=='channel_rough':
+            allowance=state['multiside']['channel_pair']['allowance']
+            if allowance>=1.:
+                ctx=dict(ctx,channel_reserve=allowance)
         inspect_stock(folder,ctx,stage,result)
         if any(v.get('helix') for v in result.get('motion',{}).get('operations',{}).values()):
             import WorkbenchP4Thread as tm
@@ -903,7 +914,11 @@ def inspect_stock(folder,ctx,stage,result):
     mesh=folder/stage/'final_ipw.json'
     worker=Path(__file__).with_name('WorkbenchP4Probe.py')
     if not worker.is_file():raise FileNotFoundError('缺少材料去除采样脚本 '+str(worker))
-    completed=subprocess.run([str(exe),str(worker),str(mesh),str(folder/'samples.json'),str(scale)]+(['fine'] if ctx.get('planar_probe') else []),
+    flags=['fine'] if ctx.get('planar_probe') else []
+    if stage=='channel_rough' and 'channel_reserve' in ctx:
+        if not flags:raise ValueError('流道留量验证需要双档检查')
+        flags.extend(['reserve',str(ctx['channel_reserve'])])
+    completed=subprocess.run([str(exe),str(worker),str(mesh),str(folder/'samples.json'),str(scale)]+flags,
         cwd=folder,env={**os.environ,'PYTHONHOME':'','PYTHONPATH':'','OMP_NUM_THREADS':'2','VTK_SMP_MAX_THREADS':'2'},
         creationflags=0x08000000,capture_output=True,timeout=180)
     if completed.returncode:raise RuntimeError(completed.stderr.decode('utf8','replace')[-800:])

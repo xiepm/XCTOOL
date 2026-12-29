@@ -108,8 +108,14 @@ if __name__=='__main__':
     mesh=Path(sys.argv[1])
     result=inspect(mesh,Path(sys.argv[2]),float(sys.argv[3]))
     mesh.with_name('comparison.json').write_text(json.dumps(result),'utf8')
-    if sys.argv[4:]==['fine']:
+    if sys.argv[4:5]==['fine']:
         import WorkbenchRecut as recut
         second=inspect(mesh,Path(sys.argv[2]),recut.FINE)
         mesh.with_name('fine.json').write_text(json.dumps(second),'utf8')
+        if sys.argv[5:6]==['reserve']:
+            target=float(sys.argv[6])
+            if not 1.<=target<=2.:raise ValueError('invalid channel reserve')
+            for suffix,offset in (('inner',target-recut.FINE),('outer',target+recut.FINE)):
+                measured=inspect(mesh,Path(sys.argv[2]),offset)
+                mesh.with_name('reserve_'+suffix+'.json').write_text(json.dumps(measured),'utf8')
     print({k:v for k,v in result.items() if k!='faces'})

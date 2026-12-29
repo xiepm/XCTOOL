@@ -5,6 +5,12 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["roots", "top", "rear", "side_axis", "rear_axis", "allowance", "travel_mm"],
+  "allOf": [
+    {"if": {"properties": {"allowance": {"minimum": 1}}},
+     "then": {"required": ["rough_tool"], "properties": {"rough_tool": {"const": "D12-粗"}}}},
+    {"if": {"required": ["automatic_stock"]},
+     "then": {"properties": {"allowance": {"const": 1}}}}
+  ],
   "$defs": {
     "tag": {"type": "integer", "minimum": 1},
     "tags": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/tag"}},
@@ -29,7 +35,8 @@
     "rear": {"allOf": [{"$ref": "#/$defs/tags"}, {"maxItems": 1}]},
     "side_axis": {"$ref": "#/$defs/axis"},
     "rear_axis": {"$ref": "#/$defs/axis"},
-    "allowance": {"type": "number", "minimum": 0.05, "maximum": 0.5},
+    "allowance": {"type": "number", "anyOf": [{"minimum": 0.05, "maximum": 0.5}, {"minimum": 1, "maximum": 2}]},
+    "automatic_stock": {"const": true, "description": "The automatic 0.2 mm request was upgraded to 1 mm after V9, web, bore and pass-depth checks."},
     "rough_tool": {"enum": ["D6-粗", "D12-粗"], "description": "V9 side roughing role. Legacy records without the field require D6-粗."},
     "travel_mm": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "exclusiveMinimum": 0}}
   }

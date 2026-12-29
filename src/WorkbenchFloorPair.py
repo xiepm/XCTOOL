@@ -1,5 +1,7 @@
 """V9 D6 rough and finish split on indexed, top-access pocket floors only."""
+import WorkbenchMeasure as measure
 import math
+import WorkbenchRoughStock as stock_policy
 
 import WorkbenchCatalogCutters as catalog
 from WorkbenchMachine import Z
@@ -33,7 +35,7 @@ def plan(r, job, mills):
     allowance = cfg['finish_allowance']
     limits = (allowance, cfg['depth_per_cut'], cfg['stepover'])
     require(all(type(x) in (float, int) and math.isfinite(x) and x > 0 for x in limits)
-            and .05 <= allowance <= .5, '正面粗精分刀留量、步距或层深异常')
+            and stock_policy.valid(allowance), '正面粗精分刀留量、步距或层深异常')
     selected = []
     for name in ('D6-粗', 'D6-精'):
         matches = [t for t in mills if t['name'] == name]
@@ -52,6 +54,7 @@ def plan(r, job, mills):
     faces = {f['tag']: f for f in a['faces']}
     diameter = rough['dimensions_mm']['D']
     roots = []
+    possible = list(stock_policy.choices(cfg))
     for item in job['items']:
         if item['kind'] not in ix.FLOORS:
             continue
@@ -61,13 +64,17 @@ def plan(r, job, mills):
         radius = d.get('inner_radius_mm')
         require(seeds and set(seeds) <= set(item['face_tags']) and
                 all(faces[n]['uf_type'] == 22 and math.dist(faces[n]['normal'], Z) < 1.e-6 for n in seeds)
-                and all(math.isfinite(x) and x >= 1.5*diameter+2*allowance for x in span)
-                and (radius is None or (math.isfinite(radius) and radius >= diameter/2+allowance)),
+                and all(math.isfinite(x) for x in span) and (radius is None or math.isfinite(radius)),
                 '型腔开口、圆角或底面不支持 D6 粗精分刀')
+        possible = [v for v in possible if min(span) >= 1.5*diameter+2*v
+                    and (radius is None or radius >= diameter/2+v)
+                    and (v < 1. or (radius is not None and radius > diameter/2+v+1.e-5
+                         and all(dims[5]-faces[n]['bounds'][5] > v+1.e-5 for n in seeds)))]
+        require(possible, '型腔宽度、内圆角或深度不支持请求的开粗留量')
         roots.extend(seeds)
     require(len(set(roots)) == len(roots) and sorted(roots) == sorted(job['floors']),
             '正面型腔底面归属有歧义')
-    _, bulk = ix.removal_plan(faces, dict(job, rear_faces=[]), [rough], cfg, a['bounds'])
+    _, bulk = ix.removal_plan(faces, dict(job, rear_faces=[]), [rough], dict(cfg, finish_allowance=possible[0], automatic=False), a['bounds'])
     # The indexed prismatic branch uses the ordinary .4D clamps. Its current
     # feed set and entry parameters must not inherit the opposed timing trial.
     bulk.update(stepdown=min(cfg['depth_per_cut'], .4*diameter))
@@ -101,7 +108,7 @@ def check_chain(state):
     guard = front['guard_tag']
     bulk = job['bulk']
     require(active(job) and eligible(job) and names[:2] == ['SRC_FRONT', 'FINISH_FRONT']
-            and state['original_operations'] == ['SRC_FRONT'] and .05 <= bulk['allowance'] <= .5
+            and state['original_operations'] == ['SRC_FRONT'] and stock_policy.valid(bulk['allowance'])
             and guard and tuple(front['axis']) == Z == tuple(front['support']) and front['station'] == 1
             and job['initial_faces'] and set(job['initial_faces']).intersection(
                 t for v in job['items'] if set(v['face_tags']).intersection(job['floors']) for t in v['face_tags']),
@@ -139,7 +146,7 @@ def replay(state, read, audit):
         require(len(modes) == 1 and type(modes[0]) is int and modes[0] == int(key == 'FINISH_FRONT')
                 and rec['builder'] == 'CavityMillingBuilder' and rec['kind'] == 'flat'
                 and rec['tool_id'] == step['tool'] and rec['ipw_check'] is True
-                and all(abs(rec[k]-expected) < 1.e-6 for k in ('allowance', 'floor_stock', 'wall_stock')),
+                and all(measure.same(expected,rec[k],'mm') for k in ('allowance', 'floor_stock', 'wall_stock')),
                 '正面粗精加工的原生余量、刀具或毛坯模式不符 '+key)
     stage = state['floor_finish']
     mesh = stage['mesh']['file_sha256']

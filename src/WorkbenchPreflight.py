@@ -662,6 +662,9 @@ def _mill(name,tool,mode,job,cfg,feature,cache):
             ap=min(ap,d*ratio)
         if _number(ae) and name not in ('REST_MARK','REST_SHARP'):
             ae=min(ae,d*(.5 if bulk else .4))
+    if name=='ROUGH_SIDE' and job.get('channel_pair'):
+        from WorkbenchRoughStock import channel_helix
+        row['ramp_deg']=channel_helix(row['allowance'],d,ap)
     row.update(stepdown=ap,stepover=ae)
     return row
 
@@ -745,6 +748,8 @@ def candidate_rows(preview,pre,occupied=()):
                 prefix={'AxialDistance':'每圈下降 %g mm','AxialStepover':'层距上限 %g mm'}.get(r.get('axial_mode'),'ap %g')
                 desc.append(prefix%r['stepdown'])
             if r.get('stepover') is not None:desc.append('ae %g'%r['stepover'])
+            if entry.get('mill_mode') and r.get('allowance') is not None:
+                desc.append('留量 %g mm'%r['allowance'])
             if r.get('ramp_deg') is not None:desc.append('螺旋角 %g°'%r['ramp_deg'])
             if entry.get('feature_id'):desc.append(entry['feature_id'])
             if entry.get('mill_mode')=='bore':

@@ -787,6 +787,7 @@ def execute(part,nx,r,folder,state,job):
                     flush()
                     both=regions.scans(folder,state,'channel_rough',ctx)
                     proof.stock(state,both)
+                    proof.verify_reserve(state,lambda name,_:(folder/name).read_bytes())
                     require(all(rest.valid(e) for e in source_entries(state)), '流道侧面开粗前缀存在未核工序')
                     return {int(t)for v in both for t,x in v['faces'].items()if x['stock']}
                 state['original_operations']=list(state['operations'])

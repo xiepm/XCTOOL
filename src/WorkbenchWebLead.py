@@ -171,7 +171,8 @@ def binding(ctx,row,tool,name,mode):
             and all(type(cfg[k]) in (int,float) and math.isfinite(cfg[k]) and cfg[k]>0 for k in
                     ('spindle_rpm','cut_feed','approach_feed','retract_feed','depth_per_cut','stepover','tolerance'))
             and cfg['depth_per_cut']<=1. and cfg['stepover']<=4. and cfg['tolerance']<=.001
-            and cfg['finish_allowance']==job['web']['allowance'],'刀具、进退刀参数、保留面或检查体改变')
+            and web._requested(cfg,job['web']['allowance'],job['web'].get('automatic_stock',False)),
+            '刀具、进退刀参数、保留面或检查体改变')
     _stock(job)
     _prefix(job,active.events[:-1],req.guard)
     require([req.tag]==_order(job)[len(active.events)-1][3],'清根面已改变')

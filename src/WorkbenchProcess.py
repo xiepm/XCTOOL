@@ -742,9 +742,17 @@ def snapshot(part,nx,op,uf,cache,state,plan,entry):
         if isinstance(segment,dict):
             for k,source in [('depth','depth'),('hole_diameter','diameter'),('pitch','pitch')]:
                 if isinstance(segment.get(source),(int,float)):r[k]=segment[source]
-        if 'CAVITY' in r['subtype'].upper() and r.get('closed_helix_setting') and r.get('closed_helix_setting')==r.get('closed_ramp_setting'):
-            r['ramp_deg']=r['closed_helix_setting']
-            r['ramp_source']='型腔封闭区进刀设置'
+        if 'CAVITY' in r['subtype'].upper() or r['builder']=='PlanarMillingBuilder':
+            # An inactive NX field can retain a different template value.
+            # Bind the selected driver rather than inferring it from equality.
+            mode=(controls or {}).get('fields',{}).get('EngageClosedAreaBuilder.EngRetType')
+            driver={3:'closed_helix_setting',4:'closed_ramp_setting',5:'closed_ramp_setting'}.get(mode)
+            if driver and r.get(driver) is not None:
+                r['ramp_deg']=r[driver]
+                r['ramp_source']='封闭区进刀设置 · '+ncm.MODES[mode]
+            elif mode is None and r.get('closed_helix_setting') and r.get('closed_helix_setting')==r.get('closed_ramp_setting'):
+                r['ramp_deg']=r['closed_helix_setting']
+                r['ramp_source']='闭区备选坡角一致，实际方式待核'
     except Exception as ex:
         if d12:raise ValueError('D12 工序回读不完整 '+key+' '+str(ex)) from ex
         warnings.append('构建器回读不完整 '+str(ex)[:120])

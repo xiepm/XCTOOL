@@ -1,6 +1,11 @@
 """Offline, read-only review of one metric NX operation. See docs/PARAMETER_SOURCES.md."""
 import math
+import WorkbenchMeasure as measure
 import re
+
+# Shop constraint for milling entry. A qualified smaller setting or a
+# stricter assembly rating must not be raised to reach the normal target.
+MILL_ENTRY_MAX_DEG = 2.
 
 _RANGES = {
     'd': '刃径 D > 0 mm', 'radius': '刀尖半径 0 至 D/2 mm',
@@ -14,7 +19,7 @@ _RANGES = {
     'allowance': '余量 mm，负值需设计依据，精加工按图纸复核',
     'tolerance': '刀路公差 > 0 mm，需在尺寸与表面误差预算内',
     'depth': '加工深度 > 0 mm，按有效长、毛坯和夹持复核',
-    'ramp_deg': '坡角 0 至 90°，直插须另证，允许坡角按刀型',
+    'ramp_deg': '铣削下刀目标 1–2°，受实刀更严上限约束。直插须另证',
     'pitch': '螺距 > 0 mm，攻丝每转进给等于导程',
     'helix_diameter': '刀心轨道直径 > 0 mm，非成孔直径',
     'vc_m_min': '名义圆周速度 m/min，按有效直径、材料及刀型',
@@ -169,7 +174,7 @@ def _geometry(nums, tool, errors):
     expected = dict(d=dims['D'], fl=dims['FL'], length=dims['L'], flutes=tool['teeth'],
                     radius=dims.get('R'), point_angle=tool.get('point_angle'))
     for key, value in expected.items():
-        if value is not None and key in nums and abs(nums[key]-value)>1.e-6:
+        if value is not None and key in nums and not measure.field(key,value,nums[key]):
             errors.append('实读刀具 %s 与目录 %s 不符'%(key,tool['catalog_code']))
 
 
@@ -469,6 +474,10 @@ def assess(record):
         review.append('未提供完整机床转速及进给上限')
     ramp = nums.get('ramp_deg')
     if ramp is not None:
+        # Axial drilling and the lead of a thread do not describe a milling
+        # entry. Dormant NCM values are kept in separate *_setting fields.
+        if not (drill or thread) and ramp < 90 and not measure.at_most(MILL_ENTRY_MAX_DEG,ramp,'deg'):
+            errors.append('铣削下刀坡角超出车间上限 %g°'%MILL_ENTRY_MAX_DEG)
         if ramp>90:
             errors.append('进刀角超出 0–90°')
         elif ramp==90:

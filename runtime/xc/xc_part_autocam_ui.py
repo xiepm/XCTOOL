@@ -223,7 +223,7 @@ NUMBERS = {
     "doubleCutFeed": ("cut_feed", "进给 (mm/min)", 600.0),
     "doubleDepthPerCut": ("depth_per_cut", "切削深度 / 层深 (mm)", 1.0),
     "doubleStepover": ("stepover", "步进 / 横向步距 (mm)", 4.0),
-    "doubleFinishAllowance": ("finish_allowance", "粗加工侧面及底面余量 (mm)", 0.2),
+    "doubleFinishAllowance": ("finish_allowance", "基础留量 mm（自动分刀 0.2 按区域选量）", 0.2),
     "doubleFluteLength": ("flute_length", "刃长 (mm)", 40.0),
     "doubleToolLength": ("tool_length", "刀具总长 (mm)", 80.0),
     "doubleClearance": ("clearance", "毛坯顶以上安全距离 (mm)", 10.0),

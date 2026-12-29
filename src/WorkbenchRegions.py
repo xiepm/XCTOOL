@@ -243,6 +243,58 @@ def regional_blind_mill(plan,item,faces):
         return False
 
 
+def _front_indexes(r,axes,reliefs,faces):
+    """Finish independent inclined bores before removing the first backing.
+
+    Preserve original feature numbers and order within each group. A side
+    pocket, shared bore, or unproven entrance keeps the stock order intact.
+    This compares removal regions only. NX still checks the actual paths.
+    """
+    import WorkbenchIndexed as indexed
+    import WorkbenchMachine as machine
+    lookup=r['process_lookup']
+    if reliefs or len(axes)<3 or 'machine' not in lookup.get('context',{}):return axes
+    front=[a for a in axes if support_for(lookup,a)==Z]
+    sides=[a for a in axes if a not in front]
+    if not sides or front+sides==axes or any(a not in machine.SIDES for a in sides):return axes
+    if any(not machine.reachable(lookup['context'],a) for a in front):return axes
+    items=[v for v in lookup['items'] if v['kind'] in ('inclined_through_bore','radial_through_bore')]
+    if not items or indexed.has_setup_links(r,lookup,*lookup['items']):return axes
+    try:
+        bounds=r['analysis']['bounds']
+        indexed.verify_entrances(r,items)
+        regions={a:[] for a in axes[1:]}
+        for item in items:
+            d=item['dimensions']
+            a=machine.direction(d['access_axis'])
+            if (item.get('thread_data') or d.get('crossing_face_tags') or d.get('bottom_face_tags') or
+                    d.get('native_basis')!='nx_axis_and_end_planes' or d.get('native_types')!=['STEP1HOLE'] or
+                    len(item['face_tags'])!=1 or d.get('seed_face_tags')!=item['face_tags']):return axes
+            # Both mouths must be on original exterior planes. No relief,
+            # step, or pocket has to open the path to the inclined bore.
+            normal=Z if a in front else a
+            index=next(i for i,x in enumerate(normal) if x)
+            start,end=d['entry_center_mm'],d['end_center_mm']
+            for t,p,n in ((d['entry_face_tag'],start,normal),
+                          (d['exit_face_tag'],end,tuple(-x for x in normal))):
+                if (tuple(faces[t]['normal'])!=n or
+                        abs(p[index]-bounds[index+(3 if n[index]>0 else 0)])>1.e-5):return axes
+            # Include the axial overhang of the two full elliptical rims.
+            margin=.5*(d['diameter_mm']+d['nx_envelope_mm']-d['depth_mm'])
+            if not math.isfinite(margin) or margin<=0.:return axes
+            regions[a].append([(min(x,y)-margin,max(x,y)+margin) for x,y in zip(start,end,strict=True)])
+        if not all(regions.values()):return axes
+        for a in front[1:]:
+            for b in sides:
+                if axes.index(a)<axes.index(b):continue
+                for u in regions[a]:
+                    for v in regions[b]:
+                        if not any(x[1]+1.e-5<y[0] or y[1]+1.e-5<x[0] for x,y in zip(u,v)):return axes
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError,ArithmeticError):
+        return axes
+    return front+sides
+
+
 def plan(r):
     """Restrict to known executable chains. Keep protected or ambiguous features on review."""
     lookup=r.get('process_lookup') or {}
@@ -346,7 +398,9 @@ def plan(r):
         slots.append(dict(feature_id=item['feature_id'],axis=Z,center=start,end_center=end,diameter=width))
     import WorkbenchMachine as machine
     ctx=r['process_lookup'].get('context',{})
-    if 'machine' in ctx and not all(machine.permitted(ctx,u) for u in axes):return
+    if 'machine' in ctx and not all(machine.permitted(ctx,u) and
+            machine.approach(ctx,u,support_for(lookup,u),manual=True).state=='reachable' for u in axes):return
+    axes=_front_indexes(r,axes,reliefs,faces)
     return dict(axes=axes,walls=walls,top=top,rough=rough,finish=finish,slots=slots,
                 reliefs=reliefs,surfaces=surfaces,ball=surface_mill(library,height) if surfaces else None)
 

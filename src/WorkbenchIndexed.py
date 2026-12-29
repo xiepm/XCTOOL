@@ -6,6 +6,7 @@ import WorkbenchCatalogCutters as catalog
 import WorkbenchP4 as p4
 import WorkbenchLabels as labels
 import WorkbenchFloorPair as floor_pair
+import WorkbenchRoughStock as stock_policy
 import WorkbenchWeb as web
 import WorkbenchChannel as channel_pair
 from WorkbenchStations import direction
@@ -17,16 +18,40 @@ DRILLS={'through_bore','radial_through_bore','cone_bottom_bore'}
 def require(test,text):
     if not test:raise ValueError(text)
 
-def placements(context,axes,separate=(),*,ordered=False):
+def _ordered_supports(context,frames):
+    """Minimize physical visits without moving a single stock-dependent step.
+
+    A horizontal index can sometimes use either datum after an intervening
+    side mount. Look ahead before returning to the first datum. Only reuse
+    a support already opened by the original plan. Equal costs preserve it.
+    """
+    opened=[]
+    paths={None:(0,0,())}
+    for f in frames:
+        axis,plate=f['axis'],f['support']
+        if plate not in opened:opened.append(plate)
+        choices=[plate]
+        if plate in (Z,BACK) and axis!=plate and axis[2]==0.:
+            choices.extend(k for k in opened if k!=plate and machine.reachable(context,axis,k))
+        paths={p:min((count+(p!=last),changes+(p!=plate),route+(p,))
+                     for last,(count,changes,route) in paths.items()) for p in choices}
+    return min(paths.values())[2]
+
+
+def placements(context,axes,separate=(),*,ordered=False,shared_back_axes=()):
     machine.settings(context)
     # JSON turns tuples into lists. Preserve forced remounts on reload, with
     # exactly the same axis identities and no new angular tolerance.
     try:
         axes=[direction(a) for a in axes]
         separate=[direction(a) for a in separate]
+        back=[direction(a) for a in shared_back_axes]
     except (TypeError,ValueError):return
     if (type(ordered) is not bool or not axes or axes[0]!=Z or len(set(separate))!=len(separate) or
             not set(separate).issubset(axes) or any(v not in (*machine.SIDES,BACK) for v in separate)):return
+    if back and (ordered or len(back)<2 or back!=sorted(set(back)) or
+                 not set(back)<=set(axes).intersection(machine.SIDES) or set(back).intersection(separate) or
+                 not all(machine.reachable(context,a,Z) and machine.reachable(context,a,BACK) for a in back)):return
     frames=[]
     supports=[]
     for v in axes:
@@ -37,7 +62,10 @@ def placements(context,axes,separate=(),*,ordered=False):
         if ordered and frames:
             reuse=[frames[-1]['support'],*supports]
         plate=None if v in separate else next((k for k in reuse if machine.reachable(context,v,k)),None)
-        if plate is None:
+        if v in back:
+            plate=BACK
+            if plate not in supports:supports.append(plate)
+        elif plate is None:
             # Only a cardinal side has a dedicated remount in this route.
             # A nearly axial vector is still a tilt, never a manual setup.
             plate=v if v in (Z,*machine.SIDES) else BACK
@@ -50,7 +78,8 @@ def placements(context,axes,separate=(),*,ordered=False):
         # use of a support. Returning to that support is a fresh setup.
         previous=None
         station=0
-        for f in frames:
+        for f,plate in zip(frames,_ordered_supports(context,frames)):
+            f['support']=plate
             if f['support']!=previous:
                 station+=1
                 previous=f['support']
@@ -73,6 +102,9 @@ def _visits(job):
             '缺少装夹支承记录')
     axes=job.get('axes') if job.get('strategy') or 'axes' in job else [f.get('axis') for f in fixtures]
     require(isinstance(axes,(list,tuple)) and len(axes)==len(fixtures),'缺少装夹方向')
+    shared=job.get('shared_back_axes',[])
+    require(isinstance(shared,list),'共用反面支承方向无效')
+    back={direction(v) for v in shared}
     rows=[]
     captions=set()
     previous=None
@@ -101,6 +133,9 @@ def _visits(job):
         angle=math.degrees(math.atan2(math.hypot(*axis[:2]),abs(axis[2]))) if axis!=plate else 0.
         title='第 %d 次装夹 · %s · 支承 %s · 刀轴 %s · 相对倾角 %.6g°'%(
             visit,action,axis_label(plate),axis_label(axis),angle)
+        if axis in back:
+            require(plate==BACK,'共用反面支承与计划不符')
+            title+=' · 首装包络余隙不足，%d 个方向共用反面支承，孔口不变'%len(back)
         rows.append((axis,plate,visit,title))
     return rows
 
@@ -122,7 +157,10 @@ def verify_layout(context,job):
     if ordered:
         try:axes=web.axes(job['web'])
         except (KeyError,TypeError,IndexError) as exc:raise ValueError('肩根工序方向缺失') from exc
-    expected=placements(context,axes,job.get('separate',()),ordered=ordered)
+    shared=job.get('shared_back_axes',())
+    if 'shared_back_axes' in job:
+        require(isinstance(shared,list) and shared and _independent_sides(job,axes),'共用反面支承需独立侧向通孔')
+    expected=placements(context,axes,job.get('separate',()),ordered=ordered,shared_back_axes=shared)
     require(expected and len(expected)==len(visits),'装夹方案变化')
     for (axis,plate,visit,_),want in zip(visits,expected):
         require((axis,plate,visit)==(want['axis'],want['support'],want['station']),
@@ -360,10 +398,23 @@ def verify_plan(plan,job,*,for_generation=False):
             side=frames[direction(job['side'])]
             require(end in frames and frames[end]['support']==end and frames[end]['station']>side['station']
                     and end in {direction(v) for v in job['separate']},'端孔需在流道侧面精修后独立装夹')
-    if _check_mcs(plan,job,for_generation) or 'nx_feature_recognition' in plan:
+    shared='shared_back_axes' in job
+    if _check_mcs(plan,job,for_generation or shared) or 'nx_feature_recognition' in plan:
         require(not (plan.get('nx_feature_recognition') or {}).get('threads'),'多面孔螺纹条件变化')
         verify_entrances(plan,(v for group in ('holes','large','flat') for v in job.get(group,())),
                          opposed_ports=job['large'] if job.get('strategy')=='opposed' else ())
+    if shared:
+        # Rebuild the first-support obstruction and all candidate clearances
+        # from the current catalog. Don't recurse into verification of fixtures.
+        bare={k:v for k,v in job.items() if k not in ('fixtures','shared_back_axes')}
+        holes=hole_jobs(plan,bare,{f['tag']:f for f in plan['analysis']['faces']})
+        ctx=lookup['context']
+        front=placements(ctx,job['axes'])
+        blocked=_obstructed(front,holes,plan['analysis']['bounds'])
+        back=_shared_back(plan,bare,front,holes,blocked)
+        require(back==[direction(a) for a in job['shared_back_axes']] and
+                blocked-set(back)=={direction(a) for a in job['separate']} and
+                not _obstructed(expected,holes,plan['analysis']['bounds']),'共用反面支承或刀具余隙已变化')
     return expected
 
 
@@ -555,8 +606,7 @@ def removal_plan(faces,job,mills,cfg,bounds):
     accessibility. Workpiece checking and the actual intermediate IPW decide
     which areas need a further cut. X/Y spans only bound available width.
     """
-    reserve=float(cfg['finish_allowance'])
-    require(.05<=reserve<=.5,'双面留量超出已验证试算范围，需复核')
+    amounts=stock_policy.choices(cfg)
     sx,sy,h=[bounds[i+3]-bounds[i] for i in range(3)]
     reach=h+cfg['stock_top']
     zones=[(max(sx,sy),min(sx,sy),cfg['stock_top'])]
@@ -566,23 +616,31 @@ def removal_plan(faces,job,mills,cfg,bounds):
         depth=bounds[5]-box[2] if tag in job['floors'] else box[2]-bounds[2]
         if min(width,length,depth)>0:zones.append((length,width,depth))
     options=[]
-    for d in (6,8,10):
-        picks=[t for t in mills if t['sourcekind']=='flat' and t['name']=='D%d-粗'%d
-               and t['selected_id'].startswith(catalog.V9+':')
-               and abs(t['dimensions_mm']['D']-d)<1.e-6 and t['dimensions_mm']['R']==0
-               and reach<=t['dimensions_mm']['FL']<=t['dimensions_mm']['L']]
-        if len(picks)!=1:continue
-        # Reserve an extra radial lead on closed floors. Avoid forcing a large
-        # bulk cutter into a narrow feature simply to save passes on the top.
-        if any(width<1.5*d+2*reserve for _,width,_ in zones[1:1+len(job['floors'])]):continue
-        step=min(float(cfg['stepover']),d*.5)
-        require(step>0,'开粗步距无效')
-        ap=d*.5
-        length=sum((l+d)*max(1,math.ceil((w-d)/step)+1)*math.ceil(depth/ap)
-                   for l,w,depth in zones if depth>0)
-        options.append((length,d,picks[0],ap))
+    for reserve in amounts:
+        # Don't increase stock on a shallow relief or on a top-only skim.
+        if reserve>=1. and (len(zones)==1 or any(depth<=reserve+1.e-5 for _,_,depth in zones[1:])):
+            continue
+        for d in (6,8,10):
+            picks=[t for t in mills if t['sourcekind']=='flat' and t['name']=='D%d-粗'%d
+                   and t['selected_id'].startswith(catalog.V9+':')
+                   and abs(t['dimensions_mm']['D']-d)<1.e-6 and t['dimensions_mm']['R']==0
+                   and reach<=t['dimensions_mm']['FL']<=t['dimensions_mm']['L']]
+            if len(picks)!=1:continue
+            # Reserve an extra radial lead on closed floors. Avoid forcing a large
+            # bulk cutter into a narrow feature simply to save passes on the top.
+            if any(width<1.5*d+2*reserve for _,width,_ in zones[1:1+len(job['floors'])]):continue
+            require(stock_policy.finite(cfg['stepover']),'开粗步距无效')
+            step=min(cfg['stepover'],d*.5)
+            require(step>0,'开粗步距无效')
+            ap=cfg.get('depth_per_cut',d*.5)
+            require(stock_policy.finite(ap) and ap>0,'开粗层深无效')
+            ap=min(ap,d*.5)
+            length=sum((l+d)*max(1,math.ceil((w-d)/step)+1)*math.ceil(depth/ap)
+                       for l,w,depth in zones if depth>0)
+            options.append((length,d,picks[0],ap))
+        if options:break
     require(options,'没有符合开粗范围和刃长的刀具')
-    distance,_,tool,ap=min(options)
+    distance,_,tool,ap=min(options,key=lambda v:(v[0],-v[1]))
     return tool,dict(rough=tool['name'],finish='D6-精',allowance=reserve,stepdown=ap,
                      estimates_mm={t['name']:round(cost,3) for cost,_,t,_ in options})
 
@@ -739,6 +797,75 @@ def _obstructed(frames,holes,bounds):
     return blocked
 
 
+def has_setup_links(*rows):
+    """An explicit precedence constraint always takes priority over grouping."""
+    return any(part.get(key) for row in rows
+               for part in (row,row.get('dimensions') or {},*(row.get('stages') or ()))
+               if isinstance(part,dict) for key in ('depends_on','dependencies','predecessors'))
+
+
+def _independent_sides(job,axes):
+    """Only the plain prismatic route has no milling or stock link between sides."""
+    if (not floor_pair.eligible(job) or 'web' in job or 'channel_pair' in job or not job.get('items') or
+            not job.get('holes') or has_setup_links(job,*job['items'],*job['holes']) or
+            any(v.get('kind') not in FLOORS|DRILLS or v.get('thread_data') for v in job['items'])):
+        return False
+    sides=set()
+    for h in job['holes']:
+        d=h['dimensions']
+        a=direction(d.get('access_axis',Z))
+        if a==Z and h['kind'] in ('through_bore','cone_bottom_bore'):continue
+        if (a not in machine.SIDES or h['kind']!='radial_through_bore' or h.get('thread_data') or
+                d.get('native_basis')!='nx_axis_and_end_planes' or d.get('native_types')!=['STEP1HOLE'] or
+                d.get('crossing_face_tags') or d.get('bottom_face_tags') or
+                len(h.get('face_tags',()))!=1 or d.get('seed_face_tags')!=h['face_tags'] or
+                not d.get('entry_face_tag') or not d.get('exit_face_tag') or d['entry_face_tag']==d['exit_face_tag'] or
+                not 0<d.get('diameter_mm',0)<=10 or not 0<d.get('depth_mm',0)==d.get('nx_envelope_mm')):
+            return False
+        sides.add(a)
+    return len(sides)>=2 and {direction(v) for v in axes}==sides|{Z}
+
+
+def _shared_back(r,job,front,holes,blocked):
+    """Combine only complete side batches with a real saving in physical visits.
+
+    The virtual plate test is per stage (including spot and shank). It does
+    not reverse the entrance, change the work offset, or clear a real fixture.
+    """
+    ctx=r['process_lookup']['context']
+    if (len(blocked)<2 or has_setup_links(r,r['process_lookup']) or
+            not all(machine.reachable(ctx,a,BACK) for a in blocked) or
+            not _independent_sides(job,[f['axis'] for f in front])):return []
+    a=r['analysis']
+    if not any(f.get('uf_type')==22 and tuple(f.get('normal',()))==Z and f.get('point') and
+               abs(f['point'][2]-a['bounds'][5])<=machine.EPS for f in a['faces']):return []
+    # verify_plan binds the completed candidate to both the current MCS and
+    # the original NX observations, including during replay.
+    require([v['feature_id'] for v,_,_ in holes]==[v['feature_id'] for v in job['holes']] and
+            all([step[1] for step in chain]==list(_DRILL_CHAIN) for _,_,chain in holes),
+            '共用支承的孔组或点钻、钻孔工步不完整')
+    trial=[dict(f,support=BACK) if f['axis'] in blocked else f for f in front]
+    possible=blocked-_obstructed(trial,holes,a['bounds'])
+    return sorted(possible) if len(possible)>=2 else []
+
+
+def _index_order(frames):
+    """Minimize adjacent 180° reversals within each support (at most four axes).
+
+    This is an angular proxy, not rotary travel or a machine-axis command.
+    Keep the original order on ties and never move a frame between supports.
+    """
+    from itertools import groupby,permutations
+    result=[]
+    for _,group in groupby(frames,key=lambda f:f['station']):
+        rows=list(group)
+        if rows[0]['axis']==Z:result.append(rows.pop(0))
+        def reversals(route):
+            return sum(a['axis']==tuple(-x for x in b['axis']) for a,b in zip(route,route[1:]))
+        result.extend(min(permutations(rows),key=reversals) if len(rows)>2 else rows)
+    return result
+
+
 def plan_stations(r,job,axes):
     ctx=r['process_lookup']['context']
     try:axes=[direction(a) for a in axes]
@@ -760,12 +887,15 @@ def plan_stations(r,job,axes):
     try:
         holes=hole_jobs(r,job,wall)
         blocked=_obstructed(frames,holes,r['analysis']['bounds'])
+        shared=_shared_back(r,job,frames,holes,blocked)
         if blocked:
-            separate.update(blocked)
-            frames=placements(ctx,axes,separate,ordered=ordered)
+            separate.update(blocked-set(shared))
+            frames=placements(ctx,axes,separate,ordered=ordered,shared_back_axes=shared)
             if not frames or _obstructed(frames,holes,r['analysis']['bounds']):return
+        if _independent_sides(job,axes) and not has_setup_links(r,r['process_lookup']):frames=_index_order(frames)
     except (ValueError,KeyError,TypeError,IndexError,OverflowError,OSError):return
     candidate=dict(job,axes=[f['axis']for f in frames],fixtures=frames,separate=sorted(separate))
+    if shared:candidate['shared_back_axes']=shared
     verify_plan(r,candidate)
     job.update(candidate)
     return job
@@ -1307,7 +1437,7 @@ def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None):
         if targets:mill('REST_LANDS','D2-精',tags=targets)
         return
     if axis==Z:
-        mill('SRC_FRONT','D6-精',tags=job.get('top',()))
+        mill('SRC_FRONT',channel_pair.top_tool(job),tags=job.get('top',()))
         seen=intermediate()
         job['initial_faces']=sorted(seen)
         targets=[t for v in job['items'] if v['kind']in FLOORS and seen.intersection(v['face_tags'])
@@ -1342,7 +1472,7 @@ def preview(job,axis):
     if job.get('web'):
         sources={cut.name:cut.input_after for cut in web.side_cuts(job)}
         for key,tool,_ in web.passes(job['web'],axis):
-            desc=' · 留 %.3g mm'%job['web']['allowance'] if key=='ROUGH_SIDE' else ' · 按在制品清根' if key in web.END.values() else ''
+            desc=' · '+web.stock_label(job['web']) if key=='ROUGH_SIDE' else ' · 按在制品清根' if key in web.END.values() else ''
             if key in web.END.values():
                 trial=web.root_region(key)
                 if trial!=web.META[key]:desc+=' · '+trial
@@ -1352,16 +1482,19 @@ def preview(job,axis):
             yield region(key),tool+desc
     if axis==Z and floor_pair.active(job):
         b=job['bulk']
-        yield region('SRC_FRONT'),'%s 留 %.3g mm → %s %s → 按精修后余量决定是否用 D2 清根'%(b['rough'],b['allowance'],region('FINISH_FRONT'),b['finish'])
-    elif axis==Z and job['strategy']!='opposed' and not job.get('web'):yield region('SRC_TOP' if job.get('top') or job['strategy']=='channel' else 'SRC_FRONT'),'V9 D6 精铣刀'
+        yield region('SRC_FRONT'),'%s %s %.3g mm → %s %s → 按精修后余量决定是否用 D2 清根'%(b['rough'],stock_policy.label(b['allowance']),b['allowance'],region('FINISH_FRONT'),b['finish'])
+    elif axis==Z and job['strategy']!='opposed' and not job.get('web'):
+        choice=channel_pair.top_tool(job)
+        detail='V9 D6 精铣刀' if choice=='D6-精' else choice+' · 顶面单独选刀，须核对线速及夹具'
+        yield region('SRC_TOP' if job.get('top') or job['strategy']=='channel' else 'SRC_FRONT'),detail
     if 'rear' in job and direction(job['rear'])==axis:
         choice=channel_pair.rear_tool(job)
-        detail=' · 长平面单独选刀，须核对线速及夹具' if choice!='D6-精' else ''
+        detail=' · 外平面单独选刀，须核对线速及夹具' if choice!='D6-精' else ''
         yield labels.operation('SRC_BACK',{'region':'背面找平'},None),choice+' · 横孔出口面'+detail
     if 'side' in job and direction(job['side'])==axis:
         if channel_pair.active(job):
             pair=job['channel_pair']
-            yield region('ROUGH_SIDE'),'%s · 圆底槽与端部斜面 · 留 %.3g mm'%(pair['rough'],pair['allowance'])
+            yield region('ROUGH_SIDE'),'%s · 圆底槽与端部斜面 · %s %.3g mm'%(pair['rough'],stock_policy.label(pair['allowance']),pair['allowance'])
             yield region('FINISH_SIDE'),pair['finish']+' · 依据开粗后在制品精修'
         else:yield labels.operation('SRC_SIDE',{'region':'横向轮廓、圆底槽及斜面'},None),'圆底槽与端部斜面 · D6'
     if axis==Z and job.get('floors') and job['strategy']=='prismatic':
@@ -1369,7 +1502,7 @@ def preview(job,axis):
     if job['strategy']=='opposed':
         if axis==Z:
             bulk=job['bulk']
-            yield region('SRC_FRONT'),'正面型腔与台肩 · %s 留 %.3g mm → 钻孔与台肩 → %s %s → %s（按余量）'%(bulk['rough'],bulk['allowance'],region('FINISH_FRONT'),bulk['finish'],region('REST_LANDS'))
+            yield region('SRC_FRONT'),'正面型腔与台肩 · %s %s %.3g mm → 钻孔与台肩 → %s %s → %s（按余量）'%(bulk['rough'],stock_policy.label(bulk['allowance']),bulk['allowance'],region('FINISH_FRONT'),bulk['finish'],region('REST_LANDS'))
             if job['trial_rates']:
                 yield '工时试算 · 禁止直接上机','V9 参考转速与进给，材料、实刀和夹具待核'
                 for key,v in job['trial_rates'].items():

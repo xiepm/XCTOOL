@@ -31,8 +31,18 @@
         "multiside": {
           "type": "object",
           "properties": {
+            "shared_back_axes": {
+              "description": "独立侧向通孔因首装支承余隙不足合并到同一次反面装夹。每个方向保留原孔口，仍须逐工步检查真实刀具、转位和夹持。",
+              "type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true,
+              "items": {"enum": [[-1,0,0],[0,-1,0],[0,1,0],[1,0,0]]}
+            },
             "trial_rates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/rates"}}
-          }
+          },
+          "dependentSchemas": {"shared_back_axes": {
+            "required": ["strategy", "axes", "fixtures", "separate"],
+            "properties": {"strategy": {"const": "prismatic"}},
+            "not": {"anyOf": [{"required":["web"]},{"required":["channel_pair"]}]}
+          }}
         }
       }
     }

@@ -6,6 +6,8 @@ model runout, holder motion, machine dynamics or rapid positioning.
 import hashlib
 import json
 import math
+import WorkbenchMeasure as measure
+import WorkbenchRoughStock as stock_policy
 
 HEIGHT = .45
 AXIAL_MARGIN = .15
@@ -22,9 +24,10 @@ def require(ok, message):
         raise ValueError('分刀螺旋进刀复核 · '+message)
 
 
-def apply(builder, cam, core, name, read=False):
+def apply(builder, cam, core, name, read=False, *, angle=1.):
     """Only used after the cutter, support and indexed-link checks."""
     require(name in WEB+WEB_Y+FLOORS, '未支持的加工区域 '+name)
+    require(angle==1. or (name==CHANNEL[0] and angle==stock_policy.CHANNEL_DEG), '流道粗铣进刀角不符')
     lead = builder.NonCuttingBuilder.EngageClosedAreaBuilder
     enums = cam.NcmPlanarEngRetBuilder
     cp = builder.CutParameters
@@ -40,7 +43,7 @@ def apply(builder, cam, core, name, read=False):
         return
     require(lead.EngRetType == enums.EngRetTypes.Helical and
             lead.HeightFrom == enums.MeasureHeightFrom.PreviousLevel and
-            abs(lead.HelicalRampAngleBuilder.Value-1.) < 1.e-6 and
+            measure.same(angle,lead.HelicalRampAngleBuilder.Value,'deg') and
             cp.MinimizeNumberOfEngages and cp.CutOrder == order and
             (name not in FLOORS or builder.CutPattern.CutPattern == follow), '原生模式已变化 '+name)
     core._length_readback(lead, 'HeightBuilder', HEIGHT, cam, True)
@@ -273,7 +276,10 @@ def block(lines, prior, bounds, ev, origin, rec, *, stock=None, channel=False):
                     run = c[6]*((int(times)-1)*math.tau+sweep)
                     fall = pt[2]-q[2]
                     angle = math.degrees(math.atan2(fall, run))
-                    require(abs(angle-1.) <= .001 and fall <= rec['stepdown']+HEIGHT+.001,
+                    target=(stock_policy.channel_helix(rec.get('allowance'),dia,rec['stepdown'])
+                            if channel and ev['name']==CHANNEL[0] else 1.)
+                    require(measure.same(target,angle,'deg') and fall <= rec['stepdown']+HEIGHT+.001
+                            and (target==1. or math.tau*c[6]*fall/run <= rec['stepdown']+.0001),
                             '实际螺旋坡角或落差超限')
                     if pt[2] > top+AXIAL_MARGIN:
                         dry += 1
@@ -469,11 +475,15 @@ def verify(state, plan, audit, raw, historical=False, *, folder=None):
                     '开粗刀具记录与名义尺寸不符')
         require(ev['guard_tag'] and rec['tool'] == cutter and rec['tool_id'] == ev['tool']
                 and ev['tool'].startswith(catalog.V9+':') and rec['kind'] == 'flat'
-                and rec['d'] == dia and rec['radius'] == 0. and 0. < rec['tolerance'] <= .002
+                and measure.same(dia,rec['d'],'mm') and rec['radius'] == 0. and 0. < rec['tolerance'] <= .002
                 and rec['ipw_check'] is True and rec['collision_check'] is True,
                 '刀具、检查体、容差或碰撞设置不符 '+name)
+        target=(stock_policy.channel_helix(pair['allowance'],dia,rec['stepdown'])
+                if channel and name==CHANNEL[0] else 1.)
         require(f[lead+'EngRetType'] == 3 and f[lead+'HeightFrom'] == 1
-                and rec['closed_helix_setting'] == rec['closed_ramp_setting'] == 1., '进刀模式变化 '+name)
+                # NX 2412 writes both angle fields when the helical driver is committed.
+                and measure.same(target,rec['closed_helix_setting'],'deg')
+                and measure.same(target,rec['closed_ramp_setting'],'deg'), '进刀模式变化 '+name)
         for key, value in ((lead+'HeightBuilder', HEIGHT), ('Root.TransferWithinLevelsSafeDistanceBuilder', 3.),
                            ('TransferBetweenRegionsBuilder.SafeDistanceBuilder', 3.)):
             item = f[key]

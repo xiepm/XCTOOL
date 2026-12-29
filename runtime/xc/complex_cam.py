@@ -742,6 +742,36 @@ def _feeds(c):
                 FeedStepoverBuilder=c["cut_feed"])
 
 
+_MILL_ENTRY_TARGET_DEG = 1.
+_MILL_ENTRY_MAX_DEG = 2.
+
+
+def _planar_mill_ramps(nc, cam, configure=False):
+    """Constrain the active NX milling entries, never dormant values or retracts."""
+    modes = cam.NcmPlanarEngRetBuilder.EngRetTypes
+    for key in ('EngageClosedAreaBuilder', 'EngageOpenAreaBuilder',
+                'EngageInitialClosedBuilder', 'EngageInitialOpenBuilder'):
+        lead = getattr(nc, key)
+        if lead is None:
+            continue
+        mode = lead.EngRetType
+        helix = mode == modes.Helical
+        if not helix and mode not in (modes.RampOnShape, modes.ZigzagRamp):
+            continue
+        angle = lead.HelicalRampAngleBuilder.Value if helix else lead.RampAngle
+        if not math.isfinite(angle) or not 0. < angle < 90.:
+            raise Unsupported('Invalid NX milling entry angle: ' + key)
+        if configure and angle > _MILL_ENTRY_MAX_DEG:
+            if helix:
+                _core._value(lead, 'HelicalRampAngleBuilder', _MILL_ENTRY_TARGET_DEG)
+            else:
+                lead.RampAngle = _MILL_ENTRY_TARGET_DEG
+            angle = lead.HelicalRampAngleBuilder.Value if helix else lead.RampAngle
+            _assert_numbers([angle], [_MILL_ENTRY_TARGET_DEG], key + ' ramp angle')
+        if angle > _MILL_ENTRY_MAX_DEG:
+            raise Unsupported('NX milling entry exceeds shop limit: ' + key)
+
+
 def _configure_common(b, body, nx, c, direction, clearance, contour=False):
     cam = nx.CAM
     _core._geometry_binding(b, "PartGeometry", [body])
@@ -767,6 +797,7 @@ def _configure_common(b, body, nx, c, direction, clearance, contour=False):
         nc.TransferBetweenRegionsBuilder.Type = cam.NcmTransfer.TransferTypes.Clearance
         nc.CollisionCheck = True
     nc.TransferWithinLevelsType = cam.NcmPlanarBuilder.TransferWithinLevelsTypes.Clearance
+    _planar_mill_ramps(nc, cam, configure=True)
 
 
 def _configure_contour(b, spec, selected, body, nx, c, direction, clearance, top):
@@ -851,6 +882,7 @@ def _operation_readback(b, spec, body, nx, c, clearance_origin):
     _assert_equal(bool(tol.InheritanceStatus), False, "tolerance inheritance")
     _assert_numbers([float(tol.Value0), float(tol.Value1)], [c["tolerance"]]*2, "tolerances")
     nc = b.NonCuttingBuilder
+    _planar_mill_ramps(nc, cam)
     _assert_equal(nc.ClearanceBuilder.ClearanceType, cam.NcmClearanceBuilder.ClearanceTypes.Plane, "clearance type")
     _assert_numbers(_xyz(nc.ClearanceBuilder.PlaneXform.Origin), clearance_origin, "clearance plane")
     _assert_numbers(_xyz(nc.ClearanceBuilder.PlaneXform.Normal), [0., 0., 1.], "clearance normal")
@@ -2242,6 +2274,7 @@ def _configure_planar_floor(b, spec, body, nx, c, direction, floor, clearance):
     nc.TransferWithinLevelsType = cam.NcmPlanarBuilder.TransferWithinLevelsTypes.Clearance
     if spec.get('template_source'):
         spec['template_engage_normalization'] = _template_floor_engage(b, nx, configure=True)
+    _planar_mill_ramps(nc, cam, configure=True)
     b.Geometry.AutoWallSelection = False
     b.Geometry.FloorPlane = floor
     b.CutPattern.CutPattern = _floor_pattern(spec, cam, c)
@@ -2257,6 +2290,7 @@ def _configure_planar_floor(b, spec, body, nx, c, direction, floor, clearance):
 
 def _planar_floor_readback(b, spec, body, nx, c, clearance_origin, uf=None):
     cam, op = nx.CAM, b.GetObject()
+    _planar_mill_ramps(b.NonCuttingBuilder, cam)
     if spec.get('template_source'):
         spec['template_engage_readback'] = _template_floor_engage(b, nx)
     if spec.get('open_step'):
@@ -2332,13 +2366,16 @@ def _planar_floor_readback(b, spec, body, nx, c, clearance_origin, uf=None):
 
 
 def _template_floor_engage(b, nx, configure=False):
-    """Use the qualified NX2412 planar closed-area entry, including its units.
+    """Apply the shop ramp setting to the NX2412 planar closed-area entry.
 
     Shipped MS PLANAR_MILL uses RampOnShape/30% min ramp; it generated no
     path on the D10 blind floor. Native comparison recorded in reports/.
     """
     cam = nx.CAM
     e = b.NonCuttingBuilder.EngageClosedAreaBuilder
+    # Match the conservative end of the 1–2 degree milling policy. The
+    # approach height (mm) and minimum length (%D) are independent values.
+    ramp_deg = _MILL_ENTRY_TARGET_DEG
     enums = dict(EngRetType=cam.NcmPlanarEngRetBuilder.EngRetTypes.Helical,
                  HeightFrom=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel)
     if configure:
@@ -2349,16 +2386,17 @@ def _template_floor_engage(b, nx, configure=False):
         e.MinRampLengthBuilder.Intent = cam.ParamValueIntent.ToolDep
         e.MinRampLengthBuilder.Value = 10.
         e.HelicalRampAngleBuilder.InheritanceStatus = False
-        e.HelicalRampAngleBuilder.Value = 3.
+        e.HelicalRampAngleBuilder.Value = ramp_deg
     for key, value in enums.items(): _assert_equal(getattr(e, key), value, 'template floor '+key)
     _core._length_readback(e, 'HeightBuilder', 3., cam, True)
     _core._length_readback(e, 'MinClearanceBuilder', 0., cam, True)
     _assert_equal(e.MinRampLengthBuilder.Intent, cam.ParamValueIntent.ToolDep, 'min ramp units')
     _assert_equal(bool(e.MinRampLengthBuilder.InheritanceStatus), False, 'min ramp explicit')
-    _assert_numbers([e.MinRampLengthBuilder.Value, e.HelicalRampAngleBuilder.Value], [10., 3.], 'template engage')
+    _assert_equal(bool(e.HelicalRampAngleBuilder.InheritanceStatus), False, 'helix ramp explicit')
+    _assert_numbers([e.MinRampLengthBuilder.Value, e.HelicalRampAngleBuilder.Value], [10., ramp_deg], 'template engage')
     return dict(type='Helical', height_mm=3., height_from='PreviousLevel',
-                min_clearance_mm=0., min_ramp_percent=10., ramp_angle_degrees=3.,
-                source='native mill_planar/PLANAR_MILL comparison; explicit override of MS ramp-on-shape')
+                min_clearance_mm=0., min_ramp_percent=10., ramp_angle_degrees=float(e.HelicalRampAngleBuilder.Value),
+                source='mill_planar/PLANAR_MILL; XCTOOL closed helix override of MS ramp-on-shape')
 
 
 def _hole_operation_readback(b, spec, body, nx, c, clearance_origin, run=None):

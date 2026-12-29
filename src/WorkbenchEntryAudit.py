@@ -7,10 +7,12 @@ evidence that an operation removed material. Never pool different setups.
 import hashlib
 import json
 import math
+import WorkbenchMeasure as measure
 from collections import Counter
 
 import WorkbenchIndexedEntry as indexed
 from WorkbenchP4Motion import numbers, _geometry
+from WorkbenchProcessLimits import MILL_ENTRY_MAX_DEG
 
 
 def _require(condition, reason):
@@ -80,7 +82,7 @@ def _covered(point,radius,prior):
     return indexed.covers(x,y,z,(s for s in prior if s[2] in (3.,4.,6.)),radius)
 
 
-def _ramp(p,q,arc,record,line,excess):
+def _ramp(p,q,arc,record,line,excess,*,in_stock=False):
     """Check a single descent. Never average a short steep link into a long ramp."""
     drop=p[2]-q[2]
     if arc:
@@ -103,12 +105,15 @@ def _ramp(p,q,arc,record,line,excess):
     _require(_finite(setting) and 0<setting<90 and (limit is None or setting<=limit),
              '工序坡角缺失或超出刀具上限 '+line)
     driver=record.get('closed_helix_setting' if arc else 'closed_ramp_setting')
-    _require(driver is None or driver==setting, '坡角设置与工序回读冲突 '+line)
+    _require(driver is None or measure.same(setting,driver,'deg'), '坡角设置与工序回读冲突 '+line)
+    # Use the tighter slope inside the blank envelope, even when replaying
+    # an older operation. Preserve settings and tool checks in clear air.
+    bound=min(setting,MILL_ENTRY_MAX_DEG) if in_stock else setting
     # Shared Z endpoints cancel. Any contiguous chain of short line segments
     # has only two independent rounded end heights, not two per segment.
-    excess=max(0.,excess+drop-upper*math.tan(math.radians(setting)))
+    excess=max(0.,excess+drop-upper*math.tan(math.radians(bound)))
     _require(excess<=.00010001,
-             '实测%s下降超出本工序 %g° 设置，末段 %.6g° %s'%('螺旋' if arc else '直线',setting,angle,line))
+             '实测%s下降超出本工序 %g° 限值，末段 %.6g° %s'%('螺旋' if arc else '直线',bound,angle,line))
     return angle,math.hypot(drop,run),excess
 
 
@@ -741,7 +746,8 @@ def _trace(lines,frame,record,box,prior,*,corner=None,earlier=(),web_entry=False
                 elif drop>0 and vertical:
                     approach(q,line)
                 elif drop>0:
-                    angle,length,excess=_ramp(p,q,circle,record,line,excess)
+                    angle,length,excess=_ramp(p,q,circle,record,line,excess,
+                                              in_stock=q[2]<=top+indexed.AXIAL_MARGIN)
                     counts['helix' if circle else 'linear']+=1
                     peak=max(peak,angle)
                     minutes+=length/feed
