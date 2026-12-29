@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Indexed channel cutters (multiside.channel_pair)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rough",
+    "finish",
+    "allowance",
+    "rough_id",
+    "finish_id",
+    "travel_mm",
+    "min_radius_mm"
+  ],
+  "properties": {
+    "rough": {
+      "enum": [
+        "D6-粗",
+        "D8-粗"
+      ]
+    },
+    "finish": {
+      "enum": [
+        "D6-精"
+      ]
+    },
+    "allowance": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "rough_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}:[0-9]+:[0-9]+$"
+    },
+    "finish_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}:[0-9]+:[0-9]+$"
+    },
+    "travel_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "min_radius_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "rear_finish": {
+      "enum": [
+        "D8-精",
+        "D10-精"
+      ]
+    },
+    "rear_finish_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}:[0-9]+:[0-9]+$"
+    }
+  },
+  "dependentRequired": {
+    "rear_finish": [
+      "rear_finish_id"
+    ],
+    "rear_finish_id": [
+      "rear_finish"
+    ]
+  }
+}

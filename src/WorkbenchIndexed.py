@@ -1314,7 +1314,7 @@ def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None):
                  for t in v['dimensions']['seed_face_tags']]
         if targets:mill('REST_LANDS','D2-精',tags=targets)
     elif 'rear' in job and direction(job['rear'])==axis:
-        mill('SRC_BACK','D6-精',tags=job['rear_faces'])
+        mill('SRC_BACK',channel_pair.rear_tool(job),tags=job['rear_faces'])
     elif 'side' in job and direction(job['side'])==axis:
         if channel_pair.active(job):
             pair=job['channel_pair']
@@ -1355,7 +1355,9 @@ def preview(job,axis):
         yield region('SRC_FRONT'),'%s 留 %.3g mm → %s %s → 按精修后余量决定是否用 D2 清根'%(b['rough'],b['allowance'],region('FINISH_FRONT'),b['finish'])
     elif axis==Z and job['strategy']!='opposed' and not job.get('web'):yield region('SRC_TOP' if job.get('top') or job['strategy']=='channel' else 'SRC_FRONT'),'V9 D6 精铣刀'
     if 'rear' in job and direction(job['rear'])==axis:
-        yield labels.operation('SRC_BACK',{'region':'背面找平'},None),'D6 · 横孔出口面'
+        choice=channel_pair.rear_tool(job)
+        detail=' · 长平面单独选刀，须核对线速及夹具' if choice!='D6-精' else ''
+        yield labels.operation('SRC_BACK',{'region':'背面找平'},None),choice+' · 横孔出口面'+detail
     if 'side' in job and direction(job['side'])==axis:
         if channel_pair.active(job):
             pair=job['channel_pair']

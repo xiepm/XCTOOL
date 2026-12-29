@@ -49,6 +49,51 @@ def _size(tool,dia,travel):
             and positive(d.get('FL')) and positive(d.get('L')) and travel<=d['FL']<=d['L'])
 
 
+def face_cutter(model,blank,axis,tags,cfg,mills,travel):
+    """Select only for one supported outer plane. Never infer a pocket tool from its box."""
+    if (len(tags)!=1 or len(axis)!=3 or sum(v!=0 for v in axis)!=1
+            or max(map(abs,axis))!=1 or model.get('units')!='mm'
+            or blank.get('kind')!='auto_block' or cfg.get('tool_assemblies')
+            or cfg.get('finish_tool') or cfg.get('rough_tool')
+            or cfg.get('automatic') is not True or not positive(travel)):return
+    target=[f for f in model['faces'] if f['tag']==tags[0]]
+    if len(target)!=1 or target[0].get('uf_type')!=22:return
+    f=target[0]
+    if tuple(f.get('normal',()))!=tuple(axis):return
+    box,part,stock=(x.get('bounds') or () for x in (f,model,blank))
+    if any(len(b)!=6 or not all(type(x) in (float,int) and math.isfinite(x) for x in b)
+           for b in (box,part,stock)):return
+    k=next(i for i,v in enumerate(axis) if v)
+    edge=k+3 if axis[k]>0 else k
+    if (any(abs(box[i]-part[edge])>EPS for i in (k,k+3))
+            or any(stock[i]>part[i]+EPS or stock[i+3]<part[i+3]-EPS for i in range(3))):return
+    spans=[]
+    for i in range(3):
+        if i==k:continue
+        if any(abs(box[j]-part[j])>EPS for j in (i,i+3)):return
+        spans.append(part[i+3]-part[i])
+    ae,ap=cfg.get('stepover'),cfg.get('depth_per_cut')
+    excess=axis[k]*(stock[edge]-part[edge])
+    if not (positive(ae) and positive(ap) and EPS<excess<=min(ap,1.)+EPS and ap<=2.4):return
+    width,length=sorted(spans)
+    # Retain the configured feed, depth and step limits. Stop at D10 (4 mm step).
+    # Require room for two diameters and a real pass-count saving on a long cut.
+    if width<16. or length<4*width or ae<=2.4:return
+    def passes(d):return math.ceil(width/min(ae,.4*d)-1.e-9)
+    candidates=[]
+    for dia in (8,10):
+        if width<2*dia or passes(dia)>=passes(6):continue
+        rows=[t for t in mills if t.get('name')=='D%d-精'%dia]
+        if len(rows)!=1 or not _size(rows[0],dia,travel):continue
+        if sum(t.get('selected_id')==rows[0]['selected_id'] for t in mills)!=1:continue
+        candidates.append((passes(dia),dia,rows[0]))
+    if candidates:return min(candidates)[2]
+
+
+def rear_tool(job):
+    return (job.get('channel_pair') or {}).get('rear_finish','D6-精')
+
+
 def plan(r,job,mills=None):
     """Never promote sketches or nominal slot text to a verified tool pair."""
     if job.get('strategy')!='channel' or tuple(job['side'])!=SIDE:return
@@ -101,9 +146,13 @@ def plan(r,job,mills=None):
         if dia/2+reserve+EPS>=radius:continue
         rough=tool('D%d-粗'%dia,dia)
         if rough and rough['selected_id']!=finish['selected_id']:
-            return dict(rough=rough['name'],finish=finish['name'],allowance=reserve,
+            pair=dict(rough=rough['name'],finish=finish['name'],allowance=reserve,
                         rough_id=rough['selected_id'],finish_id=finish['selected_id'],
                         travel_mm=travel,min_radius_mm=radius)
+            facing=face_cutter(model,blank,job.get('rear',()),job.get('rear_faces',()),cfg,mills,travel)
+            if facing:
+                pair.update(rear_finish=facing['name'],rear_finish_id=facing['selected_id'])
+            return pair
     raise ValueError('没有满足圆角、留量和行程的独立 V9 流道粗刀')
 
 
@@ -115,7 +164,9 @@ def verified_tools(r,job,mills):
         frames=[v for v in job['fixtures'] if tuple(v['axis'])==axis]
         require(len(frames)==1 and tuple(frames[0]['support'])==axis,
                 '流道侧面及背面需按刀轴独立支承')
-    return [next(t for t in mills if t['name']==pair[k]) for k in ('finish','rough')]
+    keys=['finish','rough']
+    if 'rear_finish' in pair:keys.append('rear_finish')
+    return [next(t for t in mills if t['name']==pair[k]) for k in keys]
 
 
 def check_tool(pair,name,tool):

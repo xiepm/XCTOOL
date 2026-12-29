@@ -754,7 +754,7 @@ class _PhysicalTools:
 
 
 def generate_current(context,nx,root,**kwargs):
-    """Both Apply and deferred OK pass through this guard. Preserve all native checks."""
+    """Preserve the same native checks for interactive and mounted jobs."""
     import WorkbenchCurrent as current
     entry=context.api
     review=entry.review if isinstance(entry,BoundApi) else None
@@ -763,6 +763,48 @@ def generate_current(context,nx,root,**kwargs):
             m.require(not kwargs,'现场实刀不得进入隔离试算任务')
             return current.generate_mounted(context,nx,root)
         return current.generate(context,nx,root,**kwargs)
+
+
+def _run_plan(planner,nx,root,state):
+    """Only an accepted, disposed plan can start current-part generation."""
+    context=planner.c
+    dialog=planner.dialog
+    block=nx.BlockStyler.BlockDialog
+    context.current_requested=False
+    try:
+        # The plan can be refreshed in this dialog. Decide by API capability,
+        # without trying to classify unpopulated feature rows before Initialize.
+        if (not context.frame_strategy_profile and getattr(context.api,'p4_config',None) is not None
+                and not strategy.rear(state)):
+            # Edit mode removes Apply. Independent jobs retain their own launch buttons.
+            answer=dialog.LaunchInDialogMode(block.DialogMode.Edit)
+        else:
+            answer=dialog.Launch()
+    finally:
+        dialog.Dispose()
+    requested=context.current_requested
+    context.current_requested=False
+    if answer==block.DialogResponse.Ok and requested and not context.executed:
+        generate_current(context,nx,root)
+
+
+def restore_viewport(part,nx,lines):
+    """Enable rotation on this displayed CAM work view only, never a global UI lock."""
+    try:
+        session=nx.Session.GetSession()
+        if session.IsBatch:return
+        if session.Parts.Work.Tag!=part.Tag or session.Parts.Display.Tag!=part.Tag:
+            lines.append('显示部件已切换，未刷新原视图。')
+            return
+        view=part.ModelingViews.WorkView
+        if view.LockRotations:
+            view.LockRotations=False
+            if view.LockRotations:raise RuntimeError('NX 仍锁定旋转，请检查视图设置')
+            lines.append('已恢复当前视图旋转，按住鼠标中键拖动。')
+        view.UpdateDisplay()
+    except Exception as exc:
+        # A display failure after commit must never trigger regeneration or rollback.
+        lines.append('已生成刀路，视图刷新未完成 · '+str(exc))
 
 
 class BoundApi:
@@ -1095,31 +1137,15 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
             check.update(ui.automatic_options(self.c.automatic_rough_family,self.c.automatic_hole_method,self.c.hole_strategy_profile))
             if any(self.c.config.get(k)!=v for k,v in check.items()):
                 raise ValueError('加工选项已变化，请刷新分析与计划')
-        def make_current(self):
-            if self.c.executed:return 0
-            if self.busy or not self.current_mode() or getattr(self.c,'p4_job',None):return 1
-            try:
-                self.busy=True
-                self.check_current()
-                self.blocks['buttonOperAll'].Enable=False
-                self.blocks['labelInfo'].Label='正在当前工程生成，请等待 NX 完成。'
-                info=generate_current(self.c,nx,ui.ROOT)
-                self.blocks['enumGenerateType'].Enable=False
-                self.blocks['labelInfo'].Label='已生成 %d 道工序，请点确定关闭并查看工序导航器。'%len(info['operations'])
-                self.blocks['label3'].Label=_current_status(info)
-                try:_render_generated(self,info)
-                except Exception:
-                    self.blocks['labelInfo'].Label='本批已生成，列表刷新失败。请关闭并查看 NX 工序导航器。'
-                return 0
-            except Exception as exc:
-                self.report(exc)
-                return 1
-            finally:
-                self.busy=False
-                if not self.c.executed:self.refresh_queue_control()
+        def require_ok(self):
+            # Ignore stale Apply/update events from a previous generation mode.
+            self.blocks['labelInfo'].Label='请点底部“确定”，窗口关闭后生成当前工程刀路。'
+            return 1
         def ok(self):
+            self.c.current_requested=False
             if getattr(self,'csv_batch_only',False):return self.apply()
             if self.current_mode() and not self.c.executed:
+                if getattr(self.c,'p4_job',None):return 0
                 if not self.enable_ok():return 1
                 try:self.check_current()
                 except Exception as exc:
@@ -1156,7 +1182,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
             if getattr(self.c,'p4_job',None):return 0
             if getattr(self,'preview_error',None):return 1
             if getattr(self,'csv_batch_only',False):return self.clear_pending() if self.enable_ok() else 1
-            if self.current_mode():return self.make_current()
+            if self.current_mode():return self.require_ok()
             if strategy.rear(state):return self.clear_pending() if self.enable_ok() else 1
             if self.planar_mode() or self.whole_mode():return self.clear_pending()
             return super().apply()
@@ -1506,6 +1532,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                         and getattr(self.c.api,'p4_config',None) is not None)
         def refresh_queue_control(self):
             super().refresh_queue_control()
+            self.blocks['buttonOperAll'].Show=not self.current_mode()
             if getattr(self,'preview_error',None):
                 self.blocks['buttonOperAll'].Enable=False
                 self.blocks['labelInfo'].Label=self.preview_error
@@ -1520,16 +1547,13 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                                            if outside else '按预览顺序在独立 NX 副本中生成孔工序，逐道核对钻孔、粗精铣或孔口倒角。原件保持不变。')
                 if not getattr(self.c,'p4_job',None):
                     self.blocks['labelInfo'].Label='独立副本 · 请先另存已设置毛坯和零点的无工序零件。'
-                    self.blocks['label3'].Label='确定或应用后启动副本，完成后请核对刀具和模拟装夹。'
+                    self.blocks['label3'].Label='点确定启动副本，完成后请核对刀具和模拟装夹。'
                 return
             if self.current_mode():
                 button=self.blocks['buttonOperAll']
-                button.Show=True
-                button.Label='生成到当前工程'
-                button.Enable=self.enable_ok() and not self.c.executed
-                button.BalloonTooltipText='直接生成当前范围的 NX 工序和刀路。保留当前零件，完成后请复查。'
+                button.Enable=False
                 if not self.c.executed:
-                    self.blocks['labelInfo'].Label='当前工程 · '+current.scope(self.c.plan or {})+' · 点确定生成，保留原打开部件。'
+                    self.blocks['labelInfo'].Label='当前工程 · '+current.scope(self.c.plan or {})+' · 保留原打开部件。'
                     self.blocks['label3'].Label='请复核刀具与模拟装夹。当前工程不自动保存，可下拉选择副本。'
                     if quick:
                         origin=tuple(context.setup_binding['mcs_origin'])
@@ -1539,7 +1563,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                             *(box[i+3]-box[i] for i in range(3)),context.config['clearance']))
                     import WorkbenchRimBores
                     notes=WorkbenchRimBores.notes(self.c.plan or {})
-                    if notes:self.blocks['label3'].Label='确认后生成到当前工程 · '+notes[0]
+                    if notes:self.blocks['label3'].Label=notes[0]
                     import xc_nx_bore_groups as directional
                     other=directional.pending((self.c.plan or {}).get('process_lookup',{}))
                     review=(self.c.plan or {}).get('face_review',{})
@@ -1581,6 +1605,8 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                             self.blocks['label3'].Label='多面试算 · %d 次装夹，3 个方向 · %d 项回放后核实'%(self.multiside['fixtures'][-1]['station'],len(coverage['records']))
                         elif not self.c.plan['process_lookup'].get('context',{}).get('allow_flip') and any(v['kind']=='mv_profile'for v in coverage['records']):
                             self.blocks['label3'].Label='仅首装 · 其余 %d 项待核。可重新选择允许翻面与另装，采用宽面摆正。'%counts['P5']
+                    label=self.blocks['labelInfo']
+                    label.Label='点底部“确定”关闭后生成 · '+label.Label
                 return
             if self.whole_mode():
                 button=self.blocks['buttonOperAll']
@@ -1629,7 +1655,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
             if getattr(self,'preview_error',None):return 1
             if getattr(self,'csv_batch_only',False) and not self.enable_ok():return 1
             if not getattr(self,'csv_batch_only',False):
-                if self.current_mode():return self.make_current()
+                if self.current_mode():return self.require_ok()
                 if self.planar_mode() or self.whole_mode():return self.launch_planar()
             if strategy.rear(state) and not (self.bore_only() and self.p4_active()):return 1
             if not self.p4_active():return super().clear_pending()
@@ -1679,10 +1705,9 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
     else:
         selector=Select(context);response=selector.run();error=selector.error
     if response==nx.BlockStyler.BlockDialog.DialogResponse.Ok and context.plan is not None:
-        planner=Plan(context);answer=planner.run();error=planner.error
-        if (answer==nx.BlockStyler.BlockDialog.DialogResponse.Ok and getattr(context,'current_requested',False)
-                and not context.executed):
-            generate_current(context,nx,ui.ROOT)
+        planner=Plan(context)
+        _run_plan(planner,nx,ui.ROOT,state)
+        error=planner.error
     if getattr(context,'current_job',None):
         folder,info=context.current_job
         import WorkbenchThreads as threads
@@ -1690,6 +1715,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
         rows=current.finish(context,nx)
         state['xc_last_execution']=dict(mode='current_part',attempted=True,directory=str(folder),
             receipt=str(folder/'current.json'),result=info,resources=copy.deepcopy(context.automatic_sources))
+        restore_viewport(context.part,nx,rows)
         return rows
     receipt=context.result or {}
     import WorkbenchProcess as process

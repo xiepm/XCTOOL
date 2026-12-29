@@ -81,6 +81,7 @@ def _dialog(monkeypatch,plan):
     class Dialog:
         def __init__(self,ctx):
             self.c=ctx;self.nodes={'treeFeat':[],'treeOper':[]}
+            self.dialog=NS(Launch=self.capture,LaunchInDialogMode=self.capture,Dispose=lambda:None)
             self.blocks={k:NS(DeleteNode=lambda n:None) for k in self.nodes}
             self.blocks.update(buttonOperAll=NS(),labelInfo=NS(),label3=NS(),enumGenerateType=NS(
                 SetEnumMembers=lambda modes:None,SetEnumSensitivity=lambda flags:None))
@@ -89,10 +90,10 @@ def _dialog(monkeypatch,plan):
         def populate(self,p):self._populate(p)
         def _populate(self,p):self.row('treeOper','wrong','generic')
         def row(self,k,title,text):self.nodes[k].append((title,text))
-        def run(self):
+        def capture(self,*args):
             found.append(self)
             raise Stop
-    nx=NS(BlockStyler=NS(BlockDialog=NS(DialogResponse=NS(Ok='ok'))),UF=NS())
+    nx=NS(BlockStyler=NS(BlockDialog=NS(DialogResponse=NS(Ok='ok'),DialogMode=NS(Edit='edit'))),UF=NS())
     for k,v in [('NXOpen',nx),('NXOpen.BlockStyler',nx.BlockStyler),('NXOpen.UF',nx.UF)]:
         monkeypatch.setitem(sys.modules,k,v)
     ctx=NS(automatic_sources={'tool_library':{}},api=NS(p4_config={}),plan=plan,frame_strategy_profile=None,executed=False)

@@ -1,0 +1,11 @@
+{
+  "rough": "D8-粗",
+  "finish": "D6-精",
+  "allowance": 0.2,
+  "rough_id": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f:25:11547",
+  "finish_id": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f:39:17995",
+  "travel_mm": 22.0,
+  "min_radius_mm": 5.000000000000001,
+  "rear_finish": "D10-精",
+  "rear_finish_id": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f:37:17074"
+}

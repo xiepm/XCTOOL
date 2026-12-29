@@ -73,6 +73,29 @@ def check_chain(state, audit=None):
             and support['station']>rear['station']>1 and support['guard_tag']!=rear['guard_tag'],
             '找平和侧铣需要独立装夹并按顺序执行')
     require(.06<pair['allowance']<=.5 and pair['rough_id']!=pair['finish_id'], '余量或刀具身份未确认')
+    if 'rear_finish' in pair or 'rear_finish_id' in pair:
+        from WorkbenchChannel import _size
+        name=pair['rear_finish']
+        size={'D8-精':8.,'D10-精':10.}.get(name)
+        back=job['cuts'][name]
+        events=[e for e in state['auxiliary'] if e['name']=='SRC_BACK']
+        require(size and back['name']==name and _size(back,size,pair['travel_mm'])
+                and len(events)==1 and events[0]['retained'] is True
+                and events[0]['tool']==pair['rear_finish_id']==back['selected_id']
+                and tuple(events[0]['axis'])==tuple(job['rear'])
+                and events[0]['guard_tag']==rear['guard_tag']
+                and len(job['rear_faces'])==1 and list(events[0]['face_tags'])==list(job['rear_faces']),
+                '长平面精刀、刀轴、支承或目标面变化')
+        if audit is not None:
+            matched=[r['record'] for r in audit['operations'] if r['id']=='SRC_BACK']
+            require(len(matched)==1,'长平面实读记录不唯一')
+            b=matched[0]
+            require(b['tool_id']==back['selected_id'] and b['source_name']==name and b['d']==size
+                    and b['kind']=='flat' and b['radius']==0 and b['builder']=='CavityMillingBuilder'
+                    and b['ipw_check'] is True and b['collision_check'] is True
+                    and 0<b['stepover']<=size*.4+1.e-7 and 0<b['stepdown']<=2.4+1.e-7
+                    and all(abs(b[k])<1.e-7 for k in ('allowance','wall_stock','floor_stock')),
+                    '长平面精刀或原生工艺与预览不一致')
     selected = [row for row in state['auxiliary'] if row['name'] in (ROUGH,FINISH)]
     require([row['name'] for row in selected]==[ROUGH,FINISH], '分刀记录不全')
     if audit is not None:
@@ -115,6 +138,14 @@ def check_request(state, plan, audit):
             and cfg['finish_allowance']==pair['allowance'], '原请求缺少有效的参数或余量不符')
     rows=[item for item in audit['operations'] if item['id'] in (ROUGH,FINISH)]
     require([item['id'] for item in rows]==[ROUGH,FINISH], '实读参数缺失或分刀顺序变化')
+    if 'rear_finish' in pair:
+        from WorkbenchChannel import face_cutter
+        chosen=face_cutter(plan['analysis'],cfg['setup_binding']['blank'],job['rear'],
+                           job['rear_faces'],cfg,list(job['cuts'].values()),pair['travel_mm'])
+        require(chosen and chosen['selected_id']==pair['rear_finish_id'],'找平面几何或刀具已变化')
+        back=[r for r in audit['operations'] if r['id']=='SRC_BACK']
+        require(len(back)==1 and 0<back[0]['record']['depth']<=1.+1.e-5,'长平面毛坯深度不符')
+        rows.extend(back)
     for item in rows:
         rec=item['record']
         cap=.4*rec['d']

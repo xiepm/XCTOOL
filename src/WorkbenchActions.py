@@ -577,7 +577,11 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
     if action in ('show_current','stock_faces') and provider=='XCTOOL':
         from WorkbenchPaths import XC
         import WorkbenchCurrent as current
-        return done(current.inspection_action(action,part,session,state,XC))
+        lines=current.inspection_action(action,part,session,state,XC)
+        if action=='show_current':
+            import WorkbenchAutoCam as auto_view
+            auto_view.restore_viewport(part,nx,lines)
+        return done(lines)
     if action in ('parameter_catalog','audit_parameters') and provider=='XCTOOL':
         from WorkbenchPaths import XC,ROOT
         import WorkbenchProcess as process
@@ -981,6 +985,8 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
                     lines.append('已接入本批，可继续工艺优化和仿真检查。')
                 except Exception as exc:lines.append('重算已完成，批次未接入 · '+str(exc))
             else:lines.append('另有其他工序，未自动接入整件。请核对后再接入。')
+            import WorkbenchAutoCam as auto_view
+            auto_view.restore_viewport(part,nx,lines)
             return done(lines)
     if action=='create' and provider=='XCTOOL' and part is not None and part.IsModified and part.FullPath and Path(part.FullPath).is_file():
         reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 保存当前零件',nx.NXMessageBox.DialogType.Question,
