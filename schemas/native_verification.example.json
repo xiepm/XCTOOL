@@ -1,0 +1,80 @@
+{
+  "schema": "xcwb.native_verification/1.0",
+  "time": 0,
+  "part": "SYNTHETIC.prt",
+  "gouge": {
+    "status": "CHECKED_NO_GOUGES",
+    "operations": [
+      {
+        "name": "MILL",
+        "tag": 1,
+        "status": "OBSERVED",
+        "native_status": "Checked",
+        "completed": true,
+        "gouges": 0,
+        "holder_collisions": 0,
+        "points": [],
+        "holder_points": [],
+        "check_scope": {
+          "holder_requested": true,
+          "parametric_tool": true,
+          "user_stock": false,
+          "stock_mm": 0.0
+        },
+        "diagnostics": {
+          "status": "OBSERVED_NO_DIAGNOSTIC",
+          "execution_observed": true,
+          "codes": [],
+          "log_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "path_unchanged": true,
+        "geometry_coverage": {
+          "status": "REVIEW_REQUIRED",
+          "holder_check_observed": true,
+          "tool_tag": 12,
+          "holder_sections": 0,
+          "check_body_tags": [],
+          "geometry_parent_tag": 13,
+          "parent_check_body_tags": null,
+          "review_reasons": [
+            "HOLDER_GEOMETRY_MISSING",
+            "CHECK_GEOMETRY_MISSING"
+          ]
+        },
+        "fixture_envelope": {
+          "status": "REVIEW_REQUIRED",
+          "reasons": ["MISSING_FIXTURE_EVIDENCE"],
+          "fixture_verified": false,
+          "solid_collision_verified": false,
+          "production_release": false,
+          "physical_assembly_verified": false,
+          "physical_fixture_status": "UNVERIFIED",
+          "segment_coverage": {
+            "expected": null,
+            "bounded": 0,
+            "status": "NOT_CHECKED",
+            "unverified_ranges": []
+          },
+          "scope": "exported_fixed_axis_clsf_guard_boxes_mm"
+        }
+      }
+    ],
+    "protected_stock_mm": null,
+    "stock_modes": {
+      "operation_stock": 0,
+      "finished_part_zero_stock": 0,
+      "unobserved": 1
+    },
+    "nonuniform_allowances_verified": false,
+    "holder_check_requested": true,
+    "holder_coverage": "MISSING_GEOMETRY"
+  },
+  "material_removal": {"status": "NOT_RUN"},
+  "machine_collision": {
+    "status": "BLOCKED",
+    "blockers": ["machine_model_and_setup_not_verified"]
+  },
+  "fixture_envelope_status": "REVIEW_REQUIRED",
+  "fixture_transitions": [],
+  "production_release": false
+}

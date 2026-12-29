@@ -113,6 +113,31 @@ def valid(a):
     return bool(p4.positive(a) and a['length']>.0001 and g['diagnostics']['execution_observed']
         and not g['diagnostics']['codes'] and g['check_scope']['holder_requested'])
 
+def require_recut_input(phase,entries,scans,caption):
+    """Stock is expected before recutting. Name the evidence blocking a repair."""
+    reasons=[]
+    motion=phase.get('motion') or {}
+    unknown=motion.get('unresolved')
+    if unknown!=[]:
+        if isinstance(unknown,list):
+            for key in unknown[:3]:
+                note=(motion.get('operations') or {}).get(key,{}).get('error')
+                reasons.append(str(key)+' · '+str(note or '刀位净空待核')[:135])
+        else:
+            reasons.append('刀位复核结果缺失 · '+str(phase.get('clsf_error') or '请核查刀位文件')[:100])
+    for ev in entries:
+        if not valid(ev):
+            reasons.append(str(ev.get('name') or '未命名工序')+' · 原生刀路、过切或刀柄检查未通过')
+    if len(scans)!=2:
+        reasons.append('缺少双档材料对照')
+    for scan in scans:
+        if scan['missing'] or scan['boundary_or_nonmanifold_edges']:
+            reasons.append('偏距 %s mm · 疑似缺料 %s 点、异常边 %s 条'%(
+                scan.get('offset_mm','?'),scan['missing'],scan['boundary_or_nonmanifold_edges']))
+    if reasons:
+        raise ValueError(caption+' · '+'。'.join(reasons[:4]))
+
+
 def validate_path(block,box):
     pts=[[float(v)for v in line[5:].split(',')[:3]]for line in block.splitlines()if line.startswith('GOTO/')]
     if not pts or not all(len(p)==3 and all(map(math.isfinite,p))for p in pts):raise ValueError('补加工刀位为空或无效')

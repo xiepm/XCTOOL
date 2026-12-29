@@ -796,9 +796,7 @@ def execute(part,nx,r,folder,state,job):
                 flush()
                 if ctx.get('oblique_tags'):job['oblique_review']=sorted(ctx['oblique_tags'])
                 before=regions.scans(folder,state,'original',ctx)
-                require(not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before)
-                        and state['original'].get('motion',{}).get('unresolved')==[]
-                        and all(rest.valid(e) for e in source_entries(state)),'首轮材料或刀路检查异常')
+                rest.require_recut_input(state['original'],source_entries(state),before,'首轮材料或刀路检查异常')
                 return {int(t)for v in before for t,x in v['faces'].items()if x['stock']}
             def after_finish():
                 require(floor_pair.active(job) and state['operations']==['SRC_FRONT','FINISH_FRONT'],
@@ -808,9 +806,7 @@ def execute(part,nx,r,folder,state,job):
                 p4.verify(ctx,ops,nx,folder,'floor_finish',state)
                 flush()
                 both=regions.scans(folder,state,'floor_finish',ctx)
-                require(not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in both)
-                        and state['floor_finish'].get('motion',{}).get('unresolved')==[]
-                        and all(rest.valid(e) for e in source_entries(state)),'精修后材料或刀路异常，已停止补加工')
+                rest.require_recut_input(state['floor_finish'],source_entries(state),both,'精修后材料或刀路异常，已停止补加工')
                 return {int(t)for v in both for t,x in v['faces'].items()if x['stock']}
             indexed.regions(job,axis,mill,intermediate,lambda:cut_holes(True),after_finish)
         elif axis==Z:
@@ -823,9 +819,7 @@ def execute(part,nx,r,folder,state,job):
             p4.verify(ctx,ops,nx,folder,'original',state)
             flush()
             before=regions.scans(folder,state,'original',ctx)
-            require(not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before)
-                    and state['original'].get('motion',{}).get('unresolved')==[]
-                    and all(rest.valid(e) for e in source_entries(state)),'初次材料检查或刀路诊断异常，已停止补加工')
+            rest.require_recut_input(state['original'],source_entries(state),before,'初次材料检查或刀路诊断异常，已停止补加工')
             seen={int(t)for v in before for t,x in v['faces'].items()if x['stock']}
             floors=region_faces(job['items'],ctx['info'],('mv_land','mv_slot'),seeds=True)
             if any(seen.intersection(v['face_tags'])for v in job['items'] if v['kind'] in REGIONS['REST_LANDS'][1]):

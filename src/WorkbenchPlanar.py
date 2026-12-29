@@ -119,7 +119,9 @@ h1{font-size:26px}a{color:#055f93}b{color:#9e5000}</style>
 <small>XCtool / PLANAR 1.1</small><h1>平面工序与未加工区域</h1>"""
     document+='<p>'+esc(header)+' · 保留 '+str(len(result['operations']))+' 道工序 · <b>仿真副本，未放行</b></p>'
     document+='<p>'+esc(detail)+'</p><p>关联面包含共用外壁。分组计数可能重叠，共用补加工按 REST 编号只计一次。未选区域保留在整件检查中。测试刀柄和虚拟底板无法代表实际装夹。</p>'
-    document+='<p><a href="status.html">验证记录</a>　<a href="planar.csv">平面范围清单</a>　<a href="P4_TEST.prt">原始验证副本</a></p>'+directory
+    from WorkbenchPersistence import validation_link
+    raw_link=validation_link(folder,result['operations'])
+    document+='<p><a href="status.html">验证记录</a>　<a href="planar.csv">平面范围清单</a>　'+raw_link+'</p>'+directory
     document+='<table><tr><th>特征</th><th>范围</th><th>计划工艺</th><th>已保留工序和刀具</th><th>残料</th><th>疑似缺料</th></tr>'+''.join(sections)+'</table></html>'
     (folder/'planar_report.html').write_text(document,'utf8')
     return detail

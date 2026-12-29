@@ -4,9 +4,9 @@ $ErrorActionPreference='Stop'
 $source=Split-Path -Parent $PSScriptRoot
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required' }
 if (-not $Destination) {
-    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_097'
+    $Destination=Join-Path $env:LOCALAPPDATA 'XC_NX_098'
     if($Destination -notmatch '^[A-Za-z]:[\\/][A-Za-z0-9_.\\/-]{1,66}$'){
-        $Destination=Join-Path $env:SystemDrive ('XC_NX_097_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
+        $Destination=Join-Path $env:SystemDrive ('XC_NX_098_'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value.Split('-')[-1])
     }
 }
 $Destination=[IO.Path]::GetFullPath($Destination)
@@ -27,13 +27,28 @@ if ($Uninstall) {
     return
 }
 & (Join-Path $PSScriptRoot 'check_package.ps1') -SourceOnly
+function Assert-XcNxVersion($Info,[string]$File) {
+    # NX 2412.1700 reports major 2412 and minor 1700. Allow other maintenance builds.
+    foreach($major in $Info.ProductMajorPart,$Info.FileMajorPart){
+        if($major -gt 0 -and $major -ne 2412){
+            throw "文件主版本为 $major，需要 NX 2412。请用 -NxRoot 指定正确的 NX 安装目录。文件 $File"
+        }
+    }
+    if(!$Info.ProductMajorPart -and !$Info.FileMajorPart){
+        Write-Warning "无法读取文件版本，请确认来自 NX 2412：$File"
+    }
+}
 if(!$NxRoot) {
     $candidates=@($env:UGII_BASE_DIR,"$env:ProgramFiles\Siemens\NX2412")
     foreach($drive in [IO.DriveInfo]::GetDrives()){
         if($drive.DriveType -eq 'Fixed'){$candidates+=@("$($drive.Name)Program Files\Siemens\NX2412","$($drive.Name)Siemens\NX2412")}
     }
     foreach($v in ($candidates | Where-Object {$_ -and $_ -match '2412'})){
-        if(Test-Path -LiteralPath "$v\NXBIN\ugraf.exe"){$NxRoot=$v;break}
+        $exe=Join-Path $v 'NXBIN/ugraf.exe'
+        if(!(Test-Path -LiteralPath $exe -PathType Leaf)){continue}
+        try { Assert-XcNxVersion ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe)) $exe }
+        catch { Write-Warning $_.Exception.Message; continue }
+        $NxRoot=$v;break
     }
     if(!$NxRoot){
         Add-Type -AssemblyName System.Windows.Forms
@@ -48,43 +63,54 @@ $NxRoot=[IO.Path]::GetFullPath($NxRoot).TrimEnd('\')
 foreach($f in 'NXBIN/ugraf.exe','NXBIN/run_journal.exe','NXBIN/nxpythonldr.dll','NXBIN/libufun_cam.dll',
     'MACH/resource/template_part/metric/mill_planar.prt','MACH/resource/template_part/metric/hole_making.prt',
     'MACH/resource/library/tool/metric/tool_database.dat'){
-    if(!(Test-Path -LiteralPath (Join-Path $NxRoot $f))){throw "请检查 NX 2412 加工模块及 NX Open 安装。找不到 NX 自带文件 $NxRoot\$f"}
+    $file=Join-Path $NxRoot $f
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "请检查 NX 2412 加工模块及 NX Open 安装。找不到 NX 自带文件 $file"}
+    if($f -in 'NXBIN/ugraf.exe','NXBIN/libufun_cam.dll'){
+        Assert-XcNxVersion ([Diagnostics.FileVersionInfo]::GetVersionInfo($file)) $file
+    }
 }
-Write-Host "NX 2412  $NxRoot"
+Write-Host "NX 目录  $NxRoot"
 Write-Host "XCTOOL   $Destination"
 $payload=Join-Path $source 'payload.sha256'
 $start=Join-Path $Destination 'StartNX.cmd'
 $shortcut=$null
 if(!$Isolated){
-    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.9.7.lnk'
+    $shortcut=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NX 2412 - XCTOOL 0.9.8.lnk'
     $link=(New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if((Test-Path -LiteralPath $shortcut) -and $link.TargetPath -ne $start){throw "已有同名快捷方式：$shortcut"}
 }
 $python=Join-Path $Destination 'runtime/python/python.exe'
 $old=$null
+$retry='请保留原目录，排查上述问题后选一个尚不存在的短路径重试，例如 .\Install.cmd -Isolated -Destination C:\XC098Trial'
 if(Test-Path -LiteralPath $Destination){
-    if(!(Test-Path -LiteralPath $receipt)){throw "目录已存在，请指定新的空路径 -Destination。$Destination"}
+    if(!(Test-Path -LiteralPath $receipt -PathType Leaf)){throw "目录已存在但缺少安装记录，未覆盖 $Destination。$retry"}
     $old=Get-Content -LiteralPath $receipt -Encoding UTF8 -Raw | ConvertFrom-Json
-    if(($old.Manifest -ne (Get-XcPackageHash $payload)) -or ([bool]$old.Isolated -ne [bool]$Isolated)){throw '已有不同版本。为保留项目，请使用另一个安装目录。'}
+    if(($old.Manifest -ne (Get-XcPackageHash $payload)) -or ([bool]$old.Isolated -ne [bool]$Isolated)){throw "版本或安装方式不同，未覆盖 $Destination。$retry"}
 } else {
     $zip=Join-Path $source 'reproductions/win64/embed.zip'
     if((Get-XcPackageHash $zip) -ne '009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b'){throw 'Python archive checksum failed'}
     Write-Host '正在校验安装包和展开离线环境…'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Split-Path -Parent $python))
-    & $python -X utf8 (Join-Path $source 'scripts/install_runtime.py') $source $Destination
-    if($LASTEXITCODE){throw "安装包不完整，未注册插件。请重新解压后重试。$Destination"}
+    try {
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Split-Path -Parent $python))
+        & $python -X utf8 (Join-Path $source 'scripts/install_runtime.py') $source $Destination
+        if($LASTEXITCODE){throw '请重新解压完整的安装包。'}
+    } catch { throw "展开离线环境失败，未注册插件。$Destination。$($_.Exception.Message) $retry" }
 }
-& $python -X utf8 (Join-Path $Destination 'scripts/check_runtime.py')
-if($LASTEXITCODE){throw '刀库或模板检查未通过，未注册插件。'}
+try {
+    & $python -X utf8 (Join-Path $Destination 'scripts/check_runtime.py')
+    if($LASTEXITCODE){throw '请核对离线依赖、刀库和模板。'}
+} catch { throw "安装自检失败，未继续注册插件。$Destination。$($_.Exception.Message) $retry" }
 $own=$false
 $userDir=$env:UGII_USER_DIR
 if($Isolated -or !$userDir){
     $userDir=Join-Path $Destination 'nxuser'
     $own=!$Isolated
 } elseif($old -and $old.OwnVariable -and $old.UserDir -eq $userDir){ $own=$true }
-[void][IO.Directory]::CreateDirectory($userDir)
-& (Join-Path $Destination 'scripts/register.ps1') -NxUserDir $userDir
+try {
+    [void][IO.Directory]::CreateDirectory($userDir)
+    & (Join-Path $Destination 'scripts/register.ps1') -NxUserDir $userDir
+} catch { throw "注册菜单未完成，请检查 $userDir。$($_.Exception.Message) $retry" }
 $launcher=@'
 @echo off
 setlocal

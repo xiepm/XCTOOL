@@ -321,6 +321,19 @@ def geometry(b,body,fixture,tags,cc):
     for g,ids in ((b.PartGeometry,[body.Tag]),(b.CheckGeometry,[fixture.Tag]),(b.CutAreaGeometry,tags)):
         require(sorted(cc._core._tags(g))==sorted(ids),'型腔清角切削区域异常')
 
+def _reference_operation(operations,op,program_view,feature,stage,tool_id):
+    """Resolve the original CSV row inside this program, independent of translated titles."""
+    from WorkbenchProcess import attr
+    fields={'FEATURE':feature,'LINE':str(stage['line']),'TABLE':stage['csv_sha256'],
+            'HASH':stage['row_sha256'],'TEMPLATE':stage['native_sha256'],'TOOL':tool_id}
+    require(all(fields.values()),'清角前序的来源证据不完整')
+    program=op.GetParent(program_view).Tag
+    candidates=[item for item in operations if item.Tag!=op.Tag and
+                all(attr(item,'XC_CSV_'+key)==value for key,value in fields.items()) and
+                item.GetParent(program_view).Tag==program]
+    require(len(candidates)==1,'清角前序工序缺失或重复，请核对程序组、特征、模板行及刀具')
+    return candidates[0]
+
 def verify(b,op,nx,plan,ev,body,fixture,mapped):
     import complex_cam as cc
     q=plan['process_lookup']
@@ -332,8 +345,7 @@ def verify(b,op,nx,plan,ev,body,fixture,mapped):
     validate(ev)
     previous=r['stages'][r['stages'].index(a)-1]
     part=nx.Session.GetSession().Parts.Work
-    ref,=[o for o in part.CAMSetup.CAMOperationCollection if o.Name.startswith('CV_') and
-        o.GetStringUserAttribute('XC_CSV_FEATURE',-1)==ev['feature'] and
-        o.GetStringUserAttribute('XC_CSV_LINE',-1)==str(previous['line'])]
+    ref=_reference_operation(part.CAMSetup.CAMOperationCollection,op,
+        nx.CAM.CAMSetup.View.ProgramOrder,ev['feature'],previous,uid(previous))
     return (b.ReferenceTool.Tag==ref.GetParent(nx.CAM.CAMSetup.View.MachineTool).Tag
         and read(b,nx,op)==ev['actual'])

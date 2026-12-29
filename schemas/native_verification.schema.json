@@ -114,6 +114,102 @@
                 },
                 "additionalProperties": true
               },
+              "geometry_coverage": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "holder_check_observed",
+                  "tool_tag",
+                  "holder_sections",
+                  "check_body_tags",
+                  "geometry_parent_tag",
+                  "parent_check_body_tags",
+                  "review_reasons"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "REVIEW_REQUIRED"
+                  },
+                  "holder_check_observed": {
+                    "type": "boolean",
+                    "description": "The native holder check was requested and observed. This does not establish holder geometry or collision clearance."
+                  },
+                  "tool_tag": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  },
+                  "holder_sections": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Stable holder section count. Zero indicates an explicitly empty holder. Null indicates unresolved or inconsistent readback."
+                  },
+                  "check_body_tags": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "description": "Direct operation selection. Empty means explicitly empty. Null means unavailable or inconsistent."
+                  },
+                  "geometry_parent_tag": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  },
+                  "parent_check_body_tags": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "description": "Geometry parent selection, separate from direct checks. Null includes parents that were not queried."
+                  },
+                  "review_reasons": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "HOLDER_NOT_REQUESTED",
+                        "HOLDER_CHECK_UNOBSERVED",
+                        "TOOL_PARENT_UNREADABLE",
+                        "TOOL_PARENT_CHANGED",
+                        "HOLDER_GEOMETRY_MISSING",
+                        "HOLDER_GEOMETRY_UNREADABLE",
+                        "HOLDER_GEOMETRY_CHANGED",
+                        "CHECK_GEOMETRY_MISSING",
+                        "CHECK_GEOMETRY_UNREADABLE",
+                        "NO_DIRECT_CHECK_GEOMETRY",
+                        "PARENT_CHECK_ONLY",
+                        "PARENT_REFERENCE_ONLY",
+                        "PARENT_CHECK_CHANGED",
+                        "CHECK_GEOMETRY_CHANGED",
+                        "REFERENCE_ONLY",
+                        "PHYSICAL_FIXTURE_UNVERIFIED",
+                        "ENVELOPE_BINDING_MISMATCH"
+                      ]
+                    }
+                  }
+                },
+                "description": "Current-session observations only. Tags do not identify geometry after reopening. No fixture, assembly or production approval."
+              },
               "stock_policy": {
                 "type": "object",
                 "required": [

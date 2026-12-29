@@ -164,16 +164,24 @@ def _report(folder, target, shown):
 
 @pytest.mark.parametrize('target', [planar, whole])
 def test_saved_review_maps_original_keys_and_keeps_failure_visible(tmp_path, target, shown):
+    (tmp_path / 'P4_TEST.prt').write_bytes(b'saved validation copy')
     page = _report(tmp_path, target, shown)
     assert 'XC_PROGRAM（加工程序）' in page and 'display/XC_VIEW.prt' in page
     assert all(caption in page for caption in EXPECTED.values())
-    assert 'ROLLED_BACK' not in page and 'P4_TEST.prt' in page
+    assert 'ROLLED_BACK' not in page and 'href="P4_TEST.prt"' in page
     if target is planar:
         assert '补加工 ' + EXPECTED['REST_LANDS'] in page
         assert 'D6&lt;&amp;&gt;' in page and '未放行' in page
     else:
         assert '整件待复核' in page
         assert [page.index(c) for c in EXPECTED.values()] == sorted(page.index(c) for c in EXPECTED.values())
+
+
+@pytest.mark.parametrize('target', [planar, whole])
+def test_translated_display_without_saved_original_has_no_raw_link(tmp_path, target, shown):
+    page = _report(tmp_path, target, shown)
+    assert 'display/XC_VIEW.prt' in page
+    assert 'href="P4_TEST.prt"' not in page and '缺少验证副本' in page
 
 
 @pytest.mark.parametrize('target', [planar, whole])

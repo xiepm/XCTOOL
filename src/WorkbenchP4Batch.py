@@ -225,9 +225,37 @@ def _display_reservations(part,nx,ops):
     return {g.Tag:g.Name.strip().upper() for g in groups if g.Tag not in owned}
 
 
+def _open_copy(nx,s,path,kind):
+    import WorkbenchPersistence as persistence
+    if s.IsBatch is not True or s.Parts.Work is not None or s.Parts.Display is not None:
+        raise ValueError('仅允许独立空白批处理会话')
+    part,load=s.Parts.OpenBaseDisplay(str(path))
+    try:
+        persistence.check_load(s,part,load,path,kind)
+    except Exception:
+        if part is not None and part.FullPath and Path(part.FullPath).resolve()==path.resolve():
+            part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+        raise
+    return part
+
+
+def _save_generated(nx,s,part,target,input_sha256):
+    """No audit or second open can convert a failed worker save into a success."""
+    import WorkbenchPersistence as persistence
+    if s.IsBatch is not True:raise ValueError('仅允许在独立批处理内保存验证副本')
+    try:
+        revision=persistence.save(part,nx,target,'工艺验证副本',session=s,private=True)
+        if revision==input_sha256:
+            raise ValueError('工艺验证副本与无工序输入相同，保存未确认')
+    except Exception:
+        if part.FullPath and Path(part.FullPath).resolve()==target.resolve():
+            part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+        raise
+
+
 def _save_display(nx,folder,plan,receipt,hashes):
     """Open only a private clone. Never save or rename the validated PRT."""
-    import WorkbenchProcess as process
+    import WorkbenchProcess as process,WorkbenchPersistence as persistence
     s=nx.Session.GetSession()
     if not s.IsBatch or s.Parts.Work is not None:raise ValueError('仅允许独立空白批处理会话')
     original=receipt is not None
@@ -266,11 +294,8 @@ def _save_display(nx,folder,plan,receipt,hashes):
     if digest(view)!=hashes[target]:raise ValueError('复制后的零件摘要不一致')
     info=dict(operations=names,part_name=view.name,production_release=False,status='review')
     for reopen in (False,True):
-        part,load=s.Parts.OpenBaseDisplay(str(view))
+        part=_open_copy(nx,s,view,'双语展示副本重开' if reopen else '双语展示副本')
         try:
-            load.Dispose()
-            if Path(part.FullPath).resolve()!=view.resolve() or s.Parts.Work.Tag!=part.Tag:
-                raise ValueError('未打开独立展示副本')
             if not s.IsCamSessionInitialized():s.CreateCamSession()
             ops=_display_order(part,nx,names,info.get('labels'))
             reserved=_display_reservations(part,nx,ops)
@@ -280,8 +305,8 @@ def _save_display(nx,folder,plan,receipt,hashes):
                 if digest(dest/'before_labels.cls')!=hashes[cls]:
                     raise ValueError('展示副本刀位与原验证文件不一致')
                 _display_order(part,nx,names,info['labels'])
-                saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
-                saved.Dispose()
+                persistence.require_titles(info)
+                view_hash=persistence.save(part,nx,view,'双语展示副本',session=s,private=True)
             else:
                 import WorkbenchStations as stations
                 stations.confirm(part,nx,ops,info)
@@ -293,16 +318,24 @@ def _save_display(nx,folder,plan,receipt,hashes):
                 if digest(after)!=info['named_cls_sha256'] or digest(dest/'named.cls')!=info['named_cls_sha256']:
                     raise ValueError('双语展示副本保存重开后刀位变化')
         finally:
-            part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
-        if not reopen:view_hash=digest(view)
+            if part.FullPath and Path(part.FullPath).resolve()==view.resolve():
+                part.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
+        if not reopen:
+            if persistence.digest(view)!=view_hash:raise ValueError('关闭展示副本后保存文件已变化')
+            if view_hash==hashes[target]:raise ValueError('双语展示副本仍是原始文件，保存未确认')
     if digest(view)!=view_hash or digest(dest/'parameters.json')!=info['parameters_sha256']:
         raise ValueError('展示副本或参数记录已变化')
     summary=process.headline(info['parameter_summary'])
     import WorkbenchLabels as captions
     native_used=captions.verified_templates(dest,info,record)
+    # Reuse the existing names.json record for opening this display copy in a
+    # different session. It must never replace the raw operation identifiers.
+    names_file=dest/'names.json'
+    with names_file.open('x',encoding='utf8') as f:json.dump(info,f,ensure_ascii=False,indent=2)
     lines=['仅供仿真复核，禁止上机。原验证结果及未通过项保持不变。',summary,
            'SHA-256',*[p.relative_to(folder).as_posix()+'  '+h for p,h in hashes.items()],
            'display/XC_VIEW.prt  '+view_hash,'display/named.cls  '+info['named_cls_sha256'],
+           'display/reopened.cls  '+info['named_cls_sha256'],'display/names.json  '+digest(names_file),
            'display/parameters.json  '+info['parameters_sha256'],
            '原程序组或装夹标识\t展示名称\t所属工序',
            *(g['id']+'\t'+g['label']+'\t'+', '.join(g.get('operations',[]))
@@ -332,10 +365,20 @@ def display_copy(nx,folder,plan,receipt=None):
 
 def _display_links(folder):
     if (folder/'display_error.txt').is_file():
-        return '<p><a href="display_error.txt">双语展示副本未完成，查看失败记录</a>。请以原工艺验证记录为准。</p>'
+        lines=(folder/'display_error.txt').read_text('utf8',errors='replace').splitlines()
+        detail=html.escape(lines[-1][:240]) if lines else '请查看失败记录'
+        return ('<p><a href="display_error.txt">双语展示副本未完成，查看失败记录</a> · '+detail+
+                '。请以原工艺验证记录为准。</p>')
     dest=folder/'display'
-    if not all((dest/f).is_file() for f in ('XC_VIEW.prt','evidence.txt','parameters.html')):return ''
-    summary=(dest/'evidence.txt').read_text('utf8').splitlines()[1]
+    if not dest.exists():return ''
+    try:
+        import WorkbenchPersistence as persistence
+        info=persistence.display_info(folder)
+        if not (dest/'parameters.html').is_file():raise ValueError('参数页面缺失')
+        import WorkbenchProcess as process
+        summary=process.headline(info['parameter_summary'])
+    except Exception as exc:
+        return '<p>双语展示副本待核 · '+html.escape(str(exc))+'。请以原工艺验证记录为准。</p>'
     return ('<section style="padding:12px;background:#fff0d8"><b>双语展示副本 · 原验证结论不变</b>'
             '<br>'+html.escape(summary)+'<br><a href="display/XC_VIEW.prt">打开 XC_VIEW.prt</a> · '
             '<a href="display/parameters.html">逐道参数与核对依据</a> · '
@@ -343,7 +386,10 @@ def _display_links(folder):
             +html.escape(str(dest/'XC_VIEW.prt'))+'</section>')
 
 
-def status(folder,title,msg,active=False):
+def status(folder,title,msg,active=False,*,retained=True):
+    if not retained:
+        title='未保留工序 · 未保存工艺副本，未放行'
+        msg='P4_TEST.prt 仅为无工序的输入副本。'+msg
     page=folder/'status.html'
     links=''.join('<p><a href="'+file.relative_to(folder).as_posix()+'">'+html.escape(label)+'</a></p>' for file,label in
                   [(folder/'review/thread_study/form/XC_WHOLE_PLAIN.prt','无槽整件副本 · 仅供复核'),
@@ -501,7 +547,7 @@ def worker(job):
     buf=source.read_bytes()
     if hashlib.sha256(buf).hexdigest()!=data['sha256']:raise ValueError('源文件已变化')
     with target.open('xb') as f:f.write(buf)
-    p,load=s.Parts.OpenBaseDisplay(str(target));load.Dispose()
+    p=_open_copy(nx,s,target,'工艺验证副本')
     if not s.IsCamSessionInitialized():s.CreateCamSession()
     if Path(p.FullPath).resolve()!=target.resolve() or list(p.CAMSetup.CAMOperationCollection):raise ValueError('不是空白验证副本')
     state=dict(events=[],preferred_provider='XCTOOL')
@@ -578,8 +624,7 @@ def worker(job):
             if not result.get('rows') and result.get('csv_frame') and actual.get('only_holes'):
                 import WorkbenchCsvCycles as cycles
                 cycles.hide_new_net_boxes(plan,p,nx,existing_bodies)
-            saved=p.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
-            saved.Dispose()
+            _save_generated(nx,s,p,target,data['sha256'])
         p.Close(nx.BasePart.CloseWholeTree.FalseValue,nx.BasePart.CloseModified.CloseModified,None)
         receipt=None
         if ops:
@@ -623,20 +668,19 @@ def worker(job):
         shown=display_copy(nx,folder,plan,receipt) if receipt is not None else None
         if whole:
             detail=piece.report(folder,plan,result,receipt,shown)
-            status(folder,'整件试算结束 · 未放行',detail+speed+replay)
+            status(folder,'整件试算结束 · 未放行',detail+speed+replay,retained=bool(ops))
             return
         if planar:
             detail=region.report(folder,full,result,receipt,shown)
             status(folder,'平面试算结束 · 未放行',region.message(region.preview(full))+detail+' 实际保留 %d 道。'%len(ops)+
-                 '仅核对计划内工序，整件残料可能含未编程区域。'+source_steps.summary(result,receipt)+speed+replay)
+                 '仅核对计划内工序，整件残料可能含未编程区域。'+source_steps.summary(result,receipt)+speed+replay,retained=bool(ops))
             return
-        status(folder,'原表验证结束 · 未放行' if not result['rows'] else 'P4 验证结束 · 原模板未放行',source_steps.summary(result,receipt)+speed+replay)
+        status(folder,'原表验证结束 · 未放行' if not result['rows'] else 'P4 验证结束 · 原模板未放行',source_steps.summary(result,receipt)+speed+replay,retained=bool(ops))
         return
     if data.get('mode') is not None:raise ValueError('未知验证模式')
     result,ops=p4.run(p,nx,plan,folder)
     if not ops:raise ValueError('没有可保留的刀路，详见逐项回执')
-    saved=p.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
-    saved.Dispose()
+    _save_generated(nx,s,p,target,data['sha256'])
     import WorkbenchP4Alternate
     checks=[result.get('stock',{})]+[a for row in result['rows'] for a in row['attempts']]+result.get('repair',[])+result.get('thread_trials',[])
     flagged={a['name']for a in checks if a.get('name') in result['operations'] and not a.get('error')

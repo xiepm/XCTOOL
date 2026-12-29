@@ -1,5 +1,6 @@
 """Explicit source-library holder assemblies, shared by existing and new XC tools."""
 import copy
+import math
 import re
 import json
 import os
@@ -33,9 +34,52 @@ def cutter_type(row):
     if row.get('uf_codes')==[2,4]:return 'spot'
     return row.get('sourcekind') or 'unknown'
 
-def table(c,state):
+def _check_source(source,current):
+    # xc.confirm persists the selection with a timestamp, while xc.item and
+    # xc.selected_item return the original fields. No other extras are implied.
+    if not isinstance(source,dict):
+        raise SourceConflict('刀库来源无效，请重新确认装配')
+    if 'confirmed_at' in source:
+        stamp=source['confirmed_at']
+        if type(stamp) not in (int,float) or not 0<stamp<math.inf:
+            raise SourceConflict('刀库确认时间无效，请重新确认装配')
+        source={k:v for k,v in source.items() if k!='confirmed_at'}
+    if source!=current or any(type(source[k]) is not type(v) for k,v in current.items()):
+        raise SourceConflict('刀库来源已变化，请在当前安装中重新确认装配')
+
+
+def confirmed_source(c,state,recorded):
+    """Join a plan reference to an explicit current choice. Never upgrade a saved approval."""
+    saved=state.get('xc_selection',{}).get('tool_library')
+    m.require(isinstance(saved,dict) and 'confirmed_at' in saved and
+              isinstance(saved.get('selection_key'),str) and saved['selection_key'],
+              '请在刀具管理中重新确认当前刀库')
+    current=xc.item(c,'tool_library',saved['selection_key'])
+    _check_source(saved,current)
+    if isinstance(recorded,dict) and set(recorded)=={'path','sha256'}:
+        _check_source(recorded,{k:current[k] for k in ('path','sha256')})
+    else:
+        _check_source(recorded,current)
+    return current
+
+
+_NO_PLAN=object()
+
+
+def table(c,state,*,recorded=_NO_PLAN):
     import WorkbenchCsvTools as ct
-    ref=xc.selected_item(c,state,'tool_library')
+    saved=state.get('xc_selection',{}).get('tool_library')
+    if saved is not None:
+        m.require(isinstance(saved,dict) and all(isinstance(saved.get(k),str) and saved[k]
+                  for k in ('selection_key','name','sha256','path')),'刀库选择记录不完整，请在刀具管理中重新确认')
+    if recorded is _NO_PLAN:
+        ref=xc.selected_item(c,state,'tool_library')
+        if saved is not None:
+            # selected_item has already checked any relocation against the
+            # installed manifest. All other fields must still match for browsing.
+            _check_source(saved,dict(ref,path=saved['path']))
+    else:
+        ref=confirmed_source(c,state,recorded)
     return ref,ct.Library(ref)
 
 def holder_tool(ref,row):
@@ -214,6 +258,9 @@ def priority_modes(t):
 
 
 def priority_label(bound):
+    source=(bound.get('tool') or {}).get('source')
+    if not isinstance(source,dict) or not source.get('selection_key'):
+        return '原刀库待重新确认'
     if bound.get('prefer_for_drilling'):return '独立通孔同径优先'
     mode=bound.get('prefer_matching_mill')
     if not mode:return '已绑定装配'
@@ -225,27 +272,44 @@ def matching_mill(a,t,diameter_only=False):
     return a['source']['sha256']==t['source']['sha256'] and a['kind']==t['kind'] and (a['dimensions_mm']['D']==t['dimensions_mm']['D'] if diameter_only else a['dimensions_mm']==t['dimensions_mm'])
 
 
+def _editable_binding(c,state,tool,selection):
+    """Offer old values only for the same verified cutter and holder combination."""
+    previous=state.get('xc_tool_assemblies',{}).get(tool['id'])
+    if previous is None:return {}
+    try:
+        validate_binding(previous,ident=tool['id'])
+        _check_source(previous['tool']['source'],tool['source'])
+    except (KeyError,TypeError,AttributeError,OSError,ValueError):
+        # The old approval stays blocked. Only start a blank form after a
+        # fresh read of the explicitly selected library. Never edit the task here.
+        confirmed_source(c,state,tool['source'])
+        return None
+    if (dict(previous['tool'],source=tool['source'])!=tool or
+            any(previous['request'].get(k)!=v for k,v in selection.items())):return None
+    return previous
+
+
 def fields(c,state,part,selected):
     value=draft(c,state,part)
     selection=json.loads(selected)
     found=[x for x in combinations() if x['selection']==selection]
     m.require(len(found)==1,'夹持器或延长杆已变化，请重新选择')
+    bound=_editable_binding(c,state,value['tool'],selection)
     value['selection']=selection
     value['label']=display(value['tool'])+' / '+found[0]['label']
-    old=(state.get('xc_tool_assemblies',{}).get(value['tool']['id']) or {}).get('request',{})
+    old=(bound or {}).get('request',{})
     # Keep NX's existing shank. ProfileStartPosition did not persist in the live
     # NX 2412 test; exposing that field would promise a geometry we cannot verify.
     edit=[('刀具/夹持器',value['label']),
             ('伸出量记录 mm',str(old.get('stickout_mm',''))),
-            ('NX刀柄偏置 mm',str(old.get('holder_offset_mm',0.))),
+            ('NX刀柄偏置 mm',str(old.get('holder_offset_mm','' if bound is None else 0.))),
             ('延长杆长 mm',str(old.get('extension_length_mm') or '')),
             ('装配尺寸依据','')]
     if can_prefer(value['tool']):
-        bound=state.get('xc_tool_assemblies',{}).get(value['tool']['id']) or {}
-        edit.append(('独立通孔同径优先 1是0否','1' if bound.get('prefer_for_drilling') else '0'))
+        edit.append(('独立通孔同径优先 1是0否','1' if (bound or {}).get('prefer_for_drilling') else '0'))
     modes=priority_modes(value['tool'])
     if modes:
-        current=state.get('xc_tool_assemblies',{}).get(value['tool']['id'],{}).get('prefer_matching_mill')
+        current=(bound or {}).get('prefer_matching_mill')
         key=next((k for k,v in modes.items() if v==current),'0')
         labels=('1精' if '1' in modes else '')+('2粗' if '2' in modes else '')
         scoped=('11精' if '1' in modes else '')+('12粗' if '2' in modes else '')
@@ -262,6 +326,7 @@ def prepare(c,state,part,values):
     if modes:m.require(values[5].strip() in ('0',*modes),'请按提示选择优先范围和适用工序')
     if allowed:m.require(values[5].strip() in ('0','1'),'同径优先请填 1 或 0')
     m.require(values[4].strip(),'请填写装配尺寸依据；软件测试请明确标为虚拟装配')
+    m.require(values[1].strip() and values[2].strip(),'请按本次装配依据填写伸出量和刀柄偏置')
     numeric=lambda text:float(text.strip())
     request=dict(directory=str(SOURCE),stickout_mm=numeric(values[1]),holder_offset_mm=numeric(values[2]),
                  extension_length_mm=numeric(values[3]) if values[3].strip() else None,**value['selection'])
@@ -304,11 +369,12 @@ def validate_binding(bound,*,ident=None):
     t=bound['tool']
     m.require(t.get('id') and (ident is None or t['id']==ident),'装配审批与当前刀具标识不符，请重新确认')
     m.require(bound['request'].get('directory')==str(SOURCE),'夹持器目录已变化，请在当前安装中重新确认装配')
-    source=t['source']
+    source=t.get('source')
+    m.require(isinstance(source,dict),'刀具来源缺少选择记录，请重新确认装配')
     key=source.get('selection_key')
     m.require(isinstance(key,str) and key,'刀具来源缺少选择记录，请重新确认装配')
     current=xc.item(cfg,'tool_library',key)
-    if current!=source:raise SourceConflict('刀库来源已变化，请在当前安装中重新确认装配')
+    _check_source(source,current)
     raw,override,suffix=t['id'].partition(':override:')
     record=ct.Library(current).read_source(raw)
     if override:
@@ -317,7 +383,7 @@ def validate_binding(bound,*,ident=None):
         m.require(t['kind']==cutter_type(record)=='tap' and re.fullmatch('[0-9a-f]{64}',suffix)
                   and (t['index'],t['name'])==(record['index'],record['name']),'丝锥装配与原库记录不符')
     else:
-        m.require(not record['reasons'] and t==holder_tool(current,record),'装配刀具与原库记录不符，请重新确认')
+        m.require(not record['reasons'] and t==holder_tool(source,record),'装配刀具与原库记录不符，请重新确认')
     if 'prefer_matching_mill'in bound:
         m.require(bound['prefer_matching_mill'] in priority_modes(t).values(),'请核对铣刀类型和优先工序')
     if 'prefer_for_drilling'in bound:

@@ -92,7 +92,16 @@ void Panel::liveCommand(const std::wstring& action) {
     busy_ = false;
     const auto prior = context_.tag;
     refreshContext();
-    if (prior != context_.tag || workflow_.stage != page) {if(action==L"v4.example") livePage(2);return;}
+    if (prior != context_.tag || workflow_.stage != page) {
+        if (action != L"v4.example") return;
+        // OpenBaseDisplay can switch the work part before NX reports a
+        // partial load. Do not replace the failure with an operations refresh.
+        if (!reply.empty() && reply.rfind(L"\t未完成", 0) != 0) {
+            livePage(2);
+            return;
+        }
+        workflow_.stage = 0;
+    }
     liveRows_.clear(); selected_ = -1;
     resultKind_ = (action==L"v4.up" || action==L"v4.down") ? L"v4.operations" : action;
     std::wistringstream input(reply);

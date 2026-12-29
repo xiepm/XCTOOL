@@ -86,34 +86,25 @@ def load_task(path):
     return dict(schema='xcwb.task/1.0',preferred_provider='XCTOOL',events=[],pending=None,production_release=False)
 
 
-def save_part(part,nx,state,path):
+def save_part(part,nx,state,path,session=None):
     """A readable old PRT does not prove that NX saved the current revision."""
+    import WorkbenchPersistence as persistence
     m.require(part is not None and part.FullPath,'请先在 NX 另存为，确定工程位置')
     target=part.FullPath
     if 'saved_part_sha256' in state:
         del state['saved_part_sha256']
         m.write_json(path,state)
-    saved=part.Save(nx.BasePart.SaveComponents.FalseValue,nx.BasePart.CloseAfterSave.FalseValue)
-    m.require(saved is not None,'未读到 NX 保存结果，请核对工程')
-    try:
-        unsaved=saved.NumberUnsavedParts
-        m.require(type(unsaved) is int and unsaved==0 and part.IsModified is False and part.FullPath==target,
-                  '零件没有保存成功，请在 NX 中另存后重试')
-    finally:saved.Dispose()
-    state['saved_part_sha256']=m.sha(Path(target).read_bytes())
+    state['saved_part_sha256']=persistence.save(part,nx,target,'当前工程',session=session)
+    try:m.write_json(path,state)
+    except Exception as exc:
+        state.pop('saved_part_sha256',None)
+        raise ValueError('NX 文件已保存，任务记录写入失败，请核对文件及任务目录 · '+str(exc)) from exc
 
 
 def trial_history(state):
     """The task is keyed by part. A later preview cannot clear a published trial."""
-    executions=[state.get('xc_last_execution')]
-    executions.extend(e.get('result') for e in state.get('events',())
-                      if e.get('action_id')=='create' and e.get('actual_provider')=='XCTOOL')
-    for execution in executions:
-        if not isinstance(execution,dict) or execution.get('mode')=='p4_batch':continue
-        result=execution.get('result') or {}
-        if execution.get('mode')=='current_part' and execution.get('attempted') is True:return True
-        if isinstance(result,dict) and result.get('xc_display_directory'):return True
-    return False
+    import WorkbenchPersistence as persistence
+    return persistence.published(state) is not None
 
 
 def legacy_review(state,part):
@@ -522,7 +513,9 @@ def open_example(live,nx,session,provider='MOSHENG',c=None):
         folder.mkdir(parents=True)
         target=folder/('XC_CONTROL_'+uuid.uuid4().hex[:8]+'.prt')
         shutil.copyfile(source,target)
-        p,status=session.Parts.OpenBaseDisplay(str(target));status.Dispose()
+        import WorkbenchPersistence as persistence
+        p,status=session.Parts.OpenBaseDisplay(str(target))
+        persistence.check_load(session,p,status,target,'教学副本')
         state=load_task(task_path(live,p));state['preferred_provider']='XCTOOL'
         for role,key in [('tool_library','installed::XCWB_V9_Complex'),
                          ('frame','supplement::XC增补-V9复杂吸盘框'),
@@ -794,8 +787,18 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
                 if lines==['已刷新当前工程，可继续操作']:lines[0]=summary
                 else:lines.append(summary)
             except (ValueError,nx.NXException) as exc:lines.append('加工基准待核对 · '+str(exc))
-            try:lines.extend(s.split('\t',1)[-1] for s in batch_dispatch('batch','',provider,state,live,c,nx,session,part))
-            except ValueError as exc:lines.append('后处理批次未同步：'+str(exc)+'；请核对或重新接入已存工程')
+            job=state.get('xc_last_execution') or {}
+            if job.get('mode')=='p4_batch' and not list(part.CAMSetup.CAMOperationCollection):
+                lines.append('独立副本未写入当前工程，请在副本进度页核对保存及重开结果。')
+            else:
+                try:lines.extend(s.split('\t',1)[-1] for s in batch_dispatch('batch','',provider,state,live,c,nx,session,part))
+                except ValueError as exc:lines.append('后处理批次未同步：'+str(exc)+'；请核对或重新接入已存工程')
+        if action=='refresh' and provider=='XCTOOL' and part is not None:
+            import WorkbenchPersistence as persistence
+            notice=persistence.names_notice(part,nx,state,live)
+            if notice:
+                if lines==['已刷新当前工程，可继续操作']:lines=[]
+                lines.insert(0,notice)
         try:lines.extend(xc.summary(c,state) if provider=='XCTOOL' else [s.split('\t',1)[-1] for s in live.prepare(session,part,c,'')])
         except Exception as exc:lines.append('准备信息读取未完成：'+str(exc))
         return done(lines)
@@ -825,8 +828,13 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         return done(['已选中当前目标实体 · '+part.Leaf,
                      '进入加工后，点“设置毛坯（NX）”，在 WORKPIECE 中指定部件和毛坯'])
     if action=='save':
-        save_part(part,nx,state,path)
-        return done(['已保存 NX 工程与任务记录 · '+str(part.FullPath)])
+        save_part(part,nx,state,path,session)
+        lines=['已保存 NX 工程与任务记录 · '+str(part.FullPath)]
+        if provider=='XCTOOL':
+            import WorkbenchPersistence as persistence
+            notice=persistence.names_notice(part,nx,state,live,just_saved=True)
+            if notice:lines.insert(0,'文件已保存 · '+notice)
+        return [row(state['preferred_provider'],'@provider'),library_status()]+[row(s) for s in lines]
     if action in ('origin','clearance','resources','requirements'):
         messages={
             'origin':'请在 NX 工序导航器“几何”中编辑 MCS，确认原点和方向；WCS 与 MCS 不自动同步。此来源的直接编辑入口待接通。',
@@ -855,7 +863,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
             state['native_verification']=result
             state['events'].append(dict(action_id='native_check',actual_provider='INTERNAL',result=result,time=time.time()))
             lines=verification.lines(result)+lines
-        else:lines+=['刀路、选刀和补偿检查；点击“检查结果”运行 NX 原生过切检查']
+        else:lines+=['已查看刀路、选刀和补偿记录。要重新运行 NX 原生过切检查，请在第 4 步点击“检查加工问题”。']
         return done(lines)
     if action in ('post','native_post') and provider=='XCTOOL':
         import WorkbenchDatum as datum
@@ -978,8 +986,7 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 保存当前零件',nx.NXMessageBox.DialogType.Question,
             '当前零件有修改。是否先保存 '+str(part.Leaf)+'，再开始自动编程？\n选择“否”仍可在当前工程生成，独立副本需先保存。')
         if reply==1:
-            save_part(part,nx,state,path)
-            m.write_json(path,state)
+            save_part(part,nx,state,path,session)
         elif reply!=2:
             return done(['已取消，未保存零件'])
     if action in ('create','source_create'):
@@ -987,11 +994,16 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
         batch_dispatch('begin','',provider,state,live,c,nx,session,part)
     if action in ('create','source_create') and provider=='XCTOOL':
         try:
+            previous=state.get('xc_last_execution')
             rows=(xc.source_dialog if action=='source_create' else xc.auto_dialog)(c,state,live,nx)
             result=state.get('xc_last_execution',{})
+            if result is previous:result={}
             state['events'].append(dict(action_id='create',requested_provider=provider,actual_provider=provider,
                 implementation_ref=('xc_part_source_ui.Controller' if action=='source_create' else 'xc_part_autocam_ui.Context'),result=result,time=time.time()))
-            if result.get('attempted'):
+            import WorkbenchPersistence as persistence
+            if result.get('attempted') and result.get('mode')!='p4_batch':
+                state.pop('saved_part_sha256',None)
+            if persistence.published_here(result):
                 try:rows+=batch_dispatch('batch','',provider,state,live,c,nx,session,part)
                 except ValueError as exc:rows.append(row('当前 NX 回读：'+str(exc)+'；以当前工序为准，原生窗口取消可能撤销本次对象。'))
             m.write_json(path,state)

@@ -357,13 +357,20 @@ def refine(a,items,report,layer,tm):
     selectors=[];missing=[];details=[]
     for row in layer['items']:
         it=index[row['feature_id']]
-        if it.get('role')=='hole' and it['kind'] in ('unknown_bore','stepped_unknown_bore'):
-            row.update(_segment_review())
-            row['note']='孔口或孔段尚未确认，需复核。'
-            missing.append(it['feature_id'])
-            continue
-        if it['feature_id'] in invalid:
-            row.update(_segment_review(offsets.get(it['feature_id']),interruptions.get(it['feature_id'])))
+        unknown=it.get('role')=='hole' and it['kind'] in ('unknown_bore','stepped_unknown_bore')
+        if unknown or it['feature_id'] in invalid:
+            from xc_multiview import crossing_review
+            if unknown:
+                row.update(_segment_review())
+                row['note']='孔口或孔段尚未确认，需复核。'
+            else:
+                row.update(_segment_review(offsets.get(it['feature_id']),interruptions.get(it['feature_id'])))
+            # A verified intersection explains the hold without turning a
+            # partial wall into a separate bore or resolving a native conflict.
+            evidence=crossing_review(body,it,items)
+            if evidence:
+                row['note'],detail=evidence
+                details.append(detail)
             missing.append(it['feature_id'])
             continue
         # Audit only proposed coverage associations, without assigning the

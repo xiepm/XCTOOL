@@ -362,10 +362,8 @@ def run(part,nx,r,folder,rows,result,g):
     flush()
     before=regions.scans(folder,result,'original',ctx)
     from WorkbenchCurrent import source_entries
-    require(all(rest.valid(e) for e in source_entries(result)) and
-            result['original']['motion']['unresolved']==[] and
-            not any(v['missing'] or v['boundary_or_nonmanifold_edges'] for v in before),
-            '原生检查或双档材料对照未通过，停止补加工')
+    rest.require_recut_input(result['original'],source_entries(result),before,
+                             '原生检查或双档材料对照未通过，停止补加工')
     seen={int(k)for s in before for k,f in s['faces'].items() if f['stock']}
     for axis,name in _REST:
         tags=[f['tag'] for f in ctx['info'].values() if f['tag'] in seen and f['uf_type']==22

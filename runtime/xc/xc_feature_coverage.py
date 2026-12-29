@@ -1171,6 +1171,14 @@ def interrupted_profiles(body,items,native,links,sections):
     return result
 
 
+def eccentric_shifts(centers):
+    """Signed part-XY changes across two verified shoulders, not work offsets."""
+    first,middle,end=centers
+    if any(len(p)!=2 or not all(_number(x) for x in p) for p in (first,middle,end)):
+        raise ValueError('Invalid section centre')
+    return tuple(sub(middle,first)),tuple(sub(end,middle))
+
+
 def _segment_review(link=None,profile=None):
     note='孔段、端面、台肩或当前面号不一致，需复核整组'
     if link is not None:
@@ -1180,6 +1188,10 @@ def _segment_review(link=None,profile=None):
                   '、'.join(map(str,link.walls)),'、'.join(map(str,link.shoulders)),*link.offsets,
                   link.walls[0],link.walls[-1],2*link.radii[-1],link.levels[0]-link.levels[-1],
                   link.levels[-2]-link.levels[-1])
+        shifts=eccentric_shifts(link.centers_xy)
+        note+=('工件坐标中，上段至中段孔心偏移 XY (%+.6g, %+.6g) mm，'
+               '中段至末段 (%+.6g, %+.6g) mm。外入口 Z=%.6g，末段起点 Z=%.6g mm。')%(
+                   *shifts[0],*shifts[1],link.levels[0],link.levels[-2])
         if profile is not None:
             note+='实测分段 '+'、'.join('D%g×%g'%(s.diameter,s.top-s.bottom) for s in profile.spans)+' mm。'
             note+=('上段共享同一台肩面组，' if profile.shared else '上段共享归属待核，')

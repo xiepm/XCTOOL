@@ -164,6 +164,29 @@ def _check_hole_partition(job):
                 '装夹计划孔组有遗漏、重复、错分或顺序变化')
 
 
+def _entry_dimensions(item, dims=None):
+    """Bind a witnessed front mouth, leaving P4 to recover XY from the NX face."""
+    from WorkbenchAccess import finite, point3
+    d=item.get('dimensions',{}) if dims is None else dims
+    if 'entry_center_mm' not in d or 'access_axis' in d:return d
+    layers=d.get('axial_segments')
+    require(item.get('kind')=='through_bore' and isinstance(layers,list) and len(layers)==1
+            and type(d.get('segments')) is int and d['segments']==1
+            and not any(k in d for k in ('observed_axes','native_basis','end_center_mm'))
+            and not any(d.get(k) for k in ('cone_face_tags','shoulder_face_tags','crossing_face_tags')),
+            '缺少可独立复核的正面通孔入口方向')
+    seg=layers[0]
+    require(isinstance(seg,dict) and type(seg.get('face_tag')) is int and seg['face_tag']>0
+            and [seg['face_tag']]==d.get('seed_face_tags')==item.get('face_tags')
+            and all(finite(seg.get(k)) for k in ('top_z','bottom_z','depth','diameter'))
+            and finite(d.get('depth_mm')) and finite(d.get('diameter_mm'))
+            and seg['diameter']==d['diameter_mm']>0 and seg['depth']==d['depth_mm']>0
+            and point3(d['entry_center_mm'])[2]==seg['top_z']>seg['bottom_z']
+            and abs(seg['top_z']-seg['bottom_z']-seg['depth'])<1.e-6,
+            '正面通孔入口与原始圆柱孔段不一致')
+    return dict(d,access_axis=Z)
+
+
 def _entry_signature(d):
     """Normalize only the representation, never reverse the selected mouth."""
     from WorkbenchAccess import point3
@@ -200,7 +223,8 @@ def _check_features(lookup,job):
             # ring chain. Recheck the route before accepting that refinement.
             require(refined and direction(new['access_axis'])==Z,'缺少原始特征入口方向')
         if not refined and ('entry_center_mm' in old or 'entry_center_mm' in new):
-            require(_entry_signature(old)==_entry_signature(new),'原特征入口、出口或观察证据变化')
+            require(_entry_signature(_entry_dimensions(original))==_entry_signature(_entry_dimensions(item)),
+                    '原特征入口、出口或观察证据变化')
         if not refined and item['kind'] in DRILLS:
             require(old.get('axial_segments')==new.get('axial_segments'),'原圆柱孔段变化')
     by_id=dict(zip(keys,job['items']))
@@ -209,7 +233,8 @@ def _check_features(lookup,job):
         require(ref and ref['kind']==item['kind'] and ref.get('face_tags')==item.get('face_tags'),
                 '孔加工与原特征不一致')
         dims=item['dimensions']
-        require(_entry_signature(dims)==_entry_signature(ref['dimensions']),'孔组与原特征入口不一致')
+        require(_entry_signature(_entry_dimensions(item))==_entry_signature(_entry_dimensions(ref)),
+                '孔组与原特征入口不一致')
         require(dims.get('axial_segments')==ref['dimensions'].get('axial_segments'),'孔组与原圆柱孔段不一致')
         if 'access_axis' in dims or 'access_axis' in ref['dimensions']:
             require(direction(dims.get('access_axis'))==direction(ref['dimensions'].get('access_axis')) in axes,
@@ -687,7 +712,7 @@ def _obstructed(frames,holes,bounds):
             require(direction(dims['access_axis'])==axis,'孔口与工步方向不同')
         entry=_center(segment)
         if 'entry_center_mm' in dims:
-            require(access.bore_entry(item.get('kind'),dims,axis)==entry,'工步使用了错误的孔口')
+            require(access.bore_entry(item.get('kind'),_entry_dimensions(item),axis)==entry,'工步使用了错误的孔口')
         support=supports[axis]
         for sg,sub,tool,depth in stages:
             require(direction(sg['axis'])==axis,'同孔工步方向不一致')
@@ -1517,13 +1542,17 @@ def _retained_schedule(job,planned,rows):
         dims=item['dimensions']
         entry=None
         if 'entry_center_mm' in dims:
-            require(_entry_signature(dims)==_entry_signature(row.get('dimensions') or {}),'孔工步的入口记录已变化')
-            entry=access.bore_entry(item['kind'],dims,row['axis'])
+            bound=_entry_dimensions(item)
+            stored=row.get('dimensions') or {}
+            require(('access_axis' in stored)==('access_axis' in dims) and
+                    _entry_signature(bound)==_entry_signature(_entry_dimensions(item,stored)),
+                    '孔工步的入口记录已变化')
+            entry=access.bore_entry(item['kind'],bound,row['axis'])
         if 'origin' in job or 'segments' in row:
             segments=row.get('segments')
             require(isinstance(segments,list) and segments and all(isinstance(s,dict) and
                     direction(s.get('axis'))==direction(row['axis']) for s in segments),'孔段刀轴与装夹不一致')
-            if entry is None:
+            if entry is None or 'access_axis' not in dims:
                 # Front axial features store the entrance plane on the source
                 # cylinder. Its parameter direction may point either way.
                 layers=dims.get('axial_segments')
@@ -1531,7 +1560,7 @@ def _retained_schedule(job,planned,rows):
                         layers==(row.get('dimensions') or {}).get('axial_segments') and
                         layers[0]['face_tag']==segments[0].get('face_tag') and
                         _center(segments[0])[2]==layers[0]['top_z']>layers[0]['bottom_z'],'正面孔柱入口不一致')
-                entry=_center(segments[0])
+                if entry is None:entry=_center(segments[0])
             require(all(_center(s)==entry for s in segments),'孔段与计划孔口位置不符')
         port=job.get('port_routes',{}).get(item['feature_id'])
         kind='indexed_port' if port else item['kind']

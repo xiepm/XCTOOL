@@ -324,6 +324,8 @@ def report(folder,plan,record,receipt,shown=None):
     for name in ops:
         c=checks.get(name,{});g=c.get('gouge',{})
         body.append('<tr>'+''.join('<td>'+esc(t)+'</td>' for t in [display.get(name,name),tools.get(name,'待核'),'通过' if c.get('passed')else '待核',g.get('gouges','—'),g.get('holder_collisions','—')])+'</tr>')
-    body.append('</table><p><a href="status.html">返回副本和原始记录</a>　<a href="P4_TEST.prt">原始验证副本</a></p>')
+    from WorkbenchPersistence import validation_link
+    raw_link=validation_link(folder,ops)
+    body.append('</table><p><a href="status.html">返回副本和原始记录</a>　'+raw_link+'</p>')
     (folder/'whole_report.html').write_text(''.join(body),'utf8')
     return title+'。'+detail

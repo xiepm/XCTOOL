@@ -179,6 +179,9 @@ def launch(part,nx,live,c,state):
         trial['events'].append(dict(action_id='create',requested_provider='XCTOOL',actual_provider='XCTOOL',
             implementation_ref='xc_part_autocam_ui.Context',result=result,time=__import__('time').time()))
         state.clear();state.update(trial)
+        # A queued worker or a failed legacy attempt is not a new current batch.
+        import WorkbenchPersistence as persistence
+        if not persistence.published_here(result):return lines
         try:
             attached=actions.batch_dispatch('existing','','XCTOOL',state,live,c,nx,s,part)
             lines.append(attached[0].split('\t',1)[-1])

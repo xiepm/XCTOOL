@@ -67,8 +67,7 @@ def fixture(folder, original):
 def session(monkeypatch, folder, names, fault=None):
     """Simulate an unordered CAM collection and a separate native program tree."""
     show = folder / 'display' / 'XC_VIEW.prt'
-    s = NS(IsBatch=True, Parts=NS(Work=None), opened=[], IsCamSessionInitialized=lambda: True)
-    result = NS(Dispose=lambda: None)
+    s = NS(IsBatch=True, Parts=NS(Work=None, Display=None), opened=[], IsCamSessionInitialized=lambda: True)
 
     def open_copy(file):
         assert s.Parts.Work is None and Path(file) == show
@@ -91,7 +90,8 @@ def session(monkeypatch, folder, names, fault=None):
         def save(*args):
             assert not reopening
             show.write_text(json.dumps([[o.Name, o.attrs] for o in ops]))
-            return result
+            part.IsModified = False
+            return NS(NumberUnsavedParts=0, Dispose=lambda: None)
 
         station = Group(*ops)
         station.Tag = 1100 if reopening else 1010
@@ -102,10 +102,13 @@ def session(monkeypatch, folder, names, fault=None):
         setup = NS(GetRoot=lambda _: Group(station), CAMOperationCollection=ops[::-1], OutputClsf=export)
         if reopening and fault == 'extra':
             setup.CAMOperationCollection.append(Op('unexpected', 99))
-        part = NS(FullPath=file, Tag=1, CAMSetup=setup, Save=save,
-                  Close=lambda *_: setattr(s.Parts, 'Work', None))
-        s.Parts.Work = part
-        return part, result
+        def close(*_):
+            s.Parts.Work = s.Parts.Display = None
+
+        part = NS(FullPath=file, Tag=1, CAMSetup=setup, Save=save, IsModified=not reopening,
+                  IsFullyLoaded=True, Close=close)
+        s.Parts.Work = s.Parts.Display = part
+        return part, NS(NumberUnloadedParts=0, Dispose=lambda: None)
 
     def attach(part, nx, ops, state, plan, entries, dest, info):
         assert set(entries) == set(names)

@@ -70,8 +70,13 @@ def sink(b,wall):
     """Read a complete analytic countersink from the UF arcs, independently of FBM."""
     f=b.faces[wall]
     check(f['uf_type']==16 and f['sense']==-1 and wall not in b.invalid and len(b.adj[wall])==2)
+    return _sink_ends(b,wall,b.adj[wall].values())
+
+
+def _sink_ends(b,wall,ends):
+    f=b.faces[wall]
     ports=[];tips=[]
-    for t in b.adj[wall].values():
+    for t in ends:
         n=b.faces[t]
         check(t not in b.invalid)
         if n['uf_type']==22:tips.append(t)
@@ -115,6 +120,194 @@ def sink(b,wall):
         kind='mv_sink_blind'
     d.update(depth_mm=depth,cone_face_tags=sorted(tags-{wall}))
     return kind,tags,d
+
+
+def _cross_axis(actual,expected):
+    # A near-unit dot product alone can hide a transverse tilt.
+    check(len(actual)==3 and all(type(x) in (int,float) and math.isfinite(x) for x in actual)
+          and min(math.dist(actual,expected),math.dist(actual,[-v for v in expected]))<=EPS)
+
+
+def _external(b,tag,p,n):
+    """Limit this diagnostic to observable opposed exterior datum planes."""
+    axis,=[u for u in AXES.values() if same(n,u)]
+    j=next(i for i,v in enumerate(axis) if v)
+    z=b.a['bounds'][j+(3 if axis[j]>0 else 0)]
+    _support(b,tag,axis,p)
+    check(near(p[j],z) and same(b.faces[tag]['bounds'][j::3],[z,z]))
+
+
+def _intersection_loop(edges,first,radius,axis,port,side_radius,outward):
+    """One closed intersection on both measured cylinders, before the side port."""
+    # An imported loop may consist of one periodic curve or several trims.
+    # Only a single closed connected chain is usable.
+    points=[]
+    for e in edges:
+        check(e['linear'] is False and e['circular'] is False and not e.get('arc_geometry')
+              and not e.get('arc_geometry_error') and len(e['vertices'])==2)
+        for p in e['vertices']:
+            check(len(p)==3 and all(type(x) in (int,float) and math.isfinite(x) for x in p))
+            for center,normal,r in ((first,axis,radius),(port,outward,side_radius)):
+                dv=sub(p,center)
+                distance=dot(dv,normal)
+                check(near(math.dist(dv,[distance*u for u in normal]),r))
+            check(dot(sub(p,first),outward)>EPS and dot(sub(p,port),outward)<-EPS)
+        points.append(e['vertices'])
+    start,current=points.pop()
+    while points:
+        check(not same(current,start))
+        (i,j),=[(i,j) for i,pair in enumerate(points) for j,p in enumerate(pair) if same(current,p)]
+        current=points.pop(i)[1-j]
+    check(same(current,start))
+
+
+def _transverse_ports(b,wall,peers,d):
+    """Require opposed exterior side ports and a reciprocal cut on each side.
+
+    The larger cylinder may have an intact top, neck and exit. Do not clear
+    its original rejection or manufacture an observed setup from this proof.
+    """
+    check(len(peers)==2)
+    first=d['entry_center_mm'];axis=d['access_axis'];radius=d['diameter_mm']/2
+    ports=[]
+    for t in sorted(peers):
+        other=b.faces[t]
+        plane,=[u for u in b.adj[t].values() if u!=wall]
+        normal=b.faces[plane]['normal']
+        check(t not in b.invalid and len(normal)==3 and near(math.hypot(*normal),1.)
+              and near(dot(normal,axis),0.))
+        _cross_axis(other['direction'],normal)
+        _axial(b,t,normal,-1)
+        center,r=_rim(b,t,plane,normal)
+        _cross_axis(_edge(b,t,plane)['arc_geometry']['axis'],normal)
+        check(r>EPS and near(r,other['radius']))
+        _external(b,plane,center,normal)
+        _offset(center,other['point'],normal)
+        # The small disk stays strictly inside the axial span of the wall.
+        v=sub(center,first)
+        height=-dot(v,axis)
+        span=dot(v,normal)
+        check(d.get('shoulder_depth_mm',0.)+r+EPS<height<d['depth_mm']-r-EPS and span>radius+EPS)
+        check(math.dist(v,[span*u-height*w for u,w in zip(normal,axis)])+r<radius-EPS)
+        edges=[b.edges[e] for e,u in b.adj[t].items() if u==wall]
+        check(edges)
+        _intersection_loop(edges,first,radius,axis,center,r,normal)
+        ports.append((center,r,normal))
+    (a,r,n),(c,s,m)=ports
+    check(near(r,s) and same(n,[-x for x in m]) and _offset(a,c,n)>EPS)
+    return r
+
+
+def crossed_port(b,wall):
+    """Bounded geometric review, never a normal sink() or a plan candidate."""
+    f=b.faces[wall]
+    check(f['uf_type']==16 and f['sense']==-1 and wall not in b.invalid)
+    neighbours=list(b.adj[wall].values())
+    peers={t for t in neighbours if b.faces[t]['uf_type']==16}
+    check(len(peers)==2)
+    ends=[t for t in neighbours if t not in peers]
+    check(len(ends)==2 and len(set(ends))==2)
+    if any(b.faces[t]['uf_type']==17 for t in ends):
+        kind,tags,d=_sink_ends(b,wall,ends)
+        check(kind=='mv_sink_through')
+    else:
+        # The ordinary axial inventory in this review uses +Z. Require the
+        # opposite real exit, never the floor of a pocket.
+        axis=AXES['+Z']
+        entry,=[t for t in ends if same(b.faces[t]['normal'],axis)]
+        exit_tag,=[t for t in ends if t!=entry]
+        first,r=_rim(b,wall,entry,axis)
+        last,s=_rim(b,wall,exit_tag,axis)
+        _support(b,entry,axis,first)
+        _support(b,exit_tag,AXES['-Z'],last)
+        _axial(b,wall,axis,-1)
+        _offset(first,f['point'],axis)
+        depth=_offset(first,last,axis)
+        check(depth>EPS and r>EPS and near(r,s) and near(r,f['radius']))
+        tags={wall}
+        d=dict(access_axis=list(axis),entry_center_mm=first,depth_mm=depth,diameter_mm=2*r,
+               entry_face_tag=entry,exit_face_tag=exit_tag,cone_face_tags=[],seed_face_tags=[wall])
+    axis=d['access_axis']
+    _external(b,d['entry_face_tag'],d['entry_center_mm'],axis)
+    stop=_edge(b,wall,d['exit_face_tag'])['arc_geometry']['center']
+    _external(b,d['exit_face_tag'],stop,[-v for v in axis])
+    for t in tags:
+        _cross_axis(b.faces[t]['direction'],axis)
+        for e,u in b.adj[t].items():
+            if u not in peers:_cross_axis(b.edges[e]['arc_geometry']['axis'],axis)
+    sides=tags|peers
+    used={e for t in sides for e in b.adj[t]}
+    check(not any(used.intersection(b.faces[t]['edge_tags']) for t in b.invalid if t in b.faces))
+    r=_transverse_ports(b,wall,peers,d)
+    d['crossing_face_tags']=sorted(peers)
+    return tags,d,2*r
+
+
+def crossing_review(b,it,items):
+    """Bind just the rejected original bore. Peers are references, not owners."""
+    from xc_feature_coverage import _matches, _tags, _vector
+    if (it.get('role')!='hole' or it.get('kind') not in ('unknown_bore','through_bore')
+            or it.get('status')!='unsupported' or it.get('rows')!=[] or it.get('threads')
+            or it.get('execution_ready') or b.a.get('units')!='mm'):return
+    try:
+        wall,=it['face_tags']
+        check(_tags([wall]) and _tags([b.a['part_tag'],b.a['body_tag']]))
+        if len(b.adj[wall])<4:return
+        tags,d,side_diameter=crossed_port(b,wall)
+        sides=tags|set(d['crossing_face_tags'])
+        (i,h),=[(i,h) for i,h in enumerate(b.a['holes'],1)
+                if sides.intersection(h['face_tags']) or any(s['face_tag'] in sides for s in h['segments'])]
+        desc=it['descriptor']
+        s,=h['segments']
+        f=b.faces[wall]
+        x,y=f['point'][:2];r=f['radius'];lo,hi=f['bounds'][2::3]
+        check(it['feature_id']=='H_%03d'%i and h['face_tags']==desc['seed_face_tags']==[wall]
+              and h['classification']=='analytic_candidate' and h['executable'] is False
+              and not h.get('conical_entry') and not h.get('conical_bottom')
+              and h['bottom_face_tags']==[] and s['face_tag']==wall and type(desc['segments']) is int
+              and desc['segments']==1
+              and desc['axial_segments']==[s] and _matches(desc['diameter_mm'],2*r)
+              and _matches(desc['depth_mm'],hi-lo) and _vector(h['center'],[x,y,hi])
+              and _vector(f['bounds'],[x-r,y-r,lo,x+r,y+r,hi])
+              and _vector([s['diameter'],s['top_z'],s['bottom_z'],s['depth']],[2*r,hi,lo,hi-lo])
+              and _vector([h['entry_z'],h['bottom_z'],h['depth']],[hi,lo,hi-lo]))
+        for other in items:
+            if other is it or other.get('role')!='hole':continue
+            od=other.get('descriptor') or {}
+            check(not tags.intersection(other['face_tags']) and not tags.intersection(od.get('seed_face_tags',()))
+                  and not any(s['face_tag'] in tags for s in od.get('axial_segments',())))
+        if h.get('crossing_face_tags'):
+            check(_tags(h['crossing_face_tags']) and sorted(h['crossing_face_tags'])==d['crossing_face_tags'])
+        conical=bool(d['cone_face_tags'])
+        if conical:
+            check(it['kind']=='unknown_bore' and h['kind']==h['termination']=='unknown' and h['through'] is False)
+            cone,=d['cone_face_tags']
+            if same(d['access_axis'],AXES['+Z']):
+                above,below=cone,d['exit_face_tag']
+                check(not h['entry_face_tags'] and h['exit_face_tags']==[below])
+            else:
+                check(same(d['access_axis'],AXES['-Z']))
+                above,below=d['exit_face_tag'],cone
+                check(h['entry_face_tags']==[above] and not h['exit_face_tags'])
+        else:
+            above,below=d['entry_face_tag'],d['exit_face_tag']
+            check(it['kind']=='through_bore' and h['kind']==h['termination']=='through'
+                  and h['through'] is True and h['entry_face_tags']==[above]
+                  and h['exit_face_tags']==[below] and it['errors']==['AXIAL_INTERSECTION'])
+        check(_vector(_edge(b,wall,above)['arc_geometry']['center'],[x,y,hi])
+              and _vector(_edge(b,wall,below)['arc_geometry']['center'],[x,y,lo]))
+        # No access axis, drill depth, native identity or side-wall ownership
+        # is transferred to classification or to the selected table.
+        dims={k:d[k] for k in ('seed_face_tags','cone_face_tags','crossing_face_tags','entry_face_tag',
+                               'exit_face_tag','entry_center_mm','diameter_mm','second_diameter_mm') if k in d}
+        label='锥口通孔与横孔相交' if conical else '通孔与横孔相交'
+        note=('%s。孔壁 %d 的两条交线连接横孔壁 %s，实测主孔 D%g、横孔 D%g mm。'
+              '须复核孔组和入口，不可作为独立钻孔。')%(
+                  label,wall,'、'.join(map(str,d['crossing_face_tags'])),2*r,side_diameter)
+        return note,dict(feature_id=it['feature_id'],entity='region',label=label,
+                         basis='同一实体的闭合圆边、双向邻面和两侧相交边界，仅复核孔间关系',
+                         dimensions=dims,face_tags=sorted(tags))
+    except REJECT+(AttributeError,):return
 
 
 def sink_groups(body):
