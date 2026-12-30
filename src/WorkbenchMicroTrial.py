@@ -146,12 +146,14 @@ def bind(pre,name,tool,mode,cfg):
         raise ValueError('微刀试算输入已变化 '+name)
     source=dict(r,**request)
     recovered=adjust(source,cfg)
+    if 'air_transfer_mm_min' in proof:split_air(source,cfg,recovered)
     fields=('rpm','feed','approach_feed','engage_feed','departure_feed','retract_feed','step_feed','stepdown')
     if recovered!=proof or any(source[k]!=r[k] for k in fields):
         raise ValueError('微刀参数与预检记录变化 '+name)
     _check_local(r,mode,cfg)
     result=dict(spindle_rpm=r['rpm'],cut_feed=r['feed'],approach_feed=r['engage_feed'],
-                retract_feed=r['retract_feed'],depth_per_cut=r['stepdown'])
+                retract_feed=r['departure_feed'],depth_per_cut=r['stepdown'])
+    if 'air_transfer_mm_min' in proof:result['air_transfer_mm_min']=proof['air_transfer_mm_min']
     if mode=='rough':
         if name in ('REST_MARK','REST_SHARP') and r['stepover']>marking_step(name,tool,None):
             raise ValueError('微刀步距超过预检模板上限 '+name)
@@ -166,7 +168,10 @@ def verify(builder,cam,cc,cfg,mode):
             raise ValueError('微刀参数回读不符 '+key)
     if not feeds.SpindleRpmToggle:raise ValueError('微刀主轴未启用')
     same(feeds.SpindleRpmBuilder.Value,cfg['spindle_rpm'],'rpm')
-    for k,v in cc._feeds(cfg).items():
+    expected=cc._feeds(cfg)
+    if 'air_transfer_mm_min' in cfg:
+        expected.update(FeedApproachBuilder=cfg['air_transfer_mm_min'])
+    for k,v in expected.items():
         field=getattr(feeds,k)
         if field.Unit!=cam.FeedRateUnit.PerMinute:raise ValueError('微刀进给单位不符 '+k)
         same(field.Value,v,k)
@@ -186,6 +191,28 @@ def verify(builder,cam,cc,cfg,mode):
 _PAINT={31:'profile',36:'cross',42:'engage',37:'depart',211:'transfer'}
 
 
+def _top_links(motions):
+    """Classify level motion between vertical lift and descent for timing only.
+
+    A color does not establish clearance. Require the highest observed Z,
+    the +Z frame, and three complete consecutive straight segments.
+    """
+    top=max((m['end_mm'][2] for m in motions if m.get('end_mm')),default=None)
+    for i in range(1,len(motions)-1):
+        a,b,c=motions[i-1:i+2]
+        p=b.get('start_mm')
+        q=b.get('end_mm')
+        if not (p and q and p[2]==q[2]==top and p[:2]!=q[:2]):
+            continue
+        if not all(m.get('fixed_plus_z') and m.get('geometry_complete')
+                   and not m.get('arc') and m.get('start_mm') for m in (a,b,c)):
+            continue
+        if (a['end_mm']==p and c['start_mm']==q
+                and a['start_mm'][:2]==p[:2] and c['end_mm'][:2]==q[:2]
+                and max(a['start_mm'][2],c['end_mm'][2])<top):
+            yield b['line']
+
+
 def motion_split(text,*,units=None,nx_minutes=None):
     """Integrate one complete +Z NX CLSF section between known positions.
 
@@ -202,10 +229,12 @@ def motion_split(text,*,units=None,nx_minutes=None):
         errors=parsed['diagnostics']
         raise ValueError('CLSF 轨迹或单位不明 · '+(errors[0]['code'] if errors else '需单道工序'))
     section,=parsed['sections']
+    top_links=set(_top_links(section['motions']))
     motions=iter(section['motions'])
     metrics={kind:dict(count=0,length_mm=0.,minutes=None if kind=='rapid' else 0.)
              for kind in (*_PAINT.values(),'rapid','unknown')}
     category='unknown'
+    color=None
     rapid=False
     for number,raw,_ in cl._logical_lines(text):
         key,_,body=raw.upper().partition('/')
@@ -213,7 +242,8 @@ def motion_split(text,*,units=None,nx_minutes=None):
         if key=='PAINT':
             fields=[v.strip() for v in body.split(',')]
             if fields[0]=='COLOR':
-                category=_PAINT.get(int(fields[1]),'unknown') if len(fields)==2 else 'unknown'
+                color=int(fields[1]) if len(fields)==2 else None
+                category=_PAINT.get(color,'unknown')
         elif key=='RAPID':
             rapid=True
         elif key=='FEDRAT':
@@ -238,7 +268,7 @@ def motion_split(text,*,units=None,nx_minutes=None):
                 rate=(motion.get('feed') or {}).get('mm_per_minute')
                 if motion['mode']!='feed' or not positive(rate):
                     raise ValueError('进给缺失或每转进给无法折算为每分钟进给')
-                group=metrics[category]
+                group=metrics['transfer' if color==186 and number in top_links else category]
                 group['minutes']+=length/rate
             group['length_mm']+=length
             group['count']+=1
@@ -312,7 +342,10 @@ def motion_audit(folder,state,*,units='mm'):
         for row in rows:
             if row['segments']['unknown']['count']:
                 issues.append(row['name']+' 存在未分类进给段')
-            if row['unallocated_minutes']<0:
+            # Only timing reconciliation uses the scalar readback tolerance.
+            # Preserve the signed delta and both original durations in the report.
+            from WorkbenchMeasure import RELATIVE
+            if row['unallocated_minutes'] < -RELATIVE*row['nx_minutes']:
                 issues.append(row['name']+' 进给积分大于 NX 工时，差额待核')
         micro=math.fsum(row['nx_minutes'] for row in rows)
         feed=math.fsum(row['feed_minutes'] for row in rows)
@@ -325,3 +358,38 @@ def motion_audit(folder,state,*,units='mm'):
         reason=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,UnicodeError) else '缺少可核实的轨迹、工时或单位'
         return dict(available=False,summary='微刀工时待核 · '+reason,issues=[reason],
                     operations=[],production_release=False)
+
+
+def air_transfer(cfg):
+    """Programmed G1 travel between non-contact endpoints, in mm/min."""
+    values=[cfg['approach_feed'],cfg['retract_feed'],cfg['cut_feed']]
+    if cfg.get('feed_max') is not None:values.append(cfg['feed_max'])
+    if not all(positive(v) for v in values):
+        raise ValueError('微刀转移的进给上限不明确')
+    return min(values)
+
+
+def split_air(row,cfg,proof):
+    """Only the non-cutting G1 approach of the shallow engraving pair.
+
+    NX uses FeedRetractBuilder on the lead-out arc at cutting depth. Keep
+    that entire arc and lift at the catalog-adjusted contact speed.
+
+    Preserve the catalog-adjusted rates for actual engagement, departure,
+    step and cut. The full CLSF trace must separately prove every faster move.
+    """
+    if not proof or row['name'] not in ('REST_MARK','REST_SHARP'):
+        return
+    if (row['subtype']!='CAVITY_MILL' or row['kind']!='micro'
+            or proof['reference']['code']!={'REST_MARK':MSE,'REST_SHARP':MHR_SHORT}[row['name']]
+            or proof.get('production_release') is not False or proof.get('simulation_only') is not True):
+        raise ValueError('只有已绑定的字槽试算才可使用分速')
+    rate=air_transfer(cfg)
+    if row.get('feed_max') is not None:
+        if not positive(row['feed_max']):raise ValueError('缺机床进给上限')
+        rate=min(rate,row['feed_max'])
+    # Keep a unique modal value, distinguishable in a 4-decimal metric CLSF.
+    if rate<=max(row[k] for k in ('feed','engage_feed','departure_feed','step_feed'))+.001:
+        return
+    row.update(approach_feed=rate)
+    proof.update(air_transfer_mm_min=rate)

@@ -1279,6 +1279,23 @@ def compare_schedule(folder,state,audit,info):
             raise ValueError('微刀关键参数未读出 '+item['id'])
 
 
+def _publish_readback(folder,state,plan,entries,before,audit,info):
+    """Publish one final snapshot after all toolpath-derived reviews."""
+    import WorkbenchGunReview as gun
+    gun.annotate(audit,state,before)
+    if state.get("profile"):
+        import WorkbenchRadialEntry as radial
+        radial.trace(state,plan,audit,entries,before.read_bytes())
+    if state.get('preflight'):compare_schedule(folder,state,audit,info)
+    # A postpath warning can turn a previously clear operation into a review.
+    # The name-only legacy callback supplies an unversioned count, not a
+    # parameter receipt. Do not manufacture a review for that callback.
+    if 'version' in audit or state.get('preflight') or any('assessment' in row for row in audit['operations']):
+        audit['summary']['review']=sum(bool(row['assessment']['review']) and
+            not row['assessment']['errors'] for row in audit['operations'])
+    persist(folder,audit)
+
+
 def attach(part,nx,ops,state,plan,entries,folder,info,occupied=(),protected=()):
     import NXOpen.UF
     uf=NXOpen.UF.UFSession.GetUFSession()
@@ -1286,7 +1303,6 @@ def attach(part,nx,ops,state,plan,entries,folder,info,occupied=(),protected=()):
     reserved=stations.operation_reservations(part.CAMSetup,occupied,protected)
     mapping=scheduled_titles(folder,state,info['operations'],entries,reserved)
     audit=inspect(part,nx,ops,state,plan,entries,mapping)
-    if state.get('preflight'):compare_schedule(folder,state,audit,info)
     if state.get('prepath_sha256'):
         import WorkbenchRegionPlan as schedule
         info['prepath_sha256']=schedule.compare_bound(folder,state,audit)
@@ -1298,12 +1314,7 @@ def attach(part,nx,ops,state,plan,entries,folder,info,occupied=(),protected=()):
         raise ValueError('测量轴向行程后刀位已变化，需重新核对')
     import WorkbenchNativeDrill as native_drill
     native_drill.verify_feeds(state,audit,before.read_bytes(),plan=plan)
-    import WorkbenchGunReview as gun
-    gun.annotate(audit,state,before)
-    if state.get("profile"):
-        import WorkbenchRadialEntry as radial
-        radial.trace(state,plan,audit,entries,before.read_bytes())
-    persist(folder,audit)
+    _publish_readback(folder,state,plan,entries,before,audit,info)
     if stations.has_chains(plan):
         info.update(stations.publish_chains(part,nx,uf,ops,protected,plan,mapping))
     else:

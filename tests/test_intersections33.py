@@ -66,6 +66,8 @@ def test_existed_program_requires_live_geometry_and_blank(monkeypatch):
     import WorkbenchLedger as book
     import WorkbenchAutoCam as auto
     part = NS(Tag=7)
+    target = NS(Tag=11,OwningPart=part,IsSolidBody=True)
+    part.Bodies = [NS(Tag=9),target]
     binding = dict(mcs_origin=[1,2,3],fixture_offset=1,blank=dict(kind='auto_block',bounds=[0,0,0,9,8,7]))
     stamp = book._stock(dict(config=dict(setup_binding=binding)))
     calls = []
@@ -75,13 +77,20 @@ def test_existed_program_requires_live_geometry_and_blank(monkeypatch):
                          verified=bool(kw.get('analysis')),stock_sha256=stamp)
     def read(p, setup_binding):
         assert p is part and setup_binding is binding
-        return dict(analysis=dict(part_tag=p.Tag,faces=[1]))
-    backend = NS(analyze=read)
+        return dict(analysis=dict(part_tag=p.Tag,body_tag=11,faces=[1]))
+    def join(b,analysis):
+        assert b is target and 'edges' not in analysis
+        analysis['edges'] = [dict(tag=41,face_tags=[1])]
+    backend = NS(analyze=read,enrich=join)
     monkeypatch.setitem(sys.modules, 'xc_part_autocam_ui',
                         NS(_load_api=lambda:NS(_local_module=lambda key:backend)))
     monkeypatch.setattr(auto, 'setup_values', lambda p,nx:dict(setup_binding=binding))
     monkeypatch.setattr(book, 'load', lookup)
     assert book.current_review(part,None).verified
     assert calls[0]['verify_paths'] is False and calls[1]['analysis']['faces'] == [1]
+    assert calls[1]['analysis']['edges'] == [dict(tag=41,face_tags=[1])]
     binding['fixture_offset'] = 2
     assert not book.current_review(part,None).verified and len(calls) == 3
+    binding['fixture_offset'] = 1
+    target.OwningPart = NS(Tag=8)
+    assert not book.current_review(part,None).verified and len(calls) == 4

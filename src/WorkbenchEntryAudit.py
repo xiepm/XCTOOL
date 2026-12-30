@@ -543,7 +543,7 @@ def _connections(corner,record,box,controls,spans,context,paths):
     return notes,issues
 
 
-def _side_review(corner,record,box,controls,spans,context):
+def _side_review(corner,record,box,controls,spans,context,*,straight=None):
     """Keep wall-contact motion separate from programmed cutting at the root.
 
     A whole box outside the original stock proves a side lead. This review
@@ -562,7 +562,11 @@ def _side_review(corner,record,box,controls,spans,context):
     leads=set()
     tails=set()
     lifts=set()
-    if controls is not None:
+    extensions=set()
+    if straight is not None:
+        extensions,lifts=straight
+        notes.append('整刀底在初始毛坯外轴降与抬刀，根边直线切入与切出已核实 %d 组'%len(lifts))
+    elif controls is not None:
         for _,start,last in spans:
             if start is not None:
                 leads.update(range(start,last+1))
@@ -613,6 +617,11 @@ def _side_review(corner,record,box,controls,spans,context):
             # feed already demonstrated by the geometry is unambiguous on
             # the target wall. Other low links need separate attribution.
             if rim<=indexed.EDGE_MARGIN+1.e-10 and p[2]==q[2]:
+                # These two end pieces stay outside the full-length root
+                # span and never swing beyond the ledge. The
+                # separate NCM/feed proof includes both axial endpoints.
+                if k in extensions:
+                    continue
                 pair=corner.root_line(p,q,feed) if not arc and line not in corner.connectors else None
                 if not pair or abs(pair[1]-pair[0])<=.00016:
                     uncertain.append(line)
@@ -791,6 +800,15 @@ def _trace(lines,frame,record,box,prior,*,corner=None,earlier=(),web_entry=False
                 circle=_arc(arc,p,q,d) if arc is not None else None
                 vertical=not circle and p[:2]==q[:2]
                 drop=p[2]-q[2]
+                if record.get('kind')=='micro' and feed and feed>max(
+                        record['engage_feed'],record['departure_feed'],record['feed'],record['step_feed'])+.000051:
+                    # Never grant cutting credit from PAINT/COLOR. XY travel must be
+                    # above raw stock. The low end of each Z move must be clear over
+                    # the *entire* cutter disk, using only earlier verified paths.
+                    lower=q if drop>0 else p
+                    _require(not circle and (lower[2]>top+indexed.AXIAL_MARGIN or
+                             (vertical and _covered(lower,radius,prior))),
+                             '微刀高速连接缺少完整刀底净空 '+line)
                 if corner:
                     corner.moves.append((line,p,q,circle,feed,feed_line if feed else None))
                     if connector:
@@ -847,6 +865,7 @@ def _shoulder_review(key,corner,rec,box,lines,stamps,readback,context):
     issues=[]
     spans=[]
     controls=None
+    straight=None
     try:
         controls=ncm.bound_snapshot(key,stamps or {},readback)
         f=controls['fields']
@@ -854,8 +873,13 @@ def _shoulder_review(key,corner,rec,box,lines,stamps,readback,context):
                      key,f['EngageOpenAreaBuilder.EngRetType'],f['RetractAreaBuilder.EngRetType'],
                      f['RetractFinalBuilder.EngRetType']))
         ncm.verify_closed_helix(controls,rec,lines)
-        groups=ncm.shoulder_entries(controls,rec,corner.moves,spans=spans)
-        notes.append(key+' 按刀位分段，进给值及 NCM 形态不能证明空行程。'+'。'.join(groups)+'。')
+        if f['EngageOpenAreaBuilder.EngRetType']==6:
+            import WorkbenchShoulderProfile as profile
+            spans,extensions,lifts=profile.straight(controls,rec,corner,box)
+            straight=extensions,lifts
+        else:
+            groups=ncm.shoulder_entries(controls,rec,corner.moves,spans=spans)
+            notes.append(key+' 按刀位分段，进给值及 NCM 形态不能证明空行程。'+'。'.join(groups)+'。')
     except (KeyError,TypeError,IndexError,ArithmeticError,ValueError,AttributeError) as exc:
         # A mismatched shape must not hide an independently bound clearance plane.
         spans=[]
@@ -865,7 +889,7 @@ def _shoulder_review(key,corner,rec,box,lines,stamps,readback,context):
     if (not _finite(length) or length!=context[2]['parameters'].get('TlHeightBuilder')
             or length<rec['fl'] or abs(mill[2]-length)>.00005001):
         issues.append('台肩刀长、刃长与刀位不一致')
-    description,problems,material=_side_review(corner,rec,box,controls,spans,context)
+    description,problems,material=_side_review(corner,rec,box,controls,spans,context,straight=straight)
     notes.append(key+' '+description)
     issues.extend(problems)
     return notes,issues,material
@@ -972,6 +996,8 @@ def _outward_report(key,step,analysis,frame,box,rec,lines,counts,stamps,readback
     try:
         controls=ncm.bound_snapshot(key,stamps or {},readback)
         walls=_round_walls(analysis,step.get('face_tags',()),frame)
+        import WorkbenchOutward as outward
+        regions=outward.bind(analysis,step.get('face_tags',()),frame)
         # Zero helices alone cannot distinguish open entry from an
         # unverified plunge, a ramp, a prior sweep, or an interrupted trace.
         lateral=False
@@ -989,7 +1015,7 @@ def _outward_report(key,step,analysis,frame,box,rec,lines,counts,stamps,readback
                             break
                         lateral=True
                 previous=q
-        return ncm.verify_closed_outward(controls,rec,lines,walls=walls,open_only=lateral)
+        return ncm.verify_closed_outward(controls,rec,lines,walls=walls,regions=regions,open_only=lateral)
     except (KeyError,IndexError,TypeError,ValueError,ArithmeticError,AttributeError) as exc:
         return ncm.outward_review('闭区几何或原生驱动待核 · '+str(exc))
 
@@ -1027,9 +1053,11 @@ def _flat_cutting_end(folder,plan,state,step,rec,tool,shape):
     _require(rates and rates==step['simulation_only']
              and rec['rpm']==rates['spindle_rpm'] and rec['stepover']==rates['stepover']
              and rec['stepdown']==rates['depth_per_cut'] and rec['ramp_deg']==1.
-             and rec['engage_feed']==rec['approach_feed']==rates['approach_feed']
+             and rec['engage_feed']==rates['approach_feed']
+             and rec['approach_feed']==rates.get('air_transfer_mm_min',rates['approach_feed'])
              and rec['feed']==rec['step_feed']==rates['cut_feed']
-             and rec['retract_feed']==rec['departure_feed']==rates['retract_feed'],
+             and rec['departure_feed']==rates['retract_feed']
+             and rec['retract_feed']==rates['retract_feed'],
              '微刀试算进给、步距或切深不符')
     return True
 

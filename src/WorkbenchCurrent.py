@@ -927,7 +927,7 @@ def write_report(folder,info):
     elif lookup and access.preview(lookup):
         review='<p>'+escape(access.preview(lookup)[0][1])+'</p>'+review
     import WorkbenchIntersection as inspection
-    review=inspection.evidence(saved_plan,executed)+review
+    review=inspection.evidence(saved_plan,executed,folder)+review
     needs=access.setup_lines(saved_plan,executed.get('multiside')) if lookup else []
     if needs:
         review='<section><b>机床方向与装夹覆盖核对</b>'+''.join(

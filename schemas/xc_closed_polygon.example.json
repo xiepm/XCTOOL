@@ -1,0 +1,34 @@
+{
+  "outward_proven": true,
+  "closed_outward": {
+    "status": "proven",
+    "reason": "已按刀心轨迹核对 1 层外展，不代表实际材料去除",
+    "layers": [
+      {
+        "line": "L10",
+        "center_xy_mm": [
+          0.0,
+          0.0
+        ],
+        "level_mm": -0.5,
+        "first_radius_mm": 2.0,
+        "last_radius_mm": 21.0,
+        "wall_tag": 6,
+        "limit_mm": 4.0,
+        "terminal_turn": true,
+        "monotone": true,
+        "proven": true,
+        "reason": "逐段向外壁扩展至完整刀心等距环，已核对 1 个岛屿的平面净空",
+        "metric": "outer_wall_clearance",
+        "floor_tag": 1,
+        "outer_wall_tags": [
+          6,
+          3,
+          4,
+          5
+        ],
+        "islands": 1
+      }
+    ]
+  }
+}

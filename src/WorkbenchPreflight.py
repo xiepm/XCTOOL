@@ -38,6 +38,10 @@ def candidate_check(part,r,job,chain=None,*,preview=None):
     if len(pre['errors'])!=sum(len(v['assessment']['errors']) for v in pre['items']):
         return pre
     proofs=[micro.adjust(row,r.get('config',{})) for row in rows]
+    if (job.get('strategy')=='opposed' and job.get('marking_floors')
+            and (((r.get('config') or {}).get('setup_binding') or {}).get('blank') or {}).get('kind')=='auto_block'):
+        for row,proof in zip(rows,proofs):
+            micro.split_air(row,r['config'],proof)
     if any(proofs):
         new=check(rows,simulation=True,machine=caps)
         for original,item,proof in zip(pre['items'],new['items'],proofs):

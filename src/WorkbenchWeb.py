@@ -647,9 +647,13 @@ def check_chain(state,audit=None):
                             '腹板试算标记与原生走刀模式不符')
             if name in END.values() and not marked:
                 fields=e.get('ncm',{}).get('fields',{})
-                require(fields.get('EngageOpenAreaBuilder.EngRetType',7)==7 and
-                        (fields.get('EngageOpenAreaBuilder.ExtendAfterArc') or {}).get('value',0.)==0.,
-                        '未声明的清根侧进模式')
+                if fields.get('EngageOpenAreaBuilder.EngRetType')==6:
+                    import WorkbenchShoulderProfile as profile
+                    profile.check_record(e,state)
+                else:
+                    require(fields.get('EngageOpenAreaBuilder.EngRetType',7)==7 and
+                            (fields.get('EngageOpenAreaBuilder.ExtendAfterArc') or {}).get('value',0.)==0.,
+                            '未声明的清根侧进模式')
             values=[v.get('value') for v in e['native'] if v['id']==351]
             value=int(name==FINISH or name in END.values() or name==ROUGH and faced)
             require(values==[value] and type(values[0]) is int,'腹板毛坯模式不符 '+name)

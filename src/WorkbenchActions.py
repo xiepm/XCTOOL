@@ -967,7 +967,21 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
                        for op in existing[3] if op.GetParent(nx.CAM.CAMSetup.View.MachineTool))
             note=('含旧模拟刀。CONTROL 新版刀具请从“输入准备 → 打开教学示例”新建副本再编程。\n'
                   if legacy and 'CONTROL' in part.Leaf.upper() else '')
-            import WorkbenchLedger as ledger
+            import WorkbenchLedger as ledger,WorkbenchHandoff as handoff
+            if handoff.detached(part,nx):
+                ticket=handoff.preview(part,nx,live.XC,state)
+                answer=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 换向接续',nx.NXMessageBox.DialogType.Question,
+                    '已找到同源的独立装夹组 %s。保留前 %d 道工序，追加该组并从前序在制品重算？\\n'
+                    '不自动保存。刀位与原回执不一致将撤销，不可直接上机。'%ticket[:2])
+                if answer!=1:return done(['已取消换向，保留原工程'])
+                target,count=handoff.append(part,nx,live.XC,state,ticket)
+                threads.invalidate(state)
+                for key in ('saved_part_sha256','draft','material_binding'):state.pop(key,None)
+                lines=['已接续 %s · 重算 %d 道，前序刀位未变'%(target,count),
+                       '请重新核对整件仿真、装夹和刀具，当前未保存，禁止上机。']
+                state['events'].append(dict(action_id='handoff',actual_provider='XCTOOL',
+                    time=time.time(),result=lines[:],stages_sha256=ticket[2]))
+                return done(lines)
             try:
                 tail=datum.review_recalculation(part,nx)
             except (OSError,KeyError,ValueError,TypeError,IndexError,RuntimeError) as exc:

@@ -42,11 +42,19 @@
         "first_radius_mm": {"type": "number", "exclusiveMinimum": 0},
         "last_radius_mm": {"type": "number", "minimum": 0},
         "wall_tag": {"type": ["integer", "null"], "minimum": 1},
-        "limit_mm": {"type": ["number", "null"]},
+        "limit_mm": {"type": ["number", "null"], "description": "Circle centreline radius, or minimum wall distance for a polygonal offset."},
+        "metric": {"const": "outer_wall_clearance"},
+        "floor_tag": {"type": "integer", "minimum": 1},
+        "outer_wall_tags": {"type": "array", "uniqueItems": true, "minItems": 3, "items": {"type": "integer", "minimum": 1}},
+        "islands": {"type": "integer", "minimum": 0},
         "terminal_turn": {"type": "boolean"},
         "monotone": {"type": "boolean"},
         "proven": {"type": "boolean"},
         "reason": {"type": "string", "minLength": 1}
+      },
+      "dependentRequired": {
+        "metric": ["floor_tag", "outer_wall_tags", "islands"],
+        "floor_tag": ["metric"], "outer_wall_tags": ["metric"], "islands": ["metric"]
       }
     }
   }

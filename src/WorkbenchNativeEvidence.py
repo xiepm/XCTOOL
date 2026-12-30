@@ -196,7 +196,7 @@ def _native_error(p,process):
         return '原生数值非有限或类型不符'
 
 
-def fixed_rpm_evidence(rows,record):
+def fixed_rpm_evidence(rows,record,*,micro_catalog=None):
     """Separate active RPM and mm/min from stored nominal values, using receipts only.
 
     NX 2412 UGOPEN/uf_param_indices.h: spindle_mode_rpm=0, RPM_TOG=1.
@@ -204,7 +204,17 @@ def fixed_rpm_evidence(rows,record):
     circular feed compensation checks of WorkbenchFeedDrive._rpm_capture.
     It does not infer a spindle word, actual chip thickness or a machine speed.
     """
-    if record.get('builder') not in ('CavityMillingBuilder','ZLevelMillingBuilder',
+    if micro_catalog is not None:
+        import WorkbenchCatalogCutters as catalog
+        t=micro_catalog
+        if (record.get('kind')!='micro' or record.get('builder') not in ('CavityMillingBuilder','ZLevelMillingBuilder')
+                or t.get('sourcekind')!='micro' or t!=catalog.spec(t['catalog_code'])
+                or record.get('source_name')!=t['name'] or record.get('tool_id')!=t['selected_id']
+                or record.get('flutes')!=t['teeth'] or
+                any(record.get(field)!=t['dimensions_mm'][key] for field,key in
+                    (('d','D'),('length','L'),('fl','FL'),('radius','R')))):
+            raise ValueError('缺少原始微刀型号、几何或工步依据')
+    elif record.get('builder') not in ('CavityMillingBuilder','ZLevelMillingBuilder',
             'VolumeBased25DMillingOperationBuilder','CylinderMillingBuilder') or record.get('kind')!='flat':
         raise ValueError('缺少直刃平底铣刀与受支持构建器证据')
     issues=unit_errors(record)

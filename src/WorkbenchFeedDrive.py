@@ -82,7 +82,7 @@ def _rpm_capture(fb,nx,tool,op,drill):
     return d,_capture(fb,nx,tool)
 
 
-def nominal(ctx,nx,b,op,uid,*,drill=False):
+def nominal(ctx,nx,b,op,uid,*,drill=False,indexed=None):
     """Only called by creation sites with straight end mills or a bound G83 drill.
 
     Do not set any driver. UF4003 is the nominal peripheral speed, not a
@@ -94,6 +94,10 @@ def nominal(ctx,nx,b,op,uid,*,drill=False):
         raise ValueError('不能改写已存在刀路的工序')
     allowed=('PointToPointBuilder',) if drill else (
         'CavityMillingBuilder','ZLevelMillingBuilder','VolumeBased25DMillingOperationBuilder')
+    if indexed is not None:
+        allowed=('CylinderMillingBuilder',) if indexed=='port' else ('CavityMillingBuilder','ZLevelMillingBuilder')
+        if drill or indexed not in ('port','micro'):
+            raise ValueError('多面工步名义值仅适用于孔铣或已核实的微刀')
     if type(b).__name__ not in allowed:
         raise ValueError('名义切速校验遇到未适配的工序类型')
     spec,=[r for r in ctx['tool_readback'] if r['source_id']==uid]
@@ -114,7 +118,26 @@ def nominal(ctx,nx,b,op,uid,*,drill=False):
         raise ValueError('只允许已核对的直刃平底刀')
     vc=_positive(pi*d*rpm/1000.)
     fz=_positive(_positive(rates[0][0])/rpm/teeth)
-    if not _near(fb.SurfaceSpeedBuilder.Value,vc) or not _near(fb.FeedPerToothBuilder.Value,fz):
+    if indexed is not None:
+        import WorkbenchCatalogCutters as catalog
+        if indexed=='micro':
+            t=spec.get('catalog') or {}
+            if (t.get('sourcekind')!='micro' or t.get('selected_id')!=uid or t!=catalog.spec(t['catalog_code'])
+                    or not _near(t['dimensions_mm']['D'],d) or t['teeth']!=teeth):
+                raise ValueError('多面微刀身份或切刃参数不符')
+        elif (not uid.startswith(catalog.V9+':') or spec.get('source_metadata',{}).get('source_id')!=uid):
+            raise ValueError('多面孔铣刀未绑定选用的 V9 记录')
+        # The cylinder template can store two zeros. Do not drive NX
+        # from either of these stale values or change any active feed.
+        for field,expected in ((fb.SurfaceSpeedBuilder,vc),(fb.FeedPerToothBuilder,fz)):
+            value=field.Value
+            if type(value) not in (float,int) or not isfinite(value) or value<0:
+                raise ValueError('多面名义参数缺失或无效')
+            if value==0 or not _near(value,expected):
+                field.Value=expected
+                if _rpm_capture(fb,nx,tool,op,False)!=(d,before) or not _near(field.Value,expected):
+                    raise ValueError('多面名义值未写入或改变了转速/进给')
+    elif not _near(fb.SurfaceSpeedBuilder.Value,vc) or not _near(fb.FeedPerToothBuilder.Value,fz):
         fb.RecalculateData(nx.CAM.FeedsBuilder.RecalculateBasedOn.SpindleSpeed)
         _check(fb,nx,tool,before)
         # NX 2412 can retain the template's display speed when RPM did

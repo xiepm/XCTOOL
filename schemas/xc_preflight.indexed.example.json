@@ -1,0 +1,168 @@
+{
+  "allowed": true,
+  "simulation_only": true,
+  "production_release": false,
+  "errors": [],
+  "review": [
+    "SRC_DR_001_1 · 缺工件材料牌号，不能仅凭刀径确定切削参数",
+    "SRC_DR_001_1 · 冷却与排屑条件未确认",
+    "SRC_DR_001_1 · 碰撞检查未启用或结果未知，需复核刀柄与夹具",
+    "SRC_DR_001_1 · 实际悬伸与夹持长度未验证",
+    "SRC_DR_001_1 · 未提供完整机床转速及进给上限",
+    "SRC_DR_001_1 · 核对孔口、全径深度、钻尖和背面出孔间隙",
+    "SRC_DR_001_1 · 目录仅确认名义几何，缺该型号的工况表",
+    "SRC_DR_001_1 · 未取得适用的型号、材料与工况组合，不推定通用转速或进给",
+    "SRC_DR_001_1 · 未核实现场实刀、刀柄及装夹，目录几何仅供试算",
+    "SRC_DR_001_1 · 实际刀具总成最高转速待核"
+  ],
+  "items": [
+    {
+      "record": {
+        "name": "SRC_DR_001_1",
+        "subtype": "SPOT_DRILLING",
+        "rpm": 1000.0,
+        "feed": 50.0,
+        "approach_feed": 25.0,
+        "retract_feed": 50.0,
+        "tool": "GUHRING_723_D6",
+        "tool_id": "catalog:9007230060000:648bed2babcb2362d97f6dba30ed773b0a4e6cdfb1cb3d5ff9a2ab5eec135cec",
+        "kind": "spot",
+        "d": 6.0,
+        "radius": 0.0,
+        "fl": 16.0,
+        "length": 66.0,
+        "flutes": 2,
+        "point_angle": 90.0,
+        "depth": 0.9,
+        "hole_diameter": 3.0
+      },
+      "conditional": false,
+      "assessment": {
+        "errors": [],
+        "review": [
+          "缺工件材料牌号，不能仅凭刀径确定切削参数",
+          "冷却与排屑条件未确认",
+          "碰撞检查未启用或结果未知，需复核刀柄与夹具",
+          "实际悬伸与夹持长度未验证",
+          "未提供完整机床转速及进给上限",
+          "核对孔口、全径深度、钻尖和背面出孔间隙",
+          "目录仅确认名义几何，缺该型号的工况表",
+          "未取得适用的型号、材料与工况组合，不推定通用转速或进给",
+          "未核实现场实刀、刀柄及装夹，目录几何仅供试算",
+          "实际刀具总成最高转速待核"
+        ],
+        "derived": {
+          "fn_mm_rev": 0.05,
+          "vc_m_min": 18.84955592153876,
+          "depth_d": 0.15,
+          "fl_d": 2.6666666666666665,
+          "ideal_tip_mm": 3.0000000000000004
+        },
+        "sources": [
+          "https://cdn.sandvik.coromant.com/files/sitecollectiondocuments/services/metal-cutting-e-learning/formulas-and-definitions/formulas-and-deinitions-for-milling-metric-enu.pdf#page=1",
+          "https://guhring.com/media/catalogs/42xmaso5tyr.pdf#page=6"
+        ],
+        "ranges": {
+          "d": "刃径 D > 0 mm",
+          "radius": "刀尖半径 0 至 D/2 mm",
+          "length": "总长 L > 0 mm",
+          "fl": "刃长 FL > 0 且 ≤ L mm",
+          "flutes": "有效刃数为正整数",
+          "rpm": "转速 > 0 r/min，受主轴与刀具总成上限约束",
+          "feed": "切削进给 > 0 mm/min，铣削核对每齿、钻削核对每转",
+          "approach_feed": "进刀进给 > 0 mm/min，依赖进刀方式和材料接触",
+          "retract_feed": "退刀进给 > 0 mm/min，需核对退刀路径",
+          "stepdown": "轴向切深 ap > 0 mm，平刀不得超出可切刃长",
+          "stepover": "横向步距 > 0 mm，实际切宽 ae 取决于前道余料",
+          "allowance": "余量 mm，负值需设计依据，精加工按图纸复核",
+          "tolerance": "刀路公差 > 0 mm，需在尺寸与表面误差预算内",
+          "depth": "加工深度 > 0 mm，按有效长、毛坯和夹持复核",
+          "ramp_deg": "铣削下刀目标 1–2°，受实刀更严上限约束。直插须另证",
+          "pitch": "螺距 > 0 mm，攻丝每转进给等于导程",
+          "helix_diameter": "刀心轨道直径 > 0 mm，非成孔直径",
+          "vc_m_min": "名义圆周速度 m/min，按有效直径、材料及刀型",
+          "fn_mm_rev": "每转进给 mm/rev，按刀具和材料",
+          "fz_mm_tooth": "每齿进给 mm/齿，按有效刃数和啮合状态",
+          "coolant": "核对供液方式、材料和内冷要求",
+          "collision_check": "需启用并核对刀柄、夹具及机床结果"
+        },
+        "recommendation": null,
+        "production_release": false
+      }
+    }
+  ],
+  "summary": {
+    "count": 1,
+    "conditional": 0,
+    "errors": 0,
+    "review": 1,
+    "references": 0
+  },
+  "indexed_hole_sources": {
+    "source": "indexed.hole_jobs/v1",
+    "strategy": "prismatic",
+    "tool_library_sha256": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f",
+    "production_release": false,
+    "rows": [
+      {
+        "feature_id": "DEMO_HOLE",
+        "kind": "indexed_cone_bore",
+        "face_tags": [
+          12
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "dimensions_sha256": "c7afd76f6958a0d977c4d90711f409c28e10ddba4095d63b68412a65afb24d55",
+        "lookup_kind": "indexed_cone_bore",
+        "lookup_subtypes": [],
+        "lookup_sha256": "a825fb5a0d447b04fb610683a2f4abef464e6895913df6d0749e5ae9178ef1c0",
+        "decisions": [
+          {
+            "name": "SRC_DR_001_1",
+            "index": 1,
+            "stage": {
+              "template": "ms_cam_hole",
+              "title": "定心",
+              "subtype": "SPOT_DRILLING",
+              "native_sha256": "a701e34f91ceadee5c9d093f4ed80b82a598579906cc12c07021fef7dfe92f19",
+              "nx_subtype": true
+            },
+            "tool": {
+              "name": "GUHRING_723_D6",
+              "selected_id": "catalog:9007230060000:648bed2babcb2362d97f6dba30ed773b0a4e6cdfb1cb3d5ff9a2ab5eec135cec",
+              "sourcekind": "drill",
+              "dimensions_mm": {
+                "D": 6.0,
+                "FL": 16.0,
+                "L": 66.0,
+                "R": 0.0
+              },
+              "point_angle": 90.0,
+              "library_sha256": "f2299bbae504728a040019995299ae9110f95552100da5399b978ff9dec6171f",
+              "catalog_code": "9007230060000"
+            },
+            "target": {
+              "face_tag": 12,
+              "axis": [
+                0,
+                0,
+                1
+              ],
+              "center": [
+                5.0,
+                4.0,
+                10.0
+              ],
+              "depth": 0.9,
+              "diameter": 3.0,
+              "feature_drill": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

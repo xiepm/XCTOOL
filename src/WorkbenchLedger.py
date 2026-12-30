@@ -424,7 +424,15 @@ def current_review(part, nx):
         _require(analysis.get('part_tag') == int(part.Tag), '当前实体分析未绑定到同一工程')
         _require(summary.stock_sha256 and _stock({'config':{'setup_binding':binding}}) == summary.stock_sha256,
                  '现场毛坯或加工基准已改变，禁止跨批排除')
+        # Use the same native join and arc evaluator as xc_auto_plan. The
+        # base analysis contains faces only. Never borrow edges from the donor.
+        target, = (b for b in part.Bodies if int(b.Tag) == analysis['body_tag'])
+        _require(int(target.OwningPart.Tag) == int(part.Tag) and target.IsSolidBody,
+                 '现场目标实体归属不一致')
+        api._local_module('xc_native_features').enrich(target,analysis)
         book = load(part, nx=nx, analysis=analysis)
+        if not book.verified:
+            return book
         _require(book.batches == summary.batches, '复核时账本发生变化')
         return book
     except Exception as exc:

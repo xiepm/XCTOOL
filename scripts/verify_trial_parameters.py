@@ -336,7 +336,64 @@ def _configuration(plan, curr):
     return resources
 
 
-def _events(stages, plan):
+def _indexed_sources(docs, result):
+    """Recompute the independent pre-generation decision from the bundled V9.
+
+    Ignore file paths in the archive. The only tools opened here are the
+    shipped V9, supplement and native hole template under this installation.
+    An old report cannot acquire a preflight trace retrospectively.
+    """
+    pre, stages, plan = docs['preflight'], docs['stages'], docs['plan']
+    saved = pre.get('indexed_hole_sources')
+    if 'indexed_hole_sources' not in pre:
+        return {}, {}
+    import WorkbenchIndexed as indexed
+    import WorkbenchIndexedTrace as trace
+    import WorkbenchMicroTrial as micro
+    job = stages['multiside']
+    lookup = plan['process_lookup']
+    _same(lookup['tool_library']['sha256'], indexed.catalog.V9, '多面选刀库')
+    library = _REPO / 'runtime/installed/MosmData/MsAutoCamMassed/SysSource/ToolManagement/ToolMagazineList/XCWB_V9_Complex.ms'
+    bounded = dict(plan, process_lookup=dict(lookup, tool_library=dict(
+        path=str(library), sha256=indexed.catalog.V9)))
+    original = indexed.component(bounded)
+    _require(original and original['strategy'] == job['strategy'], '无法从原始特征复算多面路径')
+    for key in ('axes', 'separate', 'holes', 'large', 'flat', 'items'):
+        _same(job.get(key), original.get(key), '装夹及原始孔范围 ' + key)
+    fields = ('station', 'axis', 'support')
+    _same([{k: v[k] for k in fields} for v in job['fixtures']],
+          [{k: v[k] for k in fields} for v in original['fixtures']], '初始多面支承及转位')
+    expected = trace.prepare(bounded, original)
+    _same(saved, expected, '多面孔预检来源')
+    links = trace.validate(expected, stages, pre)
+    indexed.check_hole_frames(stages)
+    # Match each candidate against its route-specific nominal parameters:
+    # rough/finish split, small-tool caps, seat milling, interrupted holes.
+    proposed = preflight.plan(bounded, original)
+    candidates = _unique_index([v['record'] for v in proposed['items']], 'name', '多面候选')
+    observed = _unique_index([v['record'] for v in pre['items']], 'name', '多面预检')
+    trials = {v['record']['name']: v.get('micro_trial') for v in pre['items']}
+    _same(sorted(candidates), sorted(observed), '多面候选范围')
+    for name, row in candidates.items():
+        proof = micro.adjust(row, bounded['config'])
+        if 'air_transfer_mm_min' in (trials[name] or {}):
+            _require(proof, name + ' 缺少微刀试算来源')
+            _require(original.get('strategy') == 'opposed' and original.get('marking_floors')
+                     and bounded['config']['setup_binding']['blank']['kind'] == 'auto_block',
+                     name + ' 空刀分速超出字槽适用范围')
+            micro.split_air(row, bounded['config'], proof)
+        _same(trials[name], proof, name + ' 微刀及空刀参数来源')
+        for field, value in row.items():
+            _same(observed[name][field], value, name + ' 多面候选 ' + field)
+    result['indexed_hole_trace'] = dict(
+        features=len(expected['rows']), operations=len(links),
+        without_lookup=[r['feature_id'] for r in expected['rows'] if not r['lookup_subtypes']],
+        operations_without_lookup=sum(len(r['decisions']) for r in expected['rows'] if not r['lookup_subtypes']),
+        source=expected['source'])
+    return links, candidates
+
+
+def _events(stages, plan, indexed_links=None):
     """Match retained operations only. A tool may be allocated but never used."""
     events = {}
     features = _unique_index(plan['process_lookup']['items'], 'feature_id', '特征')
@@ -375,8 +432,11 @@ def _events(stages, plan):
                 name, source = event['name'], event['stage']
                 _same(source, step['stage'], name + ' 执行工步')
                 _same(source['native_sha256'], stages['catalog'][source['template']]['sha256'], name + ' 模板')
-                _require(any(stage.get('subtype') == source['subtype']
-                             for stage in features[row['feature_id']]['stages']), name + ' 特征与工步不符')
+                if indexed_links is not None:
+                    _same(indexed_links[name], row['feature_id'], name + ' 多面孔预检归属')
+                else:
+                    _require(any(stage.get('subtype') == source['subtype']
+                                 for stage in features[row['feature_id']]['stages']), name + ' 特征与工步不符')
                 if 'multiside' in stages:
                     _require(name in stages['multiside']['links'][row['feature_id']], name + ' 特征关联不符')
                 targets = [t['tool'] for t in step['targets'] if t['tool']['selected_id'] == event['tool']]
@@ -385,7 +445,7 @@ def _events(stages, plan):
     return events
 
 
-def _tool_binding(op, before, event, step, tool, target, library):
+def _tool_binding(op, before, event, step, tool, target, library, *, indexed_mill=False):
     row, name = op['record'], op['id']
     values = {p['id']: p for p in op['native']}
     uid = row['tool_id']
@@ -409,12 +469,22 @@ def _tool_binding(op, before, event, step, tool, target, library):
                        ('TlPointAngBuilder', 'point_angle')):
         if field in ('d', 'fl', 'length', 'flutes') or key in params:
             _measure(params[key], row[field], name + ' ' + field)
-    if target is None:
+    if target is None or indexed_mill:
         _same(tool['source_name'], before['tool'], name + ' 预检刀名')
         _same(tool['source_name'], row['source_name'], name + ' 原始刀名')
         _same(tool['source_metadata']['source_id'], uid, name + ' 刀具元数据')
         _same(tool['source_metadata']['flute_count'], row['flutes'], name + ' 刀库刃数')
         _require(re.fullmatch(library['sha256'] + r':\d+:\d+', uid), name + ' 未绑定选中刀库')
+        if target is not None:
+            _same(row['builder'], 'CylinderMillingBuilder', name + ' 台肩原生构建器')
+            _same(target['sourcekind'], 'flat', name + ' 台肩刀型')
+            _units(target, name + ' 选刀')
+            _same(target['selected_id'], uid, name + ' 台肩铣刀')
+            _same(target['source'], library['path'], name + ' 台肩铣刀来源')
+            _same(target['sha256'], library['sha256'], name + ' 台肩铣刀刀库')
+            _same(target['name'], tool['source_name'], name + ' 台肩铣刀刀名')
+            for key, field in (('D', 'd'), ('FL', 'fl'), ('L', 'length'), ('R', 'radius')):
+                _measure(target['dimensions_mm'][key], row[field], name + ' ' + key)
     else:
         _units(target, name + ' 选刀')
         _same(target['name'], before['tool'], name + ' 原始选刀')
@@ -467,11 +537,25 @@ def _corner_config(docs, event, row, planned):
     return local
 
 
+def _indexed_step(name, row, planned, event, hole):
+    """Verify both the source cycle and its exact NX adapter, never a loose alias."""
+    expected = planned['subtype']
+    if hole and expected != 'HOLE_MILLING':
+        from WorkbenchNativeDrill import adapter_subtype
+        _same(event['stage']['subtype'], expected, name + ' 多面孔工艺')
+        _same(event['native_builder'], 'HoleDrillingBuilder', name + ' 多面钻孔构建器')
+        _same(row['builder'], event['native_builder'], name + ' 多面孔回读')
+        expected = adapter_subtype(expected)
+        _same(event['adapter'], 'hole_making/' + expected, name + ' 多面孔适配器')
+    _same(row['subtype'], expected, name + ' 多面工步')
+
+
 def _bindings(docs, result):
     plan, curr, stages = docs['plan'], docs['current'], docs['stages']
     cfg = plan['config']
     resources = _configuration(plan, curr)
-    events = _events(stages, plan)
+    indexed_links, indexed_rows = _indexed_sources(docs, result)
+    events = _events(stages, plan, indexed_links if indexed_rows else None)
     tools = _unique_index(stages['tools'], 'name', '刀具')
     before = {i['record']['name']: i['record'] for i in docs['preflight']['items']}
     fixed = curr.get('fixed_axis')
@@ -495,8 +579,13 @@ def _bindings(docs, result):
     for op, step in zip(docs['parameters']['operations'], fixed_steps):
         name, row = op['id'], op['record']
         event, target = events[name]
+        if indexed_rows and target is None and 'catalog' in tools[row['tool']]:
+            import WorkbenchCatalogCutters as catalog
+            target = stages['multiside']['cuts'][row['source_name']]
+            _same(target, catalog.spec(target['catalog_code']), name + ' 目录铣刀来源')
         _same(event.get('native_builder', event.get('builder')), row['builder'], name + ' 执行构建器')
-        _tool_binding(op, before[name], event, step, tools[row['tool']], target, resources['tool_library'])
+        _tool_binding(op, before[name], event, step, tools[row['tool']], target, resources['tool_library'],
+                      indexed_mill=name in indexed_links and row['subtype'] == 'HOLE_MILLING')
         used.add(row['tool_id'])
         if target and 'interpretation_units' in target and not target.get('source_units'):
             unknown_units += 1
@@ -508,6 +597,8 @@ def _bindings(docs, result):
             _same(source_tool['source'], resources['tool_library']['path'], name + ' 多面刀库路径')
         if 'depth_basis' in row:
             _same(row['depth_basis']['clsf_sha256'], stages['cleanup']['clsf_sha256'], name + ' 深度刀位摘要')
+        if indexed_rows:
+            _require('source' not in event and 'derived_from' not in event, name + ' 多面工序来源冲突')
         if 'source' in event or 'derived_from' in event:
             # Replay committed rows using archived native values. No claim that
             # post-path witnesses were independently captured before calculation.
@@ -515,6 +606,14 @@ def _bindings(docs, result):
                                                              state=stages, snapshot=op, event=event))
             _require(checked['allowed'], ', '.join(checked['errors'][:3]))
             table += 1
+        elif indexed_rows:
+            planned = indexed_rows[name]
+            _indexed_step(name, row, planned, event, name in indexed_links)
+            for field in ('rpm', 'feed', 'approach_feed', 'engage_feed', 'departure_feed',
+                          'step_feed', 'retract_feed', 'stepdown',
+                          'stepover', 'tolerance', 'allowance', 'depth'):
+                if planned.get(field) is not None:
+                    _measure(row.get(field), planned[field], name + ' 多面配置 ' + field)
         else:
             local = (_corner_config(docs, event, row, before[name])
                      if re.fullmatch(r'REST_CORNER_[0-9]+', name) else cfg)
@@ -538,7 +637,10 @@ def _bindings(docs, result):
         elif row['builder'] == 'HoleDrillingBuilder':
             raise Issue('incomplete', name + ' 钻孔切速或负载储存模式需另核')
         else:
-            proof = evidence.fixed_rpm_evidence(op['native'], row)
+            if indexed_rows and row['kind'] == 'micro':
+                proof = evidence.fixed_rpm_evidence(op['native'], row, micro_catalog=target)
+            else:
+                proof = evidence.fixed_rpm_evidence(op['native'], row)
             controls.append(proof)
             if not proof['speed_matches']:
                 stored_differences.append(dict(name=name, stored=proof['stored_vc'], calculated=proof['calculated_vc']))
@@ -553,6 +655,41 @@ def _bindings(docs, result):
                   nominal_pairs_matched=nominal, stored_zero_pairs=zeros, unknown_source_unit_ops=unknown_units)
 
 
+def _indexed_material(folder, docs, hashes, result, run, review):
+    """Keep both raw station scans visible even when local boundary checks pass."""
+    scan = docs['current']['scan']
+    _same(run['scan'], scan, '多面主档采样与运行记录')
+    _same(review['scan'], scan, '多面主档采样与复核记录')
+    final = docs['stages']['cleanup']
+    keys = ('stock', 'missing', 'boundary_or_nonmanifold_edges')
+    scans = []
+    for label, offset in (('comparison', .18), ('fine', .06)):
+        file = folder / 'cleanup' / (label + '.json')
+        _require(file.is_file(), '缺少多面原始双档记录 ' + label, 'incomplete')
+        raw, hashes['cleanup_' + label] = _read(file)
+        _same(raw['mesh_sha256'], final['mesh']['file_sha256'], '多面采样网格')
+        _same(raw['offset_mm'], offset, '多面采样偏移')
+        _same(raw['sample_count'], final['residual']['sample_count'], '多面采样范围')
+        _require(type(raw['sample_count']) is int and raw['sample_count'] > 0, '多面采样为空')
+        _same({k: v['count'] for k, v in raw['faces'].items()},
+              {k: v['count'] for k, v in final['residual']['faces'].items()}, '多面逐面采样范围')
+        _same(sum(v['count'] for v in raw['faces'].values()), raw['sample_count'], '多面采样数')
+        counts = {k: raw[k] for k in keys}
+        _require(all(type(n) is int and n >= 0 for n in counts.values()), '多面原始采样计数无效')
+        for key in ('stock', 'missing'):
+            _same(sum(len(v[key]) for v in raw['faces'].values()), counts[key], '多面原始偏差点 ' + key)
+        if label == 'comparison':
+            _same(raw, final['residual'], '多面主档采样与阶段回执')
+            _same(counts, scan, '多面主档采样与当前记录')
+        scans.append(dict(offset_mm=offset, **counts))
+    result['indexed_raw_scans'] = scans
+    if any(s[k] for s in scans for k in keys):
+        _require(not any(scan.values()) or run.get('complete') is False, '多面主档原始采样非零却标为批次完成')
+        raise Issue('incomplete', '原始残料 / 疑似缺料 / 异常边 · ' + '，'.join(
+            '%(offset_mm)g mm 档 %(stock)d / %(missing)d / %(boundary_or_nonmanifold_edges)d' % s
+            for s in scans))
+
+
 def _batch(root, folder, docs, hashes, result):
     case = folder.parents[2]
     names, plan = docs['current']['operations'], docs['plan']
@@ -564,6 +701,8 @@ def _batch(root, folder, docs, hashes, result):
         _require(path.is_file(), '批处理缺少 ' + path.name, 'incomplete')
         receipt[key], hashes[key] = _read(path, list if key == 'suite' else dict)
     run, review, request, suite = (receipt[k] for k in ('run', 'review', 'input', 'suite'))
+    if 'indexed_hole_sources' in docs['preflight']:
+        _indexed_material(folder, docs, hashes, result, run, review)
     _require(run.get('complete') is True and type(review.get('rc')) is int and review['rc'] == 0,
              '批处理未完成或退出码异常', 'incomplete')
     _require(review.get('production_release') is False and run.get('production_release', False) is False
@@ -613,6 +752,17 @@ def _batch(root, folder, docs, hashes, result):
     return receipt
 
 
+def _gun_reviews(audit, stages, data):
+    """Rebuild from the already digest-checked CLSF even if both receipts lost a warning."""
+    from types import SimpleNamespace
+    import WorkbenchGunReview as gun
+    copies = [dict(row, assessment=dict(row['assessment'], review=list(row['assessment']['review'])))
+              for row in audit['operations']]
+    gun.annotate(dict(audit, operations=copies), stages, SimpleNamespace(read_bytes=lambda: data))
+    for row, expected in zip(audit['operations'], copies):
+        _same(row['assessment']['review'], expected['assessment']['review'], row['id'] + ' 枪钻联核')
+
+
 def _clsf(path, docs, result):
     """Cross-check only the small standard CLSF explicitly bound by stages.
 
@@ -627,6 +777,7 @@ def _clsf(path, docs, result):
         data = stream.read(_LIMIT + 1)
     _require(len(data) <= _LIMIT, '最终刀位超过小文件大小限制', 'incomplete')
     _require(hashlib.sha256(data).hexdigest() == digest, '最终刀位文件摘要不符', 'digest_mismatch')
+    _gun_reviews(docs['parameters'], docs['stages'], data)
     sections = blocks(data.decode('gb18030').splitlines(), docs['current']['operations'], False)
     statements = {}
     missing = []

@@ -609,12 +609,18 @@ def sharp_floors(tags,faces,edges):
             a,b=e['vertices'];l=math.dist(a,b)
             if l<.05:continue
             for p,q in ((a,b),(b,a)):
-                legs[tuple(round(x,5) for x in p)].append([(y-x)/l for x,y in zip(p,q)])
+                legs[tuple(round(x,5) for x in p)].append(([(y-x)/l for x,y in zip(p,q)],l))
         for pair in legs.values():
             if len(pair)!=2:continue
             # Treat convex corners conservatively until cut-area geometry is verified.
-            sine=math.dist(*pair)/2
-            if sine<.1/(.1+.06-.005):
+            (a,la),(b,lb)=pair
+            sine=math.dist(a,b)/2
+            # For short strokes (both adjacent legs within three diameters)
+            # allocate at most half the fine offset to the uncut corner.
+            # r*(csc(theta/2)-1) is the cutter-radius setback on the bisector.
+            # Do not apply a wider tolerance to long strokes or curved ends.
+            budget=(.03 if max(la,lb)<=3*.2 else .06)-.005
+            if sine<.1/(.1+budget):
                 sharp.append(t)
                 break
     return sorted(sharp)

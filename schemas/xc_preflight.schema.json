@@ -5,6 +5,7 @@
   "type": "object",
   "required": ["allowed", "simulation_only", "production_release", "errors", "review", "items", "summary"],
   "properties": {
+    "indexed_hole_sources": {"$ref": "#/$defs/holeSources"},
     "ncm_sha256":{"description":"prepath.json 中每个适用的原生工序在计算前的非切削移动字段摘要。","type":"object","minProperties":1,"additionalProperties":{"type":"string","pattern":"^[a-f0-9]{64}$"}},
     "allowed": {"type": "boolean", "description": "仅在工序非空且无硬错误时允许继续仿真。"},
     "simulation_only": {"const": true},
@@ -43,6 +44,79 @@
     }
   },
   "$defs": {
+    "traceDigest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "traceVector": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+    "holeSources": {
+      "type": "object",
+      "description": "多面孔在原生排程前独立生成的孔工步来源。初始匹配结果可为空，不能将实际回读补入匹配表。",
+      "required": ["source", "strategy", "tool_library_sha256", "production_release", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {"const": "indexed.hole_jobs/v1"},
+        "strategy": {"type": "string", "minLength": 1},
+        "tool_library_sha256": {"$ref": "#/$defs/traceDigest"},
+        "production_release": {"const": false},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/holeSource"}}
+      }
+    },
+    "holeSource": {
+      "type": "object",
+      "required": ["feature_id", "kind", "face_tags", "axis", "dimensions_sha256", "lookup_kind", "lookup_subtypes", "lookup_sha256", "decisions"],
+      "additionalProperties": false,
+      "properties": {
+        "feature_id": {"$ref": "#/$defs/text"},
+        "kind": {"$ref": "#/$defs/text"},
+        "face_tags": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 1}},
+        "axis": {"$ref": "#/$defs/traceVector"},
+        "dimensions_sha256": {"$ref": "#/$defs/traceDigest"},
+        "lookup_kind": {"$ref": "#/$defs/text"},
+        "lookup_subtypes": {"type": "array", "items": {"type": ["string", "null"]}},
+        "lookup_sha256": {"$ref": "#/$defs/traceDigest"},
+        "decisions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/holeDecision"}}
+      }
+    },
+    "holeDecision": {
+      "type": "object",
+      "required": ["name", "index", "stage", "tool", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "pattern": "^SRC_DR_[0-9]{3,}_[1-9][0-9]*$"},
+        "index": {"type": "integer", "minimum": 1},
+        "stage": {
+          "type": "object",
+          "required": ["template", "subtype", "title", "nx_subtype", "native_sha256"],
+          "properties": {
+            "template": {"const": "ms_cam_hole"},
+            "subtype": {"enum": ["SPOT_DRILLING", "DRILLING", "COUNTERBORING", "HOLE_MILLING"]},
+            "title": {"$ref": "#/$defs/text"},
+            "nx_subtype": {"const": true},
+            "native_sha256": {"$ref": "#/$defs/traceDigest"}
+          }
+        },
+        "tool": {
+          "type": "object",
+          "required": ["name", "selected_id", "sourcekind", "dimensions_mm"],
+          "properties": {
+            "name": {"$ref": "#/$defs/text"},
+            "selected_id": {"$ref": "#/$defs/text"},
+            "sourcekind": {"$ref": "#/$defs/text"},
+            "dimensions_mm": {"type": "object", "required": ["D", "FL", "L", "R"]}
+          }
+        },
+        "target": {
+          "type": "object",
+          "required": ["face_tag", "axis", "center", "diameter", "depth", "feature_drill"],
+          "properties": {
+            "face_tag": {"type": "integer", "minimum": 1},
+            "axis": {"$ref": "#/$defs/traceVector"},
+            "center": {"$ref": "#/$defs/traceVector"},
+            "diameter": {"$ref": "#/$defs/positive"},
+            "depth": {"$ref": "#/$defs/positive"},
+            "feature_drill": {"type": "boolean"}
+          }
+        }
+      }
+    },
     "count": {"type": "integer", "minimum": 0},
     "text": {"type": "string", "pattern": "\\S"},
     "messages": {"type": "array", "items": {"$ref": "#/$defs/text"}},
@@ -120,6 +194,7 @@
                    "simulation_only", "production_release", "request", "reference_ratio", "input_errors"],
       "properties": {
         "hypothetical": {"type": "boolean"},
+        "air_transfer_mm_min": {"$ref": "#/$defs/positive", "description": "仅用于净空已证实的非切削转移。进刀和切出仍分别使用 engage_feed 和 departure_feed。", "examples": [150]},
         "reference_material": {"$ref": "#/$defs/text"},
         "reference_mode": {"enum": ["SLOTTING", "MILLING"]},
         "reference": {

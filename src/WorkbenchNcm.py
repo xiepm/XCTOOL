@@ -417,8 +417,8 @@ def _radial_extrema(origin,p,q,arc):
     return [a,*(r for _,r in sorted(extremes)),b]
 
 
-def _outward_layer(line,origin,radius,z,moves,walls,record):
-    """Only a complete concentric final turn at a bound wall earns credit."""
+def _outward_layer(line,origin,radius,z,moves,walls,record,regions=()):
+    """Require a complete final turn at the bound wall of each layer."""
     row=dict(line=line,center_xy_mm=list(origin),level_mm=z,first_radius_mm=radius,
              last_radius_mm=radius,wall_tag=None,limit_mm=None,terminal_turn=False,
              monotone=True,proven=False)
@@ -447,6 +447,9 @@ def _outward_layer(line,origin,radius,z,moves,walls,record):
              and w['low']-_XY_ERROR<=z<=w['high']+_XY_ERROR]
     if len(targets)!=1 or not _finite(stock) or stock<0:
         row['reason']='缺少唯一对应的完整圆壁、有效层高或侧壁余量'
+        if not targets and regions and _finite(stock) and stock>=0:
+            import WorkbenchOutward as outward
+            return outward.inspect(row,regions,moves,record)
     else:
         wall,=targets
         limit=wall['radius']-stock-cut_radius
@@ -464,10 +467,10 @@ def _outward_layer(line,origin,radius,z,moves,walls,record):
     return row
 
 
-def verify_closed_outward(data,record,lines,*,walls=(),open_only=False):
+def verify_closed_outward(data,record,lines,*,walls=(),open_only=False,regions=()):
     """Report ordered closed-helix landings; never infer a wall from entry diameter.
 
-    walls are operation-bound NX circles in this CLSF frame, not an AABB.
+    walls and regions are operation-bound NX circles and extruded floors in this CLSF frame.
     open_only is supplied only after the independent stock and motion check.
     """
     layers=[]
@@ -478,7 +481,7 @@ def verify_closed_outward(data,record,lines,*,walls=(),open_only=False):
             raise ValueError('刀位工序终点不完整')
         count=verify_closed_helix(data,record,lines)
         if not count:
-            if open_only and not walls:
+            if open_only and not walls and not regions:
                 return outward_review('本工序仅见开放区引入，未使用闭区螺旋',status='not_applicable')
             return outward_review('未证实闭区螺旋，也缺少仅从开放侧进入的证据')
         landing=p=arc=None
@@ -508,7 +511,7 @@ def verify_closed_outward(data,record,lines,*,walls=(),open_only=False):
                                and math.dist(landing[1],circle[0][:2])<=_XY_ERROR
                                and abs(landing[2]-circle[0][6])<=_XY_ERROR)
                     if not continued:
-                        layers.append(_outward_layer(*landing,moves,walls,record))
+                        layers.append(_outward_layer(*landing,moves,walls,record,regions))
                     landing=None
                     moves=[]
                 if circle and p[2]>q[2]:
@@ -518,10 +521,13 @@ def verify_closed_outward(data,record,lines,*,walls=(),open_only=False):
                     raise ValueError('存在未绑定的直线斜降 L%d'%number)
                 elif landing and (circle or p!=q):
                     moves.append((p,q,circle))
+                elif (regions and p and p[2]==q[2] and (circle or p!=q)
+                      and any(v['low']-_XY_ERROR<=q[2]<=v['high']+_XY_ERROR for v in regions)):
+                    raise ValueError('非圆闭区层内存在未绑定的同高运动 L%d'%number)
                 p,arc,rapid=q,None,False
             elif key not in ('MSYS','TLDATA','LOAD','$$ centerline data','END-OF-PATH',''):
                 raise ValueError('外展复核未支持的刀位指令 '+key)
-        if landing:layers.append(_outward_layer(*landing,moves,walls,record))
+        if landing:layers.append(_outward_layer(*landing,moves,walls,record,regions))
         if not layers:raise ValueError('没有可核对的闭区切削层')
     except (KeyError,IndexError,TypeError,ValueError,ArithmeticError,AttributeError) as exc:
         return outward_review('闭区外展证据不完整 · '+str(exc),layers=layers)

@@ -359,6 +359,11 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
         fg=b.GetFeatureGeometry()
         feature=fg.GeometryList.GetContents()[0].GetFeature()
         feature.SetCoordinateSystem(origin,nx.Vector3d(*u),nx.Vector3d(*v))
+        proof=None
+        if (source_op is None and not drill and ctx.get('target_edges') and
+                row['kind'] in ('indexed_port','back_blind_bore') and tool.get('sourcekind')=='flat'):
+            import WorkbenchFeedDrive as drive
+            proof=drive.nominal(ctx,nx,b,op,tool['selected_id'],indexed='port')
         cc._core._commit(b)
     with cc._core._builder(factory(op)) as b:
         fg=b.GetFeatureGeometry()
@@ -386,6 +391,8 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
             cc._core._commit(b)
     with cc._core._builder(factory(op)) as b:
         hs=b.Geometry.HoleBossGeom.HoleList.GetContents()[0]
+        if proof is not None:
+            drive.verify_nominal(b,nx,ctx['tools'][tool['selected_id']],op,proof)
         if radial:controlled.read(b,nx,radial)
         if not drill and name.startswith('REST_FLAT_') and (not abs(b.RampAngle.Value-1.)<1.e-6 or
                 b.DepthPerRevolution!=cam.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle):
@@ -638,6 +645,13 @@ def bind(ctx,nx,row,tool,name,mode):
         if paired or (opposed and name in ('REST_LANDS','REST_MARK','REST_SHARP')):
             transfer_rates={'FeedTraversalBuilder':c['retract_feed'],'FeedReturnBuilder':c['approach_feed'],
                             'FeedRapidBuilder':c['retract_feed']}
+            if row.get('micro_trial'):
+                # Only non-cutting transfers. FeedEngage, FeedDeparture, FeedCut,
+                # FeedStepover and the cutter's contact limits are not changed.
+                if 'air_transfer_mm_min' in c:
+                    air=c['air_transfer_mm_min']
+                    # NX also uses retract speed on the low lead-out arc.
+                    transfer_rates['FeedApproachBuilder']=air
             b.FeedsBuilder.FeedRapidOutput.InheritanceStatus=False
             b.FeedsBuilder.FeedRapidOutput.Value=cam.FeedRapidOutputMode.G1
             for key,value in transfer_rates.items():
@@ -647,6 +661,9 @@ def bind(ctx,nx,row,tool,name,mode):
         if mode in ('rough','steep_finish') and tool.get('sourcekind')=='flat':
             import WorkbenchFeedDrive as drive
             proof=drive.nominal(ctx,nx,b,op,tool['selected_id'])
+        elif row.get('micro_trial') and tool.get('sourcekind')=='micro':
+            import WorkbenchFeedDrive as drive
+            proof=drive.nominal(ctx,nx,b,op,tool['selected_id'],indexed='micro')
         cc._core._commit(b)
     if 'rest_top' in row:
         # The Automatic range ignores SetTopGeometry on these tapered walls.
@@ -685,6 +702,11 @@ def bind(ctx,nx,row,tool,name,mode):
                 b.CutPattern.CutPattern=getattr(patterns,web_pattern)
             import WorkbenchIndexedEntry as entry
             entry.apply(b,cam,cc._core,name)
+            shoulder_extension=None
+            if name in entry.WEB[-2:]+entry.WEB_Y[-2:] and web_lead is None:
+                import WorkbenchShoulderProfile as shoulder
+                shoulder_extension=shoulder.extension(ctx,row,tool,name)
+                shoulder.configure(b,cam,cc._core,shoulder_extension)
             if web_lead is not None:
                 import WorkbenchWebObserve as observe
                 watch=observe.begin(row['_web_lead'],web_lead,part,op,nx,limits)
@@ -750,6 +772,8 @@ def bind(ctx,nx,row,tool,name,mode):
         if row.get('index_links'):
             _indexed_links(b,cam,row.get('ipw_rest'),limits)
             entry.apply(b,cam,cc._core,name,read=True,angle=row.get('closed_helix_deg',1.))
+            if shoulder_extension is not None:
+                shoulder.configure(b,cam,cc._core,shoulder_extension,read=True)
             if web_pattern is not None:
                 _read_web_pattern(b,cam,cc,uf,op,web_pattern,c,spec,limits)
             if web_lead is not None:
@@ -932,7 +956,7 @@ def verify(ctx,ops,nx,folder,stage,state):
         elif state.get('multiside',{}).get('strategy')=='opposed' and stage=='cleanup':
             # Native triangulation for opposed sleeves. Keep the tessellation
             # tolerance below 1 micron and reject any open seam before review.
-            profile['ipw'].update(needle_count=3400,chordal_tolerance_mm=.00095,model_refinement=False)
+            profile['ipw'].update(needle_count=5200,chordal_tolerance_mm=.0004,model_refinement=False)
         elif state.get('multiside'):
             profile=mat.multiside_initial_profile()
             if stage=='cleanup':profile['ipw']['needle_count']=4000

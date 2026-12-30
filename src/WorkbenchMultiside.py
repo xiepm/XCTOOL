@@ -608,10 +608,15 @@ def execute(part,nx,r,folder,state,job):
     rows=state['rows']
     import WorkbenchIndexed as indexed
     routed=bool(job.get('strategy'))
+    if routed:
+        import WorkbenchIndexedTrace as bore_trace
+        decision=bore_trace.prepare(r,job)
     chain=indexed.sequence(r,job,state,nx) if routed else drills(r,rows,job)
     if routed:
         import WorkbenchPreflight as conditions
         pre=conditions.candidate_check(part,r,job,chain)
+        bore_trace.validate(decision,state,pre)
+        pre['indexed_hole_sources']=decision
         (folder/'preflight.json').write_text(json.dumps(pre,ensure_ascii=False,allow_nan=False),'utf8')
         require(pre['allowed'] and pre['simulation_only'] and not pre['production_release'],'工艺预检拒绝生成 '+'；'.join(pre['errors'][:3]))
         import hashlib

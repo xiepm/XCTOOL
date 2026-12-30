@@ -871,7 +871,7 @@ def _check_recalculation(part,nx,selected,refs,*,independent_tail=0):
     return actual
 
 
-def _bound_recalculation(part,nx,batch_directory=None,ncm_pair=None,*,tail_hint=False):
+def _bound_recalculation(part,nx,batch_directory=None,ncm_pair=None,*,tail_hint=False,handoff=None):
     """Read the same receipt, live setup and program order for preview and execution."""
     import WorkbenchLive as live,xc_setup_binding as sb
     session=nx.Session.GetSession()
@@ -900,7 +900,12 @@ def _bound_recalculation(part,nx,batch_directory=None,ncm_pair=None,*,tail_hint=
         if re.fullmatch(r'REST_\d+',process.identity(op)):
             require(op.GetStringAttribute('XC_P4_RULE')==rest.RULE,'原补加工规则不符，未重算')
     try:
-        refs=_recalculation_receipt(part,session,batch_directory)
+        if handoff is not None:
+            import WorkbenchHandoff as continuation,WorkbenchLive as application
+            require(batch_directory is None and ncm_pair is None and not tail_hint,'换向任务不能覆盖原始重算')
+            refs=continuation._catalog(part,nx,application.XC,handoff)
+        else:
+            refs=_recalculation_receipt(part,session,batch_directory)
         if ncm_pair is not None:
             require(session.IsBatch and batch_directory is not None,'双模式复查仅限独立批处理副本')
             import WorkbenchNcmPair as witnesses
