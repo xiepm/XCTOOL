@@ -801,7 +801,7 @@ def _check_native_parameters(key,old,new):
             if not _same_values(item,after[index],1.e-5 if index in lengths else 1.e-8)]
 
 
-def _check_recalculation(part,nx,selected,refs):
+def _check_recalculation(part,nx,selected,refs,*,independent_tail=0):
     import tempfile
     from pathlib import Path
     import WorkbenchStations as stations,WorkbenchMaterial as material,WorkbenchProcess as process
@@ -841,6 +841,9 @@ def _check_recalculation(part,nx,selected,refs):
         finally:builder.Destroy()
     actual=process.inspect(part,nx,selected,refs['state'],refs['plan'],entries,info['labels'])
     require(not actual['summary']['errors'],'现场参数复核存在错误')
+    if independent_tail:
+        require([row['id'] for row in actual['operations']]==names,'末站重算缺少完整工序回读')
+        _independent_stock(actual['operations'][-independent_tail:])
     # Older saved receipts may lack typed roles. The live builder must still
     # point at the planned wall both before and after NX regeneration.
     import WorkbenchNativeDrill as native_drill
@@ -868,14 +871,17 @@ def _check_recalculation(part,nx,selected,refs):
     return actual
 
 
-def recalculate(part,nx,*,batch_directory=None,ncm_pair=None):
-    """Refresh only a coherent XC program. Do not transplant parameters or create CAM objects."""
-    import WorkbenchLive as live,WorkbenchMaterial as material,xc_setup_binding as sb
+def _bound_recalculation(part,nx,batch_directory=None,ncm_pair=None,*,tail_hint=False):
+    """Read the same receipt, live setup and program order for preview and execution."""
+    import WorkbenchLive as live,xc_setup_binding as sb
     session=nx.Session.GetSession()
     require(part.Tag==session.Parts.Work.Tag==session.Parts.Display.Tag,'请先将目标零件设为显示及工作部件')
     setup=part.CAMSetup
     batch=output(setup,nx)
     require(batch,'未找到完整的 XCTOOL 工序组，请核对程序及几何视图')
+    if tail_hint:
+        # Avoid opening full material and coverage evidence for a single setup.
+        require(len(batch[0].GetMembers())>1,'原程序只有一个装夹组')
     _,out,_,ops=batch
     from WorkbenchCurrent import require_parametric
     require_parametric(ops,nx)
@@ -917,10 +923,86 @@ def recalculate(part,nx,*,batch_directory=None,ncm_pair=None):
     ordered,before=snapshot()
     selected=[op for op in ordered if op.Tag in owned]
     require(len(selected)==len(ops) and len(owned)==len(ops),'已有工序顺序或数量异常，未重算')
-    mark=session.SetUndoMark(nx.Session.MarkVisibility.Visible,'XCTOOL 原位重算已有刀路')
+    return session,setup,source,refs,selected,snapshot,before
+
+
+def _independent_stock(rows):
+    # UF_PARAM_IPW_TYPE (351) = UF_PARAM_ipw_type_none (0). Missing, pending,
+    # drilling-specific and unrecognized modes must never imply independence.
+    for row in rows:
+        modes=[v for v in row['native'] if v['id']==351]
+        require(len(modes)==1 and modes[0]['type']==3 and 'pending' not in modes[0]
+                and type(modes[0].get('value')) is int and modes[0]['value']==0,
+                '末站无法排除在制品依赖，须整批重算 '+row['label'])
+
+
+def _tail_scope(refs,selected,before):
+    """Only an intact, independently generated last physical setup is eligible."""
+    import WorkbenchIndexed as indexed,WorkbenchStations as stations
+    info,state=refs['info'],refs['state']
+    groups=info['stations']
+    require(len(groups)>1 and len(selected)==len(before) and info.get('stages_sha256')
+            and info.get('station_review') and not refs['csv'] and not refs.get('ncm_pair'),
+            '仅支持有完整支承回执的独立多装夹程序')
+    require(refs['checkpoint'] is None,'原程序依赖中间毛坯，须整批重算')
+    stations._trace(info)
+    last=groups[-1]
+    count=len(last['operations'])
+    require(0<count<len(selected) and last['operations']==info['operations'][-count:]
+            and len({g['id'] for g in groups})==len(groups),'末站工序范围或装夹标识不明确')
+    _independent_stock(refs['audit']['operations'][-count:])
+    # Guard tags here belong to a single frozen receipt, never to a reopened
+    # NX session. The current tree and support attributes are checked separately.
+    mounts=state['multiside']['fixtures']
+    review=info['station_review']
+    require(len(mounts)==len(review),'原装夹与支承复核数量不符')
+    for mount,visit in zip(mounts,review):
+        require(all(mount[k]==visit[k] for k in ('station','axis','support','guard_tag'))
+                and type(visit['replayed']) is int and visit['replayed']==len(visit['operations'])
+                and all(refs['entries'][k]['guard_tag']==visit['guard_tag']
+                        and refs['entries'][k]['axis']==visit['axis'] for k in visit['operations']),
+                '原工序未逐道核实支承和刀轴，须整批重算')
+    indexed.verify_clsf_frames(state,refs['original'])
+    return last['label'],selected[-count:]
+
+
+def review_recalculation(part,nx,*,tail_hint=False):
+    """Validate the project before offering a calculation. Repeat on confirmation."""
+    _,_,_,refs,selected,_,before=_bound_recalculation(part,nx,tail_hint=tail_hint)
     try:
-        _check_recalculation(part,nx,selected,refs)
-        _regenerate_bound(setup,selected,refs.get('checkpoint'))
+        label,targets=_tail_scope(refs,selected,before)
+        _check_recalculation(part,nx,selected,refs,independent_tail=len(targets))
+        return label
+    except Exception:
+        # An unavailable optional choice must leave the existing full action intact.
+        return None
+
+
+def eligible_tail(part,nx):
+    """A menu hint, never authority to generate. Do not pin, mark or change the part."""
+    try:
+        return review_recalculation(part,nx,tail_hint=True)
+    except Exception:
+        return None
+
+
+def recalculate(part,nx,*,batch_directory=None,ncm_pair=None,station=None):
+    """Refresh only a coherent XC program. Do not transplant parameters or create CAM objects."""
+    import WorkbenchMaterial as material,WorkbenchProcess as process,WorkbenchRecut as rest
+    session,setup,source,refs,selected,snapshot,before=_bound_recalculation(part,nx,batch_directory,ncm_pair)
+    targets=selected
+    independent=0
+    if station is not None:
+        label,targets=_tail_scope(refs,selected,before)
+        require(station==label,'所选装夹与当前末站不符，请重新核对')
+        independent=len(targets)
+    mark=session.SetUndoMark(nx.Session.MarkVisibility.Visible,
+            'XCTOOL 原位重算已有刀路' if station is None else 'XCTOOL 仅重算 '+label)
+    try:
+        # Check the entire batch twice, including byte-for-byte named CLSF.
+        # Only the invocation of NX generation may be narrowed to a suffix.
+        _check_recalculation(part,nx,selected,refs,independent_tail=independent)
+        _regenerate_bound(setup,targets,refs.get('checkpoint'))
         require(part.Tag==session.Parts.Work.Tag==session.Parts.Display.Tag,'工作部件已变化')
         require(snapshot()[1]==before,'工序或关联发生变化')
         failed=[op.Name for op in selected if not material.valid_path(op)]
@@ -938,12 +1020,12 @@ def recalculate(part,nx,*,batch_directory=None,ncm_pair=None):
                 fresh=solid.check(ctx,nx,refs['folder'],trial,op,same_session=False)
                 require(rest.valid(trial) and fresh['check_scope']==ev['gouge']['check_scope']
                         and fresh['gouges']==fresh['holder_collisions']==0,'重算后刀具装配或干涉检查异常 '+op.Name)
-        _check_recalculation(part,nx,selected,refs)
+        _check_recalculation(part,nx,selected,refs,independent_tail=independent)
         remember(part,nx,source)
     except Exception as exc:
         session.UndoToMark(mark,None);session.DeleteUndoMark(mark,None)
         raise ValueError('本次重算已撤销 · '+str(exc)) from exc
-    return source.Name,len(selected)
+    return source.Name,len(targets)
 
 
 def verify_program_tools(part,nx):

@@ -22,6 +22,10 @@
       "body_tag": {"$ref": "#/$defs/tag"},
       "counts": {"$ref": "#/$defs/counts"},
       "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}},
+      "overlap_regions": {
+        "description": "仅本批的同面多工序交集。区域关联不证明实际接触或重复切削，无裁剪权限。",
+        "type": "array", "items": {"$ref": "#/$defs/overlap"}
+      },
       "cross_checks": {
         "description": "已计数的基准面或分区上附加的检查项，不增加特征或面数。",
         "type": "array", "minItems": 1, "uniqueItems": true,
@@ -60,6 +64,30 @@
   "else": {"properties": {"issues": {"minItems": 1}}},
   "unevaluatedProperties": false,
   "$defs": {
+    "overlap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scope","feature_ids","face_tags","operations","assignments"],
+      "properties": {
+        "scope": {"enum": ["same_station","same_support","cross_support","unknown"]},
+        "feature_ids": {"$ref": "#/$defs/operations", "minItems": 1},
+        "face_tags": {"$ref": "#/$defs/tags", "minItems": 1},
+        "operations": {"$ref": "#/$defs/operations", "minItems": 2},
+        "assignments": {
+          "type": "array", "minItems": 2, "uniqueItems": true,
+          "items": {
+            "type":"object", "additionalProperties":false,
+            "required":["operation","feature_ids","station","support","source"],
+            "properties":{
+              "operation":{"type":"string","minLength":1},
+              "feature_ids":{"$ref":"#/$defs/operations","minItems":1},
+              "station":{"type":["string","null"],"minLength":1},
+              "support":{"type":["array","null"],"minItems":3,"maxItems":3,"items":{"type":"number"}},
+              "source":{"enum":["selection","region"]}
+            }
+          }
+        }
+      }
+    },
     "tag": {"type": "integer", "minimum": 1},
     "tags": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/tag"}},
     "operations": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},

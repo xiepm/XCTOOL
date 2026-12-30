@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Supplemental closed entry finding for an NX operation",
+  "description": "Fields on a motion operation or assessment. Never changes clearance, stock, or release.",
+  "type": "object",
+  "required": ["outward_proven", "closed_outward"],
+  "properties": {
+    "outward_proven": {"type": ["boolean", "null"]},
+    "closed_outward": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "reason", "layers"],
+      "properties": {
+        "status": {"enum": ["proven", "unknown", "not_applicable"]},
+        "reason": {"type": "string", "minLength": 1},
+        "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}}
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"outward_proven": {"const": true}, "closed_outward": {"properties": {
+      "status": {"const": "proven"}, "layers": {"minItems": 1, "items": {"properties": {
+        "proven": {"const": true}, "terminal_turn": {"const": true}, "monotone": {"const": true},
+        "wall_tag": {"type": "integer", "minimum": 1}, "limit_mm": {"type": "number", "exclusiveMinimum": 0}
+      }}}
+    }}}},
+    {"properties": {"outward_proven": {"const": null}, "closed_outward": {"properties": {
+      "status": {"const": "not_applicable"}, "layers": {"maxItems": 0}
+    }}}},
+    {"properties": {"outward_proven": {"enum": [false,null]}, "closed_outward": {"properties": {
+      "status": {"const": "unknown"}
+    }}}}
+  ],
+  "$defs": {
+    "layer": {
+      "type": "object", "additionalProperties": false,
+      "required": ["line", "center_xy_mm", "level_mm", "first_radius_mm", "last_radius_mm", "wall_tag",
+                   "limit_mm", "terminal_turn", "monotone", "proven", "reason"],
+      "properties": {
+        "line": {"type": "string", "pattern": "^L[1-9][0-9]*$"},
+        "center_xy_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+        "level_mm": {"type": "number"},
+        "first_radius_mm": {"type": "number", "exclusiveMinimum": 0},
+        "last_radius_mm": {"type": "number", "minimum": 0},
+        "wall_tag": {"type": ["integer", "null"], "minimum": 1},
+        "limit_mm": {"type": ["number", "null"]},
+        "terminal_turn": {"type": "boolean"},
+        "monotone": {"type": "boolean"},
+        "proven": {"type": "boolean"},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

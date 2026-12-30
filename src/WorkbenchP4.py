@@ -331,6 +331,20 @@ def bind_hole(ctx,nx,row,tool,name,seg,source_op=None):
         else:cc._core._configure_hole(b,spec,face,part,nx,c,plane,op,{op.Tag})
         if source_op is not None and seg.get('taper_pilot'):
             b.GetFeatureGeometry().UseModelDepth=False
+        if not drill and row['kind'] in ('indexed_port','back_blind_bore'):
+            # NX retains a percentage on some cylinder templates. Bind an
+            # explicit radial distance before switching the pilot/seat mode.
+            step=b.RadialStepover
+            step.StepoverType=cam.StepoverBuilder.StepoverTypes.Constant
+            cutter=tool['dimensions_mm']['D']
+            distance=min(c['stepover'],cutter*.3)
+            if row['kind']=='indexed_port' and cutter<seg['diameter']<=1.89*cutter:
+                # A helical shoulder has a single full-size orbit. A smaller
+                # step splits the native path into concentric helices.
+                distance=(seg['diameter']-cutter)/2
+                if distance>min(c['stepover'],cutter*.5)+1.e-7:
+                    raise ValueError('单轨台肩超出径向步距上限 '+name)
+            cc._core._length_value(step,'DistanceBuilder',distance,cam,True)
         if not drill and name.startswith('REST_FLAT_'):
             b.DepthPerRevolution=cam.CylinderMillingBuilder.DepthPerRevolutionTypes.RampAngle
             cc._core._value(b,'RampAngle',1.)
@@ -513,6 +527,22 @@ def _read_web_pattern(b,cam,cc,uf,op,pattern,c,spec,limits,*,root=False):
             raise ValueError('腹板走刀试算进给不符 '+key)
 
 
+def _entry_height(ctx,row,dia):
+    if not row.get('micro_trial'):
+        return min(.45,dia*.13)
+    # Reserve the complete engraving depth, axial guard and an extra 10 µm
+    # above the finished plane. _trace must still prove each approach.
+    import WorkbenchIndexedEntry as entry
+    tags=row.get('face_tags')
+    if tags and tuple(row.get('axis',()))==(0,0,1):
+        floors=[ctx['info'][k] for k in tags]
+        depth=ctx['bounds'][5]-min(v['bounds'][2] for v in floors)
+        if (0<depth<=.24 and all(v['uf_type']==22 and abs(v['bounds'][5]-v['bounds'][2])<1.e-6
+                                  for v in floors)):
+            return max(.36,math.ceil((depth+entry.AXIAL_MARGIN+.01)*100-1.e-8)/100)
+    return .40
+
+
 def bind(ctx,nx,row,tool,name,mode):
     import complex_cam as cc
     web_pattern=None
@@ -601,6 +631,18 @@ def bind(ctx,nx,row,tool,name,mode):
         if check:
             cc._core._geometry_binding(b,'CheckGeometry',check)
             b.CutParameters.CheckStock.InheritanceStatus=False;b.CutParameters.CheckStock.Value=0.
+        # Give each local transfer a verified feed. NX may emit a descent
+        # following one RAPID endpoint without restating its motion mode.
+        transfer_rates={}
+        paired=opposed and name in ('SRC_FRONT','SRC_BACK','FINISH_FRONT','FINISH_BACK')
+        if paired or (opposed and name in ('REST_LANDS','REST_MARK','REST_SHARP')):
+            transfer_rates={'FeedTraversalBuilder':c['retract_feed'],'FeedReturnBuilder':c['approach_feed'],
+                            'FeedRapidBuilder':c['retract_feed']}
+            b.FeedsBuilder.FeedRapidOutput.InheritanceStatus=False
+            b.FeedsBuilder.FeedRapidOutput.Value=cam.FeedRapidOutputMode.G1
+            for key,value in transfer_rates.items():
+                getattr(b.FeedsBuilder,key).Unit=cam.FeedRateUnit.PerMinute
+                cc._core._value(b.FeedsBuilder,key,value)
         proof=None
         if mode in ('rough','steep_finish') and tool.get('sourcekind')=='flat':
             import WorkbenchFeedDrive as drive
@@ -659,9 +701,11 @@ def bind(ctx,nx,row,tool,name,mode):
     if row.get('local_links'):
         with cc._core._builder(factory(op)) as b:
             nc=b.NonCuttingBuilder
-            nc.TransferWithinLevelsType=cam.NcmPlanarBuilder.TransferWithinLevelsTypes.LowestSafeZ
+            nc.TransferWithinLevelsType=(cam.NcmPlanarBuilder.TransferWithinLevelsTypes.Clearance
+                    if transfer_rates else cam.NcmPlanarBuilder.TransferWithinLevelsTypes.LowestSafeZ)
             tr=nc.TransferBetweenRegionsBuilder
-            tr.Type=cam.NcmTransfer.TransferTypes.LowestSafeZ
+            tr.Type=(cam.NcmTransfer.TransferTypes.Clearance if transfer_rates
+                     else cam.NcmTransfer.TransferTypes.LowestSafeZ)
             nc.CollisionCheck=True
             if name=='REST_BEVEL' and mode=='steep_finish':
                 # The cutter disk, not just the centre, must clear the prior pass.
@@ -671,9 +715,15 @@ def bind(ctx,nx,row,tool,name,mode):
                 cc._core._length_value(lead,'MinClearanceBuilder',dia,cam,True)
             if opposed:
                 engage=nc.EngageClosedAreaBuilder
+                # On an open shoulder the default open arc feeds vertically all
+                # the way to the finished floor. Use the qualified closed ramp.
+                if name=='REST_LANDS':
+                    nc.EngageOpenAreaBuilder.EngRetType=cam.NcmPlanarEngRetBuilder.EngRetTypes.SameAsClosed
                 cc._core._value(engage,'HelicalRampAngleBuilder',1.)
+                if paired:
+                    cc._core._length_value(engage,'DiameterBuilder',dia*.75,cam,True)
                 engage.HeightFrom=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel
-                cc._core._length_value(engage,'HeightBuilder',min(.45,dia*.13),cam,True)
+                cc._core._length_value(engage,'HeightBuilder',_entry_height(ctx,row,dia),cam,True)
             for x,k in [(nc,'TransferWithinLevelsSafeDistanceBuilder'),(tr,'SafeDistanceBuilder')]:
                 cc._core._length_value(x,k,1.,cam,True)
             cc._core._commit(b)
@@ -724,12 +774,26 @@ def bind(ctx,nx,row,tool,name,mode):
                 if (b.CutParameters.CutOrder!=cam.CutParametersCutOrderTypes.DepthFirst
                         or not abs(engage.HelicalRampAngleBuilder.Value-1.)<1.e-6):
                     raise ValueError('封闭区域切削顺序或螺旋进刀角异常')
+                if (name=='REST_LANDS' and nc.EngageOpenAreaBuilder.EngRetType
+                        !=cam.NcmPlanarEngRetBuilder.EngRetTypes.SameAsClosed):
+                    raise ValueError('清根开区未继承闭区缓降方式')
                 if engage.HeightFrom!=cam.NcmPlanarEngRetBuilder.MeasureHeightFrom.PreviousLevel:
                     raise ValueError('封闭区域进刀参考层异常')
-                cc._core._length_readback(engage,'HeightBuilder',min(.45,dia*.13),cam,True)
+                if paired:
+                    cc._core._length_readback(engage,'DiameterBuilder',dia*.75,cam,True)
+                cc._core._length_readback(engage,'HeightBuilder',_entry_height(ctx,row,dia),cam,True)
+            if transfer_rates and (b.FeedsBuilder.FeedRapidOutput.InheritanceStatus
+                                   or b.FeedsBuilder.FeedRapidOutput.Value!=cam.FeedRapidOutputMode.G1):
+                raise ValueError('安全平面转移插补设置未生效 '+name)
+            for key,value in transfer_rates.items():
+                item=getattr(b.FeedsBuilder,key)
+                if item.Unit!=cam.FeedRateUnit.PerMinute or not abs(float(item.Value)-value)<1.e-7:
+                    raise ValueError('区域转移进给回读不一致 '+name+' '+key)
             if (not nc.CollisionCheck or nc.InitialType!=cam.NcmPlanarBuilder.InitialTypes.Clearance
                     or nc.FinalType!=cam.NcmPlanarBuilder.FinalTypes.Clearance
-                    or nc.TransferBetweenRegionsBuilder.Type!=cam.NcmTransfer.TransferTypes.LowestSafeZ):
+                    or nc.TransferBetweenRegionsBuilder.Type!=(cam.NcmTransfer.TransferTypes.Clearance
+                         if transfer_rates else cam.NcmTransfer.TransferTypes.LowestSafeZ)
+                    or transfer_rates and nc.TransferWithinLevelsType!=cam.NcmPlanarBuilder.TransferWithinLevelsTypes.Clearance):
                 raise ValueError('连接安全距离或首末安全平面未生效')
         if row.get('follow_ledge') and b.CutPattern.CutPattern!=cam.CutPatternBuilder.Types.FollowPart:
             raise ValueError('开放台阶沿零件轮廓精修未生效')

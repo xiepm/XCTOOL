@@ -378,7 +378,166 @@ def verify_closed_helix(data,record,lines):
     return count
 
 
-def check(data,record,assessment):
+def outward_review(reason, *, status='unknown', layers=None):
+    """Advisory only. Absence of a descent is not proof of outward cutting."""
+    rows=layers or []
+    return dict(outward_proven=True if status=='proven' else False if rows else None,
+                closed_outward=dict(status=status,reason=reason,layers=rows))
+
+
+# NX metric CLSF stores coordinates to four decimal places. This bound is
+# for comparing two rounded points, not a stock allowance or gouge limit.
+_XY_ERROR=.00016
+
+
+def _radial_extrema(origin,p,q,arc):
+    """Distances in traversal order, including extrema *inside* the move."""
+    a=math.dist(origin,p[:2])
+    b=math.dist(origin,q[:2])
+    if not arc:
+        u,v=q[0]-p[0],q[1]-p[1]
+        if not u and not v:return [a,b]
+        t=((origin[0]-p[0])*u+(origin[1]-p[1])*v)/(u*u+v*v)
+        if 0.<t<1.:
+            return [a,math.dist(origin,(p[0]+u*t,p[1]+v*t)),b]
+        return [a,b]
+    c,start,sweep,times=arc
+    distance=math.dist(origin,c[:2])
+    if distance<=_XY_ERROR:
+        return [a,c[6],b]
+    direction=math.atan2(c[1]-origin[1],c[0]-origin[0])
+    span=sweep+math.tau*(int(times or 1)-1)
+    extremes=[]
+    for angle,r in ((direction,distance+c[6]),(direction+math.pi,abs(distance-c[6]))):
+        first=(c[5]*(start-angle))%math.tau
+        # Two revolutions already contain every reversal. Never expand a
+        # large TIMES count into thousands of duplicate points.
+        for u in (first,first+math.tau):
+            if 0.<u<span:extremes.append((u,r))
+    return [a,*(r for _,r in sorted(extremes)),b]
+
+
+def _outward_layer(line,origin,radius,z,moves,walls,record):
+    """Only a complete concentric final turn at a bound wall earns credit."""
+    row=dict(line=line,center_xy_mm=list(origin),level_mm=z,first_radius_mm=radius,
+             last_radius_mm=radius,wall_tag=None,limit_mm=None,terminal_turn=False,
+             monotone=True,proven=False)
+    peak=radius
+    turn=0.
+    sense=None
+    end_radius=None
+    for p,q,arc in moves:
+        for r in _radial_extrema(origin,p,q,arc):
+            if r<peak-_XY_ERROR:row['monotone']=False
+            peak=max(peak,r)
+        row['last_radius_mm']=math.dist(origin,q[:2])
+        if arc and math.dist(origin,arc[0][:2])<=_XY_ERROR:
+            c,_,sweep,times=arc
+            if c[5]!=sense or end_radius is None or abs(c[6]-end_radius)>_XY_ERROR:
+                turn=0.
+                sense,end_radius=c[5],c[6]
+            turn+=sweep+math.tau*(int(times or 1)-1)
+        else:
+            turn=0.
+            end_radius=None
+    row['terminal_turn']=turn>=math.tau-1.e-8
+    cut_radius=record['d']/2.
+    stock=record.get('wall_stock')
+    targets=[w for w in walls if math.dist(w['center'],origin)<=_XY_ERROR
+             and w['low']-_XY_ERROR<=z<=w['high']+_XY_ERROR]
+    if len(targets)!=1 or not _finite(stock) or stock<0:
+        row['reason']='缺少唯一对应的完整圆壁、有效层高或侧壁余量'
+    else:
+        wall,=targets
+        limit=wall['radius']-stock-cut_radius
+        row.update(wall_tag=wall['tag'],limit_mm=limit)
+        if not row['monotone']:
+            row['reason']='层内出现向心回切'
+        elif not row['terminal_turn'] or not end_radius>radius+_XY_ERROR:
+            row['reason']='末圈未完整闭合或半径未增大'
+        elif (peak+math.dist(origin,wall['center'])>limit+_XY_ERROR
+                or not measure.same(limit,end_radius,'mm')
+                or abs(limit-row['last_radius_mm'])>_XY_ERROR):
+            row['reason']='刀心扫掠半径或末圈与扣除刀半径、侧壁余量的目标不符'
+        else:
+            row.update(proven=True,reason='圆壁匹配，层内向外扩展至完整末圈')
+    return row
+
+
+def verify_closed_outward(data,record,lines,*,walls=(),open_only=False):
+    """Report ordered closed-helix landings; never infer a wall from entry diameter.
+
+    walls are operation-bound NX circles in this CLSF frame, not an AABB.
+    open_only is supplied only after the independent stock and motion check.
+    """
+    layers=[]
+    try:
+        from WorkbenchIndexedEntry import arc_data
+        from WorkbenchP4Motion import numbers
+        if not lines or lines[-1]!='END-OF-PATH' or lines.count('END-OF-PATH')!=1:
+            raise ValueError('刀位工序终点不完整')
+        count=verify_closed_helix(data,record,lines)
+        if not count:
+            if open_only and not walls:
+                return outward_review('本工序仅见开放区引入，未使用闭区螺旋',status='not_applicable')
+            return outward_review('未证实闭区螺旋，也缺少仅从开放侧进入的证据')
+        landing=p=arc=None
+        moves=[]
+        feed=rapid=False
+        for number,text in enumerate(lines,2):
+            key,_,v=text.partition('/')
+            if key=='PAINT':continue
+            if key=='RAPID':
+                rapid,feed=True,False
+            elif key=='FEDRAT':
+                feed=float(v.split(',')[-1])
+                if not _finite(feed) or feed<=0:raise ValueError('进给无效')
+            elif key=='CIRCLE':
+                if not p or not feed or rapid or arc:raise ValueError('圆弧前序不完整')
+                arc=v
+            elif key=='GOTO':
+                point=numbers(v)
+                if not (len(point)==3 or point[3:]==[0.,0.,1.]) or not (rapid or feed):
+                    raise ValueError('未核实刀轴或进给 L%d'%number)
+                q=point[:3]
+                circle=arc_data(arc,p,q) if arc else None
+                if landing and (rapid or p[2]!=q[2]):
+                    # Consecutive pieces of one descending helix share a
+                    # landing. Do not stitch arcs across a retract/transfer.
+                    continued=(not moves and circle and p[2]>q[2]
+                               and math.dist(landing[1],circle[0][:2])<=_XY_ERROR
+                               and abs(landing[2]-circle[0][6])<=_XY_ERROR)
+                    if not continued:
+                        layers.append(_outward_layer(*landing,moves,walls,record))
+                    landing=None
+                    moves=[]
+                if circle and p[2]>q[2]:
+                    c=circle[0]
+                    landing=('L%d'%number,c[:2],c[6],q[2])
+                elif p and q[2]<p[2] and p[:2]!=q[:2] and not rapid:
+                    raise ValueError('存在未绑定的直线斜降 L%d'%number)
+                elif landing and (circle or p!=q):
+                    moves.append((p,q,circle))
+                p,arc,rapid=q,None,False
+            elif key not in ('MSYS','TLDATA','LOAD','$$ centerline data','END-OF-PATH',''):
+                raise ValueError('外展复核未支持的刀位指令 '+key)
+        if landing:layers.append(_outward_layer(*landing,moves,walls,record))
+        if not layers:raise ValueError('没有可核对的闭区切削层')
+    except (KeyError,IndexError,TypeError,ValueError,ArithmeticError,AttributeError) as exc:
+        return outward_review('闭区外展证据不完整 · '+str(exc),layers=layers)
+    missed=next((v for v in layers if not v['proven']),None)
+    if missed:return outward_review(missed['line']+' '+missed['reason'],layers=layers)
+    return outward_review('已按刀心轨迹核对 %d 层外展，不代表实际材料去除'%len(layers),
+                          status='proven',layers=layers)
+
+
+def check(data,record,assessment,*,lines=None,walls=(),open_only=False):
+    if record.get('builder')=='CavityMillingBuilder':
+        result=(outward_review('待绑定实际刀位，单凭进刀参数不能确认层内外展')
+                if lines is None else verify_closed_outward(data,record,lines,walls=walls,open_only=open_only))
+        assessment.update(result)
+        if result['closed_outward']['status']=='unknown':
+            assessment['review'].append('闭区由内向外待核 · '+result['closed_outward']['reason'])
     if not data:
         if record.get('builder') in ('CavityMillingBuilder','ZLevelMillingBuilder'):
             assessment['review'].append('缺少平面进退刀实读值，不能根据备用角度确认切入')

@@ -1,0 +1,16 @@
+{
+  "scope":"simulated_fixed_axes",
+  "whole_part_complete":false,
+  "production_release":false,
+  "accessibility_proven":true,
+  "missing_scans":[],
+  "station_count":1,
+  "directions":[
+    {"axis":[0,0,1],"station":1,"support":[0,0,1],"state":"direct"},
+    {"axis":[0,-1,0],"station":1,"support":[0,0,1],"state":"index"},
+    {"axis":[0,1,0],"station":1,"support":[0,0,1],"state":"index"},
+    {"axis":[-1,0,0],"station":1,"support":[0,0,1],"state":"index"},
+    {"axis":[1,0,0],"station":1,"support":[0,0,1],"state":"index"}
+  ],
+  "unresolved":[]
+}

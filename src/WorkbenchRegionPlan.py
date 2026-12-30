@@ -442,10 +442,12 @@ def bind_guard(ctx,nx,plan,state,folder,pre):
         # its bound review and the recommendation veto together, including
         # UF4003/4004 details emitted before the separate cross-check.
         current=item['assessment']
-        reviews[name]=(tuple(current['review']),current['recommendation'] is None)
+        reviews[name]=(tuple(current['review']),current['recommendation'] is None,
+                       {k:deepcopy(current[k]) for k in ('outward_proven','closed_outward') if k in current})
         for saved in check['items']:
             uid=saved['record']['name']
-            extra,veto=reviews.get(uid,((),False))
+            extra,veto,precheck=reviews.get(uid,((),False,{}))
+            saved['assessment'].update(deepcopy(precheck))
             if veto:saved['assessment']['recommendation']=None
             for msg in extra:
                 if msg not in saved['assessment']['review']:saved['assessment']['review'].append(msg)

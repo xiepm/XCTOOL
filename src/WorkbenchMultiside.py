@@ -809,7 +809,8 @@ def execute(part,nx,r,folder,state,job):
                 both=regions.scans(folder,state,'floor_finish',ctx)
                 rest.require_recut_input(state['floor_finish'],source_entries(state),both,'精修后材料或刀路异常，已停止补加工')
                 return {int(t)for v in both for t,x in v['faces'].items()if x['stock']}
-            indexed.regions(job,axis,mill,intermediate,lambda:cut_holes(True),after_finish)
+            indexed.regions(job,axis,mill,intermediate,lambda:cut_holes(True),after_finish,
+                            cut_bores=lambda:cut_holes(False))
         elif axis==Z:
             mill('SRC_FRONT','D6-精')
         elif axis==BACK:
@@ -831,7 +832,7 @@ def execute(part,nx,r,folder,state,job):
             mill('SRC_SIDE','D4-精',tags=job['base'])
             bosses=region_faces(job['items'],ctx['info'],('mv_boss',),types=(16,17))
             mill('REST_BOSS','D2-精','steep_finish',bosses)
-        cut_holes(False)
+        if not routed or not indexed.early_drilling(job):cut_holes(False)
     if not routed:
         retained=set(state['operations'])
         order=[v['record']['name'] for v in pre['items']

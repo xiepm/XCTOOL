@@ -202,6 +202,15 @@
               "additionalProperties": {
                 "type": "object",
                 "properties": {
+                  "outward_proven": {"type": ["boolean", "null"]},
+                  "closed_outward": {
+                    "type": "object", "required": ["status", "reason", "layers"],
+                    "properties": {
+                      "status": {"enum": ["proven", "unknown", "not_applicable"]},
+                      "reason": {"type": "string", "minLength": 1},
+                      "layers": {"type": "array", "items": {"type": "object"}}
+                    }
+                  },
                   "clsf_tip_min_mm": {
                     "type": "number",
                     "description": "固定正交刀轴下最深 CLSF 端点沿刀轴的绝对投影，单位 mm。含非切削移动。",

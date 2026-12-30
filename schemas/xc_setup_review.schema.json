@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fixed-axis kinematics on virtual supports only",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scope","whole_part_complete","production_release","accessibility_proven","missing_scans","station_count","directions","unresolved"],
+  "properties": {
+    "scope": {"const":"simulated_fixed_axes"},
+    "whole_part_complete": {"const":false},
+    "production_release": {"const":false},
+    "accessibility_proven": {"type":"boolean","description":"Confirmed planned fixed tool axes only. Does not prove travel, clamp clearance, or a rotary sweep."},
+    "missing_scans": {"type":"array","uniqueItems":true,"items":{"enum":["+Z","-Z","+X","-X","+Y","-Y"]}},
+    "station_count": {"type":"integer","minimum":0},
+    "directions": {"type":"array","items":{"$ref":"#/$defs/direction"}},
+    "unresolved": {"type":"array","items":{"type":"string","minLength":1}}
+  },
+  "$defs": {
+    "vector":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1.000001,"maximum":1.000001}},
+    "direction": {
+      "type":"object",
+      "additionalProperties":false,
+      "required":["axis","state","station","support"],
+      "properties":{
+        "axis":{"$ref":"#/$defs/vector"},
+        "state":{"enum":["direct","index","back","remount","blocked","unknown"]},
+        "station":{"type":["integer","null"],"minimum":1},
+        "support":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/vector"}]}
+      },
+      "if":{"properties":{"station":{"type":"null"}}},
+      "then":{"properties":{"support":{"type":"null"}}},
+      "else":{"properties":{"support":{"$ref":"#/$defs/vector"}}}
+    }
+  },
+  "if":{"properties":{"accessibility_proven":{"const":true}}},
+  "then":{"properties":{
+    "missing_scans":{"maxItems":0},
+    "unresolved":{"maxItems":0},
+    "station_count":{"minimum":1},
+    "directions":{"minItems":1,"items":{"properties":{"state":{"enum":["direct","index","back"]},"station":{"type":"integer"}}}}
+  }}
+}

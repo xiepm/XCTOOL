@@ -416,7 +416,8 @@ def _paths(state, info, groups, refs, job, issues, plan, exterior=None, checks=N
                 inconsistent.add(name)
         elif tags:
             # Some freeform operations have no feature key. Exact and unique
-            # face-set equality is sufficient for linkage. No overlap heuristic.
+            # face-set equality is sufficient for linkage. Partial overlaps
+            # are warnings only and never establish a link here.
             matched = [k for k, (_, group) in groups.items() if tags == group]
             if len(matched) == 1:
                 direct[matched[0]].add(name)
@@ -493,6 +494,131 @@ def _paths(state, info, groups, refs, job, issues, plan, exterior=None, checks=N
                          operations=[n for n in order if n in names and n in usable],
                          linked=complete, region_confirmed=confirmed))
     return rows, reference_links, sorted(active - usable)
+
+
+def _overlap(state, info, rows, faces):
+    """Intersect retained operation footprints *within this session*.
+
+    Explicit local face sets take precedence over wider manifest assignments.
+    A manifest entry without a local selection is region-level evidence only.
+    Keep unverified selections visible but never credit them as machining.
+    """
+    order = state['operations']
+    active = set(order)
+    by_face = defaultdict(lambda: defaultdict(set))
+    by_name = defaultdict(list)
+    by_tag = defaultdict(set)
+    for row in rows:
+        for tag in row['face_tags']:
+            by_tag[tag].add(row['feature_id'])
+        for name in row['operations']:
+            by_name[name].append(row)
+    explicit = set()
+
+    def observe(ev, tags, owner=None):
+        name = ev.get('name')
+        if ev.get('retained') is not True or name not in active:
+            return
+        for tag in set(tags) & faces:
+            explicit.add(name)
+            ids = {r['feature_id'] for r in by_name[name] if tag in r['face_tags']}
+            if owner:
+                ids.add(owner)
+            by_face[tag][name].update(ids or by_tag[tag] or {'未归属'})
+
+    for item in state.get('rows', ()):
+        for native in item.get('native', ()):
+            for ev in native.get('attempts', ()):
+                observe(ev, ev.get('face_tags') or item.get('face_tags') or (), item.get('feature_id'))
+    for ev in state.get('auxiliary', ()):
+        observe(ev, ev.get('face_tags') or (), ev.get('feature'))
+    for name, assigned in by_name.items():
+        if name not in explicit:
+            for row in assigned:
+                for tag in row['face_tags']:
+                    by_face[tag][name].add(row['feature_id'])
+
+    # Group identical intersections by their operation / feature incidence.
+    # Two logical regions pointing at a single path are not two cuts.
+    groups = defaultdict(list)
+    for tag, owners in sorted(by_face.items()):
+        if len(owners) >= 2:
+            incidence = tuple((n, tuple(sorted(owners[n]))) for n in order if n in owners)
+            groups[incidence].append(tag)
+    mounts = {}
+    bundled = info.get('stations') or []
+    if bundled:
+        # Early multiview receipts only recorded station ordinals. Preserve
+        # missing assignment evidence as unknown; never invent a program ID
+        # or use the display ordinal to attach a missing P4/P5 link.
+        legacy = not info.get('program') and all('id' not in g for g in bundled)
+        assigned = [n for g in bundled for n in g['operations']]
+        if legacy:
+            selected = _ids(assigned, names=True)
+            _require(assigned == [n for n in order if n in selected]
+                     and all(type(g.get('ordinal')) is int and g['ordinal'] == i
+                             for i, g in enumerate(bundled, 1)), '旧装夹序号或已归属工序顺序不一致')
+        else:
+            _require(assigned == order, '重叠复核的装夹与工序顺序不一致')
+            _ids((g['id'] for g in bundled), names=True)
+        for g in bundled:
+            station = '旧装夹序号 %d' % g['ordinal'] if legacy else g['id']
+            support = g.get('support')
+            if support is not None:
+                _require(len(support) == 3 and all(type(x) in (float, int) and isfinite(x) for x in support)
+                         and abs(sum(x*x for x in support)-1.) < 3.e-6, '重叠复核的支承方向无效')
+            for n in g['operations']:
+                mounts[n] = (station, tuple(support) if support is not None else None)
+    overlaps = []
+    for incidence, tags in groups.items():
+        names = [n for n, ids in incidence]
+        stations = [mounts.get(n, (None, None)) for n in names]
+        if any(station is None for station, _ in stations):
+            relation = 'unknown'
+        elif len(set(stations)) == 1:
+            relation = 'same_station'
+        elif any(vec is None for _, vec in stations):
+            relation = 'unknown'
+        elif len({vec for _, vec in stations}) == 1:
+            relation = 'same_support'
+        else:
+            relation = 'cross_support'
+        overlaps.append(dict(scope=relation, face_tags=tags, operations=names,
+                             feature_ids=sorted({x for _, ids in incidence for x in ids}),
+                             assignments=[dict(operation=n, feature_ids=list(ids), station=station,
+                                               support=list(vec) if vec is not None else None,
+                                               source='selection' if n in explicit else 'region')
+                                          for (n, ids), (station, vec) in zip(incidence, stations)]))
+    return overlaps
+
+
+def overlap_html(audit, info):
+    """A shared assignment is never a swept-volume verdict or a deletion request."""
+    from html import escape
+    overlaps = audit.get('overlap_regions')
+    if overlaps is None:
+        return ''
+    if not overlaps:
+        return '<p>本批记录中未见同面多道工序。未记录选面的刀路仍需复核。</p>'
+    captions = dict(unknown='支承待核', same_station='同次装夹',
+                    same_support='同向支承、不同装夹', cross_support='不同支承')
+    labels = info.get('labels', {})
+    cells = []
+    for item in overlaps:
+        rows = []
+        for a in item['assignments']:
+            name = a['operation']
+            role = '选面' if a['source'] == 'selection' else '区域关联'
+            rows.append('%s · %s · %s（%s）' % (escape(a['station'] or '装夹待核'),
+                        escape('、'.join(a['feature_ids'])), escape(labels.get(name, name)), role))
+        cells.append('<tr><td>%s</td><td>%s</td><td>%s</td></tr>' %
+                     (captions[item['scope']], '、'.join(str(int(t)) for t in item['face_tags']), '<br>'.join(rows)))
+    return ('<details class="review" style="background:#fff4c4;color:#694300;padding:10px">'
+            '<summary>同面工序待核 · %d 组交集，所有工序已保留</summary>'
+            '<p>同一面涉及多道工序，可能是粗精分工、分层清根或两侧孔口处理。'
+            '请结合在制品和实际刀位复核。区域关联仅表示分工，不能证明重复切削。</p>'
+            '<table><tr><th>装夹关系</th><th>本批面标记</th><th>装夹 · 特征 · 工序及依据</th></tr>%s</table>'
+            '</details>') % (len(overlaps), ''.join(cells))
 
 
 def multiside_links(plan, state, info):
@@ -726,6 +852,25 @@ def _web_offsets(folder, state, faces, rows, issues):
             issues.append(row['feature_id'] + ' · ' + str(exc))
 
 
+def _legacy_report(folder, info):
+    """Only reproduce a pre-overlap report bound to the original receipt.
+
+    Datum replays compare the entire historical payload. New reports and
+    tampered files must never silently opt out of the intersection check.
+    """
+    import hashlib
+    import json
+    from pathlib import Path
+    if folder is None or not info.get('coverage_sha256'):
+        return False
+    try:
+        raw = (Path(folder)/'coverage.json').read_bytes()
+        return (hashlib.sha256(raw).hexdigest() == info['coverage_sha256']
+                and 'overlap_regions' not in json.loads(raw))
+    except (ValueError, OSError):
+        return False
+
+
 def _audit(plan, state, info, folder=None):
     faces, first, refs, initial_gaps = _geometry(plan, info)
     issues = []
@@ -800,7 +945,14 @@ def _audit(plan, state, info, folder=None):
                    len(owned), len(refs), len(missing), len(sampled), len(faces), len(flagged)))
     if issues:
         summary += ' · 追溯待核 %d 项' % len(issues)
-    return dict(schema=SCHEMA, available=True, summary=summary, production_release=False,
+    extra = {}
+    if not _legacy_report(folder, info):
+        overlaps = _overlap(state, info, rows, faces)
+        if overlaps or info.get('stations'):
+            extra['overlap_regions'] = overlaps
+        if overlaps:
+            summary += ' · 同面工序待核 %d 组（均保留）' % len(overlaps)
+    return dict(schema=SCHEMA, available=True, summary=summary, production_release=False, **extra,
                 **({'cross_checks': checks} if checks else {}),
                 part_tag=plan['analysis']['part_tag'], body_tag=plan['analysis']['body_tag'],
                 counts=counts, regions=rows, initial_unassigned_face_tags=sorted(initial_gaps),

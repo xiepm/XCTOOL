@@ -396,6 +396,54 @@ def check_inclined_rows(rows,records):
                         for i,v in zip((0,3,6),(*axes(axis),axis))),'斜孔局部坐标系与投影孔口不一致')
 
 
+def _local_limits(cfg,analysis):
+    """Re-evaluate selectors against this body. Unknown metadata stays protected.
+
+    This is for screening individual straight drilling candidates. It neither
+    replaces the native protection replay nor authorizes links or roughing.
+    """
+    raw=cfg.get('face_policy')
+    if raw is None:return {},0.
+    import xc_face_policy as policy,xc_protection_binding as binding
+    request=binding._request(raw)
+    faces={f['tag']:f for f in analysis['faces']}
+    require(faces and len(faces)==len(analysis['faces']),'面保护缺少唯一面编号')
+    # This evaluates fresh selectors only. The original scoped policy and
+    # native body checks remain mandatory at the corresponding generation gate.
+    selectors=policy._config(dict(request['selectors'],check_stock_mm=request['check_stock_mm'],
+                                  tolerance_mm=request['tolerance_mm']),None,set(faces))
+    guarded={}
+    for tag,face in faces.items():
+        for mode in ('protect_','exclude_'):
+            flags=policy._match(face,selectors,mode)
+            if flags['matched'] or flags['unknown']:
+                guarded[tag]=face.get('bounds')
+                break
+    return guarded,request['check_stock_mm']+request['tolerance_mm']
+
+
+def _clear_faces(option,holders,limits):
+    """Conservative full-line envelope for both tools, including the holder."""
+    guarded,extra=limits
+    if not guarded:return True
+    axis=machine.direction(option['axis'])
+    require(axis in (BACK,*machine.SIDES),'需另核斜向保护面')
+    center=point3(option['center'])
+    size=[]
+    for tool,_ in option['tools'].values():
+        size.append(tool['dimensions_mm']['D'])
+        sections=holders[tool['selected_id']]
+        require(sections,'缺少刀柄包络')
+        for part in sections:size.extend((part['lower_diameter_mm'],part['upper_diameter_mm']))
+    require(size and all(finite(v) and v>0 for v in size),'缺少刀具包络')
+    for box in guarded.values():
+        require(isinstance(box,(tuple,list)) and len(box)==6 and all(finite(v) for v in box)
+                and all(box[i]<=box[i+3] for i in range(3)),'保护面缺少可信边界')
+        if math.hypot(*(max(box[i]-center[i],center[i]-box[i+3],0.)
+                        for i,v in enumerate(axis) if not v))<=max(size)/2.+extra:return False
+    return True
+
+
 def resolve(plan,ref,conditions):
     import xc_nx_bore_groups as bg,xc_nx_regions as nr,xc_hole_tools as ht
     cfg=plan.get('config') or {};analysis=plan.get('analysis',{})
@@ -409,13 +457,31 @@ def resolve(plan,ref,conditions):
         for v in tilted:
             axis=_inclined_rim(v)['axis']
             machine.validate(conditions,[axis])
-    group=[t for t in plan.get('template_matches',[]) if t.get('kind') in TYPES]
-    if not group:return {},{}
+    import WorkbenchLedger as ledger
     opts={};errors={};holders={}
+    group=[]
+    for it in plan.get('template_matches',[]):
+        if it.get('kind') in TYPES:
+            group.append(it)
+            continue
+        # The other families keep their own tools and entrance validators.
+        # Check every stated axis, without treating an observation as a cut.
+        d=it.get('descriptor') or {}
+        if 'access_axis' in d and 'machine' in (conditions or {}):
+            axis=d['access_axis']
+            if not machine.permitted(conditions,axis):errors[it['feature_id']]=machine.reason(conditions,axis)
+    if not group:return {},errors
     if (ref.get('sha256')!=cat.V9 or cfg.get('automatic_hole_method')!='mixed' or
-            cfg.get('face_policy') or cfg.get('tool_assemblies') or (conditions or {}).get('fixture')
-            or not finite(cfg.get('clearance')) or cfg['clearance']<=5. or not analysis.get('edges')):
-        return {},{i['feature_id']:'需另核刀库、装夹、保护面及安全距离' for i in group}
+            not finite(cfg.get('clearance')) or cfg['clearance']<=5. or not analysis.get('edges')):
+        errors.update({i['feature_id']:'需另核刀库、几何及安全距离' for i in group})
+        return {},errors
+    try:
+        limits=_local_limits(cfg,analysis)
+        mounted=cfg.get('tool_assemblies',{})
+        require(isinstance(mounted,dict),'刀柄装配清单无效')
+    except (ValueError,KeyError,TypeError,IndexError,OverflowError) as exc:
+        errors.update({i['feature_id']:'保护面或刀柄待核 · '+str(exc)[:72] for i in group})
+        return {},errors
     catalog=ht.catalog(ref['path'])
     nx=plan.get('nx_feature_recognition',{})
     proofs={tuple(sorted(tags)):(kind,d) for tags,kind,d in bg.recognize(nr.Body(analysis),nx)}
@@ -427,10 +493,26 @@ def resolve(plan,ref,conditions):
                     proofs.get(tuple(sorted(it['face_tags'])))==(k,d),'定轴原始几何或螺纹条件未核对')
             require(any(machine.permitted(conditions,u) for u in d['observed_axes']),
                     machine.reason(conditions,d['access_axis']))
+            if limits[0]:
+                import xc_face_policy as policy
+                tags=set(it['face_tags'])|policy._nested_face_tags(d)
+                tags.update(v for k,v in d.items() if k.endswith('_face_tag') and v is not None)
+                require(not tags.intersection(limits[0]),'孔组涉及保护、排除或属性不确定的面')
             candidates=alternatives(k,d,analysis,cfg['setup_binding']['blank'],catalog,holders)
-            opts[key]=[v for v in candidates if machine.reachable(conditions,v['axis'],v['plate'])]
-            require(opts[key],'当前许可的支承下余隙不足，需另核装夹或刀柄')
+            candidates=[v for v in candidates if machine.reachable(conditions,v['axis'],v['plate'])]
+            require(candidates,'当前许可的支承下余隙不足，需另核装夹或刀柄')
+            # A fixture name alone cannot prove swept clearance for any
+            # indexing move. Keep its per-feature direction in the review.
+            require(not (conditions or {}).get('fixture'),'该孔方向可达，实际夹具及转位空间待核')
+            candidates=[v for v in candidates if all(t['selected_id'] not in mounted
+                                                   for t,_ in v['tools'].values())]
+            require(candidates,'该孔实配刀柄未通过定轴余隙复核，不能替换为模拟刀柄')
+            candidates=[v for v in candidates if _clear_faces(v,holders,limits)]
+            require(candidates,'进刀包络接近保护面或排除面，需复核')
+            opts[key]=candidates
         except (KeyError,TypeError,ValueError,IndexError,OverflowError,OSError) as err:errors[key]=str(err)[:92]
+    opts,prior=ledger.candidates(ledger.active(),plan,opts,conditions=conditions)
+    errors.update(prior)
     return choose(opts),errors
 
 def binding(option):
@@ -551,6 +633,40 @@ def rows_for(lookup,*,strict=True):
     return [(plate,axis,groups[plate,axis]) for plate,axis in ordered]
 
 
+def _candidate_axes(item):
+    """Direction evidence for review. Do not reverse a blind or stepped bore."""
+    d=item.get('dimensions') or {}
+    if 'access_axis' in d:
+        primary=machine.direction(d['access_axis'])
+        if item.get('kind')==PORT:
+            reverse=tuple(-x for x in primary)
+            if reverse in [machine.direction(a) for a in d.get('observed_axes',())]:
+                bore_entry(PORT,d,reverse,reverse=True)
+                return [primary,reverse]
+        return [primary]
+    # Legacy direction-only review rows have no machining assignment.
+    if not item.get('kind'):return [machine.direction(a) for a in d.get('observed_axes',())]
+    return []
+
+
+def _suggest(ctx,axis):
+    """Try same support, then back support, then a separate cardinal remount."""
+    import WorkbenchIndexed as ix
+    try:
+        axis=machine.direction(axis)
+        machine.require_native_frame(axis)
+    except ValueError:return 'unknown'
+    if machine.approach(ctx,axis).state=='unknown':return 'unknown'
+    frames=ix.placements(ctx,[Z] if axis==Z else [Z,axis],ordered=True)
+    if frames:
+        support=frames[-1]['support']
+        if machine.reachable(ctx,axis,support):
+            return 'back' if support==BACK else 'direct' if axis==Z else 'index'
+        if support==axis and axis in machine.SIDES:return 'remount'
+    if machine.approach(ctx,axis,BACK).state=='unknown':return 'unknown'
+    return 'blocked'
+
+
 def reorient(lookup):
     """List excluded directions once per feature. These are not proven setups."""
     ctx=(lookup or {}).get('context',{})
@@ -561,14 +677,13 @@ def reorient(lookup):
     unknown=0
     for it in lookup.get('items',[]):
         if it.get('level')!='P5':continue
-        d=it.get('dimensions') or {}
-        axes=d.get('observed_axes',[d.get('access_axis')])
-        if (not isinstance(axes,(tuple,list)) or not axes or
-                any(machine.approach(ctx,u).state=='unknown' or
-                    (flip and machine.approach(ctx,u,BACK).state=='unknown') for u in axes)):
+        try:axes=_candidate_axes(it)
+        except (KeyError,TypeError,ValueError,IndexError,OverflowError):axes=[]
+        states={_suggest(ctx,u) for u in axes}
+        if not axes or 'unknown' in states:
             unknown+=1
             continue
-        if any(machine.permitted(ctx,u) for u in axes):continue
+        if states.intersection(('direct','index','back')):continue
         key=' 或 '.join(dict.fromkeys(axis_label(u) for u in axes))
         if flip and not any(machine.direction(u) in machine.SIDES for u in axes):oblique[key]+=1
         else:sides[key]+=1
@@ -579,6 +694,151 @@ def reorient(lookup):
                 for key,n in sorted(oblique.items()))
     if unknown:rows.append(('方向待核','%d 项 · 观察方向、刀轴或转位精度待核'%unknown))
     return rows
+
+
+def feature_direction(plan,item):
+    """Describe a witnessed axis, never silently turn an unknown item into +Z."""
+    import WorkbenchIndexed as ix
+    dims=item.get('dimensions') or {}
+    if 'indexing' in item:return _binding_axes(plan['process_lookup']['context'],item)[1]
+    if 'access_axis' in dims:return machine.direction(dims['access_axis'])
+    kind=item.get('kind')
+    if kind=='through_bore' and 'entry_center_mm' in dims:
+        return ix._entry_dimensions(item)['access_axis']
+    if kind not in ix.FLOORS|{'through_bore','cone_bottom_bore'}:return
+    faces={f['tag']:f for f in plan['analysis']['faces']}
+    seeds=dims.get('seed_face_tags')
+    if not seeds or not set(seeds)<=set(item['face_tags']):return
+    if kind in ix.FLOORS:
+        if all(faces[t]['uf_type']==22 and machine.direction(faces[t]['normal'])==Z for t in seeds):return Z
+        return
+    parts=dims.get('axial_segments') or ()
+    if len(parts)!=1 or [parts[0]['face_tag']]!=seeds:return
+    wall=faces[seeds[0]]
+    if (wall['uf_type']!=16 or wall['sense']!=-1 or machine.direction(wall['direction']) not in (Z,BACK)
+            or not all(finite(parts[0].get(k)) for k in ('top_z','bottom_z','depth'))
+            or parts[0]['depth']<=0 or abs(parts[0]['top_z']-parts[0]['bottom_z']-parts[0]['depth'])>1.e-6
+            or abs(parts[0]['top_z']-plan['analysis']['bounds'][5])>1.e-6):return
+    if kind=='cone_bottom_bore':
+        tips=dims.get('cone_face_tags')
+        if not tips or len(tips)!=1 or tips[0] not in item['face_tags']:return
+        tip=faces[tips[0]]
+        if tip['uf_type']!=17 or tip['sense']!=-1 or abs(tip['bounds'][5]-parts[0]['bottom_z'])>1.e-6:return
+    return Z
+
+
+def _missing_scans(report):
+    """Observations only. A successful query does not imply cutter access."""
+    import WorkbenchIndexed as ix
+    missing=[]
+    for axis in (Z,BACK,*machine.SIDES):
+        label=axis_label(axis)
+        try:
+            scan=report if axis==Z else report['other_directions'][label]
+            if (scan['status']=='ok' and scan['restored'] is True and
+                    machine.direction(scan['direction'])==axis and ix._parametric_scan(scan,inclined=False)):continue
+        except (KeyError,ValueError,TypeError,AttributeError):pass
+        missing.append(label)
+    return missing
+
+
+def setup_review(plan,job=None):
+    """Audit the selected route, preserving its station visits and precedence.
+
+    Accessibility here is only fixed-axis kinematics on the simulated supports.
+    Missing or incompatible evidence can never promote an ordinary partial job.
+    """
+    import WorkbenchIndexed as ix
+    lookup=plan.get('process_lookup') or {}
+    ctx=lookup.get('context') or {}
+    cfg=plan.get('config') or {}
+    missing=_missing_scans(plan.get('nx_feature_recognition') or {})
+    pending=[]
+    frames=[]
+    if not ctx.get('machine'):pending.append('尚未指定机床轴数和回转轴')
+    if ctx.get('fixture'):pending.append('实际夹具与转位空间待核')
+    if cfg.get('face_policy') or cfg.get('tool_assemblies'):pending.append('面保护或实配刀柄需逐项复核')
+    if job and job.get('strategy'):
+        try:frames=ix.verify_plan(plan,job,for_generation=True)
+        except (KeyError,ValueError,TypeError,AttributeError,IndexError,OverflowError,OSError) as exc:
+            pending.append('已选装夹与原始工件或机床不一致 · '+str(exc)[:80])
+    elif job:pending.append('沿用原多面路径，未通过定轴装夹复核')
+    axes={}
+    for frame in frames:axes[frame['axis']]=frame
+    if ctx.get('machine') and (not frames or job.get('strategy')=='prismatic'):
+        for u in ix.web_directions(plan):
+            axis=machine.direction(u)
+            if frames and axis not in axes:pending.append('腹板或肩根漏排 · '+axis_label(axis))
+            axes.setdefault(axis,None)
+    # A job matching a truncated lookup is still incomplete. Include the
+    # original process and face-inventory IDs, without guessing an axis.
+    seen={v.get('feature_id') for v in lookup.get('items',())}
+    inventory=(plan.get('face_review') or {}).get('coverage') or {}
+    omitted={v.get('id') for v in inventory.get('records',())}-seen
+    for item in plan.get('template_matches',()):
+        key=item.get('feature_id')
+        if key in seen:continue
+        omitted.add(key)
+        try:axis=machine.direction((item.get('descriptor') or {}).get('access_axis'))
+        except ValueError:continue
+        axes.setdefault(axis,None)
+    for key in sorted(str(v or '?') for v in omitted):pending.append(key+' · 原始特征未进入排程表')
+    records=job.get('items',()) if frames else lookup.get('items',())
+    for item in records:
+        if item.get('level')=='REF':continue
+        try:axis=feature_direction(plan,item)
+        except (KeyError,ValueError,TypeError,IndexError,OverflowError):axis=None
+        label=str(item.get('feature_id') or item.get('kind') or '?')
+        if axis is None:
+            pending.append(label+' · 缺少加工方向证据')
+            continue
+        if frames and axis not in axes:pending.append(label+' · 未排入对应方向 '+axis_label(axis))
+        axes.setdefault(axis,None)
+    if not frames:pending.append('未绑定完整多面排程，以下方向仅供核对')
+    if not records:pending.append('未取得特征分配证据')
+    directions=[]
+    for axis,frame in axes.items():
+        state=_suggest(ctx,axis)
+        station=None
+        support=None
+        if frame:
+            station=frame['station']
+            support=frame['support']
+            if machine.reachable(ctx,axis,support) and state!='unknown':
+                state='back' if support==BACK else 'direct' if axis==Z else 'index'
+            else:
+                pending.append(axis_label(axis)+' · 独立支承需另核夹持与找正')
+                state='remount' if support in machine.SIDES and axis==support else 'unknown'
+        directions.append(dict(axis=list(axis),station=station,support=list(support) if support else None,state=state))
+    return dict(scope='simulated_fixed_axes',whole_part_complete=False,production_release=False,
+                accessibility_proven=bool(frames and not missing and not pending),missing_scans=missing,
+                station_count=frames[-1]['station'] if frames else 0,directions=directions,unresolved=pending)
+
+
+def setup_lines(plan,job=None):
+    """Short summary for both the automatic-programming tree and HTML report."""
+    lookup=plan.get('process_lookup') or {}
+    if not lookup:return []
+    if not (lookup.get('context') or {}).get('machine'):
+        return [('机床轴数待核','请选择机床及是否允许翻面，再确认各方向装夹')]
+    review=setup_review(plan,job)
+    missing=review['missing_scans']
+    result=[('六向观察',('缺少 '+ '、'.join(missing) if missing else '6/6')+' · 观察结果不证明可达')]
+    station=review['station_count']
+    axes=review['directions']
+    if station:
+        count=sum(v['station'] is not None for v in axes)
+        result.append(('定轴与模拟装夹','%d 个方向 · %d 次装夹 · '%(count,station)+
+                       ('方向复核通过，实夹待核' if review['accessibility_proven'] else '仍有待核条件')))
+    desc={'direct':'首装直达候选','index':'同支承转位候选','back':'翻面方向候选',
+          'remount':'需另装','blocked':'当前装夹不可达','unknown':'方向待核'}
+    for kind,title in desc.items():
+        values=[axis_label(v['axis']) for v in axes if v['state']==kind and v['station'] is None]
+        if values:result.append((title,'、'.join(values)+' · 未计为已加工'))
+    pending=review['unresolved']
+    for line in pending[:4]:result.append(('装夹待核',line))
+    if len(pending)>4:result.append(('装夹待核','另有 %d 项，逐项复核入口与夹持'%(len(pending)-4)))
+    return result
 
 
 def preview(lookup):

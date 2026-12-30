@@ -1,6 +1,6 @@
-# XCTOOL 0.9.8 Preview 3（B32）· NX 2412 独立版
+# XCTOOL 0.9.8 Preview 3 相交加工修订试验包 · NX 2412 独立版
 
-[下载完整独立版 ZIP](https://github.com/xiepm/XCTOOL/archive/refs/tags/v0.9.8-preview.3.zip) · [本版改进与待验证项](docs/RELEASE_098.md) · [刀库和工艺表](docs/CATALOG.md) · [历史试验记录](HISTORY.md)
+[相交特征修订说明与复核流程](docs/INTERSECTIONS.md) · [原始 B32 基线 ZIP](https://github.com/xiepm/XCTOOL/archive/refs/tags/v0.9.8-preview.3.zip) · [本版改进与待验证项](docs/RELEASE_098.md) · [刀库和工艺表](docs/CATALOG.md) · [历史试验记录](HISTORY.md)
 
 适用于 Windows x64、已安装 NX 2412 加工组件并具有相应许可的电脑。无需额外安装模圣、星空、旧版 XCTOOL 或系统 Python。**此版供 NX 工程试算，尚未完成 0.11 整件验收，不能作为实机加工放行依据。**
 

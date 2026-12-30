@@ -967,18 +967,38 @@ def dispatch(action,provider,selected,live,c,nx,session,part):
                        for op in existing[3] if op.GetParent(nx.CAM.CAMSetup.View.MachineTool))
             note=('含旧模拟刀。CONTROL 新版刀具请从“输入准备 → 打开教学示例”新建副本再编程。\n'
                   if legacy and 'CONTROL' in part.Leaf.upper() else '')
+            import WorkbenchLedger as ledger
+            try:
+                tail=datum.review_recalculation(part,nx)
+            except (OSError,KeyError,ValueError,TypeError,IndexError,RuntimeError) as exc:
+                raise ValueError('保留已有刀路。请核对原任务目录、批次回执、机床和加工基准。'
+                                 '改用其他毛坯或装夹时，请在无工序副本重新规划。\n'+str(exc)) from exc
+            book=ledger.current_review(part,nx)
+            # A historical station is not a substitute for the first stock
+            # of a different job. Never combine stations based on names alone.
+            note+=book.summary+'\n'
+            if book.verified:
+                proven=sum(book.hit(r.get('identity')) for r in book.records)
+                note+='现场几何和刀位已核对，可比对的完整钻孔链 %d 组。\n'%proven
             reply=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 当前工程已有刀路',nx.NXMessageBox.DialogType.Question,
                 note+'当前基准为 %s，已有 %d 道 XCTOOL 工序。\n是否按现有工序和刀具参数原位重算刀路？\n'
-                '沿用已有刀轴。要换机床请使用无工序副本。不会追加工序、重选刀库或自动保存。\n选择“否”保留现状。'%(source.Name,len(existing[3])))
+                '按原装夹和刀轴重算。换向追加需要可复用的前序 IPW 和新支承。此处不追加、不重选刀具、不保存。\n选择“否”保留现状。'%(source.Name,len(existing[3])))
             if reply!=1:return done(['已保留原有工序和刀路，未重算。'])
-            name,count=datum.recalculate(part,nx)
+            if tail:
+                choice=nx.UI.GetUI().NXMessageBox.Show('XCTOOL · 重算范围',nx.NXMessageBox.DialogType.Question,
+                    '只重算已核验的末次装夹 '+tail+'？\n是 · 仅末站，复核前序刀位不变。\n否 · 重算原有全部装夹。\n取消 · 不做更改。')
+                if choice not in (1,2):return done(['已取消重算。'])
+                if choice==2:tail=None
+            name,count=datum.recalculate(part,nx,station=tail) if tail else datum.recalculate(part,nx)
             threads.invalidate(state)
             for key in ('saved_part_sha256','draft'):state.pop(key,None)
             lines=['已原位重算 %d 道刀路 · %s · 未新增工序'%(count,name),
                    '按已有刀具与工序参数重算，未保存。请重新检查过切、残料及干涉。']
             state['events'].append(dict(action_id='recalculate',actual_provider='XCTOOL',time=time.time(),result=lines[:]))
             m.write_json(path,state)
-            if len(list(part.CAMSetup.CAMOperationCollection))==count:
+            if tail:
+                lines.append('仅重算 '+tail+'，保留前序工序。请重新执行整件仿真。')
+            elif len(list(part.CAMSetup.CAMOperationCollection))==count:
                 try:
                     receipt=batch_dispatch('existing','',provider,state,live,c,nx,session,part)
                     lines.insert(1,receipt[0].split('\t',1)[-1])

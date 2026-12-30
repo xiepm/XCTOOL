@@ -247,6 +247,15 @@
       "type": "object",
       "required": ["errors", "review", "sources", "ranges", "derived", "recommendation", "production_release"],
       "properties": {
+        "outward_proven": {"type": ["boolean", "null"]},
+        "closed_outward": {
+          "type": "object", "required": ["status", "reason", "layers"],
+          "properties": {
+            "status": {"enum": ["proven", "unknown", "not_applicable"]},
+            "reason": {"type": "string", "minLength": 1},
+            "layers": {"type": "array", "items": {"type": "object"}}
+          }
+        },
         "production_release": {"const": false},
         "errors": {"$ref": "#/$defs/messages"},
         "review": {"$ref": "#/$defs/messages"},

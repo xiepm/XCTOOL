@@ -626,6 +626,9 @@ def _generate(ctx,nx,root,*,batch_directory=None,mounted=None,bore_diagnostic=No
         info['stages_sha256']=hashlib.sha256((folder/'stages.json').read_bytes()).hexdigest()
         info['report_sha256']=write_report(folder,info)
         (folder/'current.json').write_text(json.dumps(info,ensure_ascii=False,indent=2),'utf8')
+        import WorkbenchLedger as ledger
+        book=ledger.save(part,nx,folder)
+        ctx.ledger_summary=book.summary
     except Exception as exc:
         try:
             faces.rollback(s,mark)
@@ -636,7 +639,12 @@ def _generate(ctx,nx,root,*,batch_directory=None,mounted=None,bore_diagnostic=No
             # Preserve the generating error and never claim a complete rollback.
             notice='试算副本已失效，请勿保存或加工' if batch_directory is not None else '请检查当前工程，暂停加工'
             raise ValueError('生成失败 · '+str(exc)+' · 未确认完整回退 · '+str(rollback_error)+' · '+notice) from exc
-        raise ValueError('本次生成已回退 · '+str(exc)) from exc
+        try:
+            import WorkbenchIntersection as inspection
+            detail=' · 回退诊断 '+str(inspection.rolled_back(folder,exc))
+        except Exception:
+            detail=' · 原始记录 '+str(folder)
+        raise ValueError('本次生成已回退 · '+str(exc)+detail) from exc
     ctx.executed=True
     if mounted is not None:api.mounted_batch=batch
     ctx.current_job=(folder,info)
@@ -662,6 +670,7 @@ def finish(ctx,nx):
         except Exception:pass
     lines=['已在当前工程生成 %d 道有刀路的工序 · %s范围'%(len(info['operations']),info['mode']),
            '在工序导航器 → 程序顺序查看。检查后保存，或用 NX 撤销。']
+    if getattr(ctx,'ledger_summary',None):lines.append(ctx.ledger_summary)
     replay=info['replay']
     captions=stations.captions(info)
     import WorkbenchMachine as machine
@@ -814,6 +823,9 @@ def coverage_html(folder,info):
            '<p>'+escape(audit['summary'])+'</p>']
     if audit.get('issues'):parts.append('<p class="review">'+fmt(audit['issues'])+'</p>')
     if audit['available']:
+        if 'overlap_regions' in audit:
+            import WorkbenchCoverage as coverage
+            parts.append(coverage.overlap_html(audit,info))
         parts.append('<details><summary>查看未覆盖面与原始探测</summary>')
         for key,label in [('unassigned_face_tags','未归属'),('unlinked_face_tags','缺工序关联'),
                           ('unsampled_face_tags','主档未采样'),('raw_flagged_face_tags','原始偏差涉及')]:
@@ -914,9 +926,11 @@ def write_report(folder,info):
         review=access.html(lookup,info['index_review'])+review
     elif lookup and access.preview(lookup):
         review='<p>'+escape(access.preview(lookup)[0][1])+'</p>'+review
-    needs=[] if indexed_job else access.reorient(lookup)
+    import WorkbenchIntersection as inspection
+    review=inspection.evidence(saved_plan,executed)+review
+    needs=access.setup_lines(saved_plan,executed.get('multiside')) if lookup else []
     if needs:
-        review='<section><b>当前机床和装夹未覆盖的方向</b>'+''.join(
+        review='<section><b>机床方向与装夹覆盖核对</b>'+''.join(
             '<p>'+escape(label+'　'+text)+'</p>' for label,text in needs)+'</section>'+review
     if (saved_plan.get('face_review') or {}).get('coverage'):
         import WorkbenchFeatureMap as fmap

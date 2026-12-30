@@ -1,0 +1,22 @@
+{
+  "outward_proven": true,
+  "closed_outward": {
+    "status": "proven",
+    "reason": "已按刀心轨迹核对 1 层外展，不代表实际材料去除",
+    "layers": [
+      {
+        "line": "L10",
+        "center_xy_mm": [0.0, 0.0],
+        "level_mm": -0.5,
+        "first_radius_mm": 2.0,
+        "last_radius_mm": 5.0,
+        "wall_tag": 41,
+        "limit_mm": 5.0,
+        "terminal_turn": true,
+        "monotone": true,
+        "proven": true,
+        "reason": "圆壁匹配，层内向外扩展至完整末圈"
+      }
+    ]
+  }
+}

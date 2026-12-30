@@ -1,0 +1,74 @@
+{
+  "schema": "xc.processed_ledger/1",
+  "production_release": false,
+  "batch": "XC_first",
+  "previous": null,
+  "geometry": {
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      10.0,
+      10.0,
+      10.0
+    ],
+    "face_count": 1,
+    "volume_mm3": 830.0,
+    "shape_sha256": "a3ddb072ddc94b16755305c552d6f8d458f1dc32ba7e7b1b519f195be2ed6963"
+  },
+  "hashes": {
+    "current_sha256": "b35b33ea96f7ceb5397ab2a5841e53e022234f2e8dfde3d79c96da6c5e08244d",
+    "coverage_sha256": "196da7b03a744e558aa995a907e771fa2b535210e65179c071f4c26b44407845",
+    "stages_sha256": "ca3d7a5eeecb8adb48be89f39a50cc65a190e9d872b63945718c2900905db0cc",
+    "parameters_sha256": "ad00f237127537ef7cf6691407f44ca738bc1a35726f6ab5c79f8485edb8feb2",
+    "named_cls_sha256": "359aab12fbec996abf3614e44ddfcb4e3c345d4b6c714a9432066f34bdb5565a",
+    "report_sha256": "e61a3d78c65133c7260c43e719d97c46e16bd50c64ee7800536cf14c6407a617",
+    "plan_sha256": "4b8527788f4d9d0b62caea60a7dc34615b8ea3b49d0cc66ff32250b22dc669eb",
+    "checks_sha256": "4539b9b601d93faa126210deb7083de98d98d598fe29f0bb6eba4aa33d4f89cd"
+  },
+  "stock_sha256": "4ed3bc1fd95a9689f611801acf7572fa4f97387e5ae68b67c73290ca7c6960a9",
+  "program": "SRC_PROGRAM",
+  "operations": [
+    "CENTER",
+    "DRILL"
+  ],
+  "records": [
+    {
+      "feature_id": "H_027",
+      "kind": "indexed_cone_bore",
+      "face_sha256": "a3ddb072ddc94b16755305c552d6f8d458f1dc32ba7e7b1b519f195be2ed6963",
+      "operations": [
+        "CENTER",
+        "DRILL"
+      ],
+      "stations": [
+        "OP10_FRONT"
+      ],
+      "linked": true,
+      "region_confirmed": true,
+      "confirmed": true,
+      "identity": "2a1259cd5c0dbfe6100d4270137dbbd941b21979b7aace7566e4f2550a523ec2",
+      "center": [
+        3.0,
+        2.0,
+        0.0
+      ],
+      "entry_axis": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "tool_axis": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "diameter": 4.0,
+      "depth": 8.0,
+      "tools": [
+        "spot-tool",
+        "drill-tool"
+      ]
+    }
+  ]
+}

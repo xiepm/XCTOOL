@@ -649,7 +649,70 @@ def _side_review(corner,record,box,controls,spans,context):
     return '。'.join(notes)+'。',issues,material
 
 
-def _trace(lines,frame,record,box,prior,*,corner=None,earlier=(),web_entry=False,tracked=None):
+def _through_swept(frame,q,radius,box,prior):
+    """Only a full-depth D8 swept footprint can corroborate an empty D6 column."""
+    tip,i,sign,_=indexed._part_tip(frame,q)
+    if i!=2 or sign!=1 or radius!=3. or abs(tip[2]-box[2])>1.e-8:
+        return False
+    # Bounding square is stronger than the expanded disk. Use only already
+    # verified sweeps that reach the original bottom with full flute exposure.
+    h=radius+indexed.EDGE_MARGIN
+    capsules=[(distance,r-indexed.EDGE_MARGIN) for level,distance,r in prior
+              if r==4. and level+frame[2]<=box[2] and distance(*q[:2])<r+h*1.415]
+    return bool(capsules) and _tile_covered(*q[:2],h,h,capsules)
+
+
+def _through_gap(folder,state,step,frame,q,radius,box,prior,clsf_sha256):
+    """No axial floor here. Require a native closed IPW AND a prior complete sweep."""
+    from WorkbenchCutWitness import _triangles
+    from WorkbenchRecut import require_recut_input
+    if not _through_swept(frame,q,radius,box,prior):
+        return None
+    old=state['auxiliary'][0]
+    stage=state['original']
+    root=folder/'original'
+    event=json.loads((root/'material.json').read_bytes())
+    op,=event['operations']
+    source=(folder/'original.cls').read_bytes()
+    full=(folder/'cleanup.cls').read_bytes()
+    scans=[json.loads((root/file).read_bytes()) for file in ('comparison.json','fine.json')]
+    scan=scans[0]
+    mesh=stage['mesh']
+    plan=json.loads((folder/'plan.json').read_bytes())
+    first=stage['motion']['operations']['SRC_FRONT']
+    _require(event['mesh']==mesh and event['part_tag']==plan['analysis']['part_tag']
+             and first['clear'] is True and first['plate_clearance_mm']>indexed.AXIAL_MARGIN
+             and [v['offset_mm'] for v in scans]==[.18,.06]
+             and type(scan['sample_count']) is int and scan['sample_count']==scans[1]['sample_count']>0
+             and all(type(v[k]) is int and v[k]==0 for v in scans
+                     for k in ('missing','boundary_or_nonmanifold_edges')),
+             '切穿复核缺绑定工件、支承或双档材料依据')
+    _require(state['original_operations']==['SRC_FRONT'] and stage['operations']==1
+             and old['name']==op['name']=='SRC_FRONT' and op['tag']==old['gouge']['tag']
+             and op['status']=='GENERATED' and old['retained'] is True
+             and tuple(step['axis'])==tuple(old['axis'])==(0,0,1) and step['guard_tag']==old['guard_tag']>0
+             and state['fixture']['gap_mm']>indexed.AXIAL_MARGIN
+             and hashlib.sha256(full).hexdigest()==clsf_sha256 and full.startswith(source)
+             and hashlib.sha256(source).hexdigest()==stage['clsf_sha256']
+             and source.rstrip().endswith(b'END-OF-PATH') and source.count(b'TOOL PATH/')==1
+             and event['status']==stage['status']=='MESH_GENERATED' and event['checkpoint_removed'] is True
+             and 0<event['profile']['ipw']['chordal_tolerance_mm']<=.0008
+             and stage['residual']==scan and mesh['file_sha256']==scans[1]['mesh_sha256']==scan['mesh_sha256']
+             and 0<mesh['triangles']==scan['triangles']==scans[1]['triangles']<=3000000,
+             '首轮切穿证据不符')
+    require_recut_input(stage,[old],scans,'首轮材料或刀路检查异常')
+    x,y,_=indexed._part_tip(frame,q)[0]
+    gap=math.inf
+    for tri in _triangles(root/'final_ipw.json',scan):
+        _require(len(tri)==3 and all(len(v)==3 and all(map(_finite,v)) for v in tri),'首轮材料三角片不完整')
+        a,b,c=zip(*tri)
+        _require(all(box[i]-.003<=min(col)<=max(col)<=box[i+3]+.003 for i,col in enumerate((a,b,c))),
+                 '首轮材料超出本次毛坯范围')
+        gap=min(gap,math.hypot(max(0.,min(a)-x,x-max(a)),max(0.,min(b)-y,y-max(b)))-radius)
+    return gap if math.isfinite(gap) and gap>indexed.EDGE_MARGIN+.003 else None
+
+
+def _trace(lines,frame,record,box,prior,*,corner=None,earlier=(),web_entry=False,tracked=None,through=None):
     """Publish no sweeps from a failed or unresolved operation."""
     d,fl=record['d'],record['fl']
     radius=d/2
@@ -672,6 +735,8 @@ def _trace(lines,frame,record,box,prior,*,corner=None,earlier=(),web_entry=False
             counts['outside']+=1
         elif _covered(q,radius,swept):
             counts['prior']+=1
+        elif through and through(q,line):
+            counts['input']+=1
         elif corner and any(_column(frame,q,radius,box,old,rows) for old,rows in earlier):
             counts['column']+=1
         else:
@@ -855,10 +920,127 @@ def shoulder_preview(plan,state,step,frame,record,*,block=None,stamps=None,ncm_r
     return '候选几何预检，未使用前序扫掠、IPW 或原生验收。'+' '.join(notes),tuple(issues)
 
 
+def _round_walls(analysis,tags,frame):
+    """Project only complete inner NX cylinders bound to this operation.
+
+    A trimmed fillet, a diameter inferred from the cutter path, or a nearby
+    hole with no operation face binding is not the intended pocket wall.
+    """
+    if not tags:return []
+    faces={f['tag']:f for f in analysis['faces']}
+    edges={e['tag']:e for e in analysis['edges']}
+    origin=frame[:3]
+    u,v=frame[3:6],frame[6:]
+    w=tuple(u[(k+1)%3]*v[(k+2)%3]-u[(k+2)%3]*v[(k+1)%3] for k in range(3))
+    # Inverse of indexed._part_tip: MSYS stores rows of the orthogonal
+    # machine-to-part transform; its columns are the axes in part space.
+    u,v,w=zip(u,v,w,strict=True)
+    def local(point):
+        delta=[x-y for x,y in zip(point,origin,strict=True)]
+        return [sum(x*y for x,y in zip(delta,row,strict=True)) for row in (u,v,w)]
+    def axial(axis):
+        return min(math.dist(axis,w),math.dist(axis,[-x for x in w]))<1.e-7
+    result=[]
+    selected=set(tags)
+    for tag,f in faces.items():
+        if (f['uf_type']!=16 or f.get('sense')!=-1 or len(f.get('edge_tags',()))!=2
+                or not _finite(f['radius']) or f['radius']<=0 or not axial(f['direction'])):continue
+        loops=[edges[t] for t in f['edge_tags']]
+        # A circular floor may be the only explicit CutAreaGeometry item.
+        if tag not in selected and not any(
+                t in selected and faces[t]['uf_type']==22 and faces[t]['edge_tags']==[e['tag']]
+                and math.dist(faces[t]['normal'],w)<1.e-7 for e in loops for t in e['face_tags']):
+            continue
+        centers=[]
+        for e in loops:
+            arc=e.get('arc_geometry') or {}
+            if (not e.get('circular') or tag not in e['face_tags'] or len(e['face_tags'])!=2
+                    or e['body_tag']!=analysis['body_tag'] or not arc
+                    or not axial(arc['axis']) or not abs(abs(arc['sweep_radians'])-math.tau)<1.e-7
+                    or not abs(arc['radius']-f['radius'])<1.e-7):break
+            centers.append(local(arc['center']))
+        if len(centers)!=2 or not math.dist(centers[0][:2],centers[1][:2])<1.e-7:continue
+        low,high=sorted(c[2] for c in centers)
+        if not high-low>1.e-7 or not all(_finite(x) for c in centers for x in c):continue
+        result.append(dict(tag=tag,center=centers[0][:2],radius=f['radius'],low=low,high=high))
+    return result
+
+
+def _outward_report(key,step,analysis,frame,box,rec,lines,counts,stamps,readback):
+    """Run only after a successful hard motion check. Never return clearance credit."""
+    import WorkbenchNcm as ncm
+    try:
+        controls=ncm.bound_snapshot(key,stamps or {},readback)
+        walls=_round_walls(analysis,step.get('face_tags',()),frame)
+        # Zero helices alone cannot distinguish open entry from an
+        # unverified plunge, a ramp, a prior sweep, or an interrupted trace.
+        lateral=False
+        if not any(counts[k] for k in ('helix','linear','unknown','prior','wall','column','input')):
+            previous=None
+            for text in lines:
+                if not text.startswith('GOTO/'):continue
+                q=numbers(text[5:])[:3]
+                if previous and q[2]<previous[2]:
+                    point,axis,sign,radial=indexed._part_tip(frame,q)
+                    if sign*(point[axis]-box[axis+3 if sign>0 else axis])<=indexed.AXIAL_MARGIN:
+                        gap=math.hypot(*(max(0.,box[i]-point[i],point[i]-box[i+3]) for i in radial))
+                        if gap<=rec['d']/2+indexed.EDGE_MARGIN:
+                            lateral=False
+                            break
+                        lateral=True
+                previous=q
+        return ncm.verify_closed_outward(controls,rec,lines,walls=walls,open_only=lateral)
+    except (KeyError,IndexError,TypeError,ValueError,ArithmeticError,AttributeError) as exc:
+        return ncm.outward_review('闭区几何或原生驱动待核 · '+str(exc))
+
+
+def _flat_cutting_end(folder,plan,state,step,rec,tool,shape):
+    """A micro end mill can have a flat tip. Never infer its reach from TLDATA."""
+    spec=tool.get('catalog') or {}
+    key=step['name']
+    _require(isinstance(spec,dict),'目录微刀依据格式异常')
+    if key not in ('REST_MARK','REST_SHARP') and rec['kind']!='micro' and spec.get('sourcekind')!='micro':
+        return rec['kind']=='flat'
+    import WorkbenchCatalogCutters as catalog,WorkbenchMicroTrial as micro
+    code={'REST_MARK':micro.MSE,'REST_SHARP':micro.MHR_SHORT}.get(key)
+    _require(code and rec['kind']=='micro' and rec['subtype']=='CAVITY_MILL'
+             and spec==catalog.spec(code) and tool['inventory']==spec['inventory']=='CATALOG_NOT_MEASURED'
+             and spec['selected_id']==tool['source_id']==rec['tool_id']==step['tool']
+             and rec['source_name']==spec['name'] and rec['tool']==catalog.PREFIX+spec['name']
+             and state['production_release'] is False, '目录微刀与原试算身份不符')
+    params=tool['parameters']
+    expected=catalog.fields(spec)
+    assembly=tool['assembly']
+    _require(set(params)==set(expected)|{'TlNumberBuilder','TlAdjRegBuilder'}
+             and all(_finite(params[k]) and params[k]==v for k,v in expected.items())
+             and rec['flutes']==spec['teeth'] and shape[2]==rec['length']==expected['TlHeightBuilder']
+             and assembly['ok'] is True and assembly['native_verified'] is True
+             and assembly['builder_readback_matches'] is True and assembly['shank_extent_complete'] is True
+             and assembly['straight_shank_diameter_mm']==spec['shank']
+             and assembly['selected_tool_id']==rec['tool_id'], '微刀刃部、颈部或装配回读不符')
+    try:
+        raw=(folder/'preflight.json').read_bytes()
+    except OSError as exc:
+        raise ValueError('微刀试算缺少原预检') from exc
+    _require(hashlib.sha256(raw).hexdigest()==state['preflight_sha256'],'微刀试算预检摘要不符')
+    rates=micro.bind(json.loads(raw),key,spec,'rough',plan['config'])
+    _require(rates and rates==step['simulation_only']
+             and rec['rpm']==rates['spindle_rpm'] and rec['stepover']==rates['stepover']
+             and rec['stepdown']==rates['depth_per_cut'] and rec['ramp_deg']==1.
+             and rec['engage_feed']==rec['approach_feed']==rates['approach_feed']
+             and rec['feed']==rec['step_feed']==rates['cut_feed']
+             and rec['retract_feed']==rec['departure_feed']==rates['retract_feed'],
+             '微刀试算进给、步距或切深不符')
+    return True
+
+
 def inspect(folder,state,bounds,blocks,checks,cavity,clsf_sha256,records,*,input_ipw=True,
             ncm_stamps=None,ncm_readback=None,project_shoulders=False):
     """Attach findings to P4's existing scope/error/unresolved contract."""
     names=[b.partition(',TOOL,')[0] for b in blocks]
+    import WorkbenchNcm as ncm
+    for key in cavity.intersection(checks):
+        checks[key].update(ncm.outward_review('整批或本工序刀位复核未完成'))
     steps=[v for v in state['auxiliary'] if v['name'] in cavity and v.get('retained') is True]
     notes=['定轴型腔名义刀底复核。斜降用时按编程进给估算，未核实实际材料接触、刀柄或机床。']
     try:
@@ -905,7 +1087,7 @@ def inspect(folder,state,bounds,blocks,checks,cavity,clsf_sha256,records,*,input
             _require(step['axis'] is not None and tuple(check['axis'])==tuple(step['axis'])
                      and type(guard) is int and guard>0 and math.dist(frame[:3],origin)<.00011
                      and rec['name']==key
-                     and rec['builder']=='CavityMillingBuilder' and rec['kind']=='flat'
+                     and rec['builder']=='CavityMillingBuilder' and _flat_cutting_end(folder,plan,state,step,rec,tool,shape)
                      and ('native_builder' not in step or step['native_builder']==rec['builder'])
                      and rec['tool_id'] and rec['tool_id']==step['tool'] and rec['tool']==tool['name']
                      and rec.get('collision_check') is True and rec.get('ipw_check') is True
@@ -950,9 +1132,22 @@ def inspect(folder,state,bounds,blocks,checks,cavity,clsf_sha256,records,*,input
             tracked=[] if station and not corner and len(lines)<=12000 else None
             sweeps=prior.setdefault(setup,[])
             before=len(sweeps)
+            def through(q,line):
+                if not (input_ipw and key=='FINISH_FRONT' and job.get('strategy')=='opposed'
+                        and checks.get('SRC_FRONT',{}).get('clear') is True):
+                    return False
+                try:
+                    gap=_through_gap(folder,state,step,frame,q,d/2,box,sweeps,clsf_sha256)
+                except (OSError,KeyError,TypeError,IndexError,ValueError,ArithmeticError) as exc:
+                    notes.append(key+' '+line+' 切穿证据未通过 '+str(exc))
+                    return False
+                if gap is None:
+                    return False
+                notes.append('%s %s 前序切穿扫掠及原生整列投影复核，径向净空下界 %.5f mm。'%(key,line,gap))
+                return True
             counts,peak,minutes,pending=_trace(lines,frame,rec,box,sweeps,corner=corner,
                                                 earlier=earlier,web_entry=bool(job.get('web')),
-                                                tracked=tracked)
+                                                tracked=tracked,through=through)
             issues=[]
             material=[]
             if corner:
@@ -1025,4 +1220,11 @@ def inspect(folder,state,bounds,blocks,checks,cavity,clsf_sha256,records,*,input
                 by_station.setdefault(station,[]).append((frame,rec,tracked))
         except (KeyError,IndexError,TypeError,ValueError,ArithmeticError) as exc:
             check.update(clear=False,error='进退刀复核 '+key+' '+str(exc))
+            check.update(ncm.outward_review('原进退刀检查未通过 · '+str(exc)))
+        else:
+            check.update(_outward_report(key,step,plan['analysis'],frame,box,rec,lines,counts,
+                                          ncm_stamps,ncm_readback))
+        outcome=check['closed_outward']
+        caption={'unknown':'待核','proven':'已证实','not_applicable':'不适用'}[outcome['status']]
+        notes.append('%s 闭区由内向外%s · %s。'%(key,caption,outcome['reason']))
     return ' '+' '.join(notes)

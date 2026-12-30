@@ -890,8 +890,13 @@ def plan(r,job,chain=None,*,simulation=True,material=None,machine=None,preview=N
             axis=tuple(axis)
             def ports():
                 if preview is not None:group.extend(_ordered_holes(chain,axis,True,job))
-            indexed.regions(job,axis,mill,lambda:tags,ports,lambda:tags)
-            if preview is not None:group.extend(_ordered_holes(chain,axis,False,job))
+            def bores():
+                if preview is not None:group.extend(_ordered_holes(chain,axis,False,job))
+            if indexed.early_drilling(job):
+                indexed.regions(job,axis,mill,lambda:tags,ports,lambda:tags,cut_bores=bores)
+            else:
+                indexed.regions(job,axis,mill,lambda:tags,ports,lambda:tags)
+                bores()
         if len(records)!=len({row['name'] for row in records}):
             raise ValueError('定轴候选工序编号重复，无法区分重装夹工序')
         if preview is not None:

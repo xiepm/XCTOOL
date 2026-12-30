@@ -388,6 +388,10 @@ def verify_plan(plan,job,*,for_generation=False):
     require(isinstance(lookup,dict),'缺少多面装夹计划')
     expected=verify_layout(lookup.get('context'),job)
     _check_features(lookup,job)
+    if for_generation and job.get('strategy')=='prismatic' and not job.get('web'):
+        # A truncated saved job can retain the front and through-hole rows
+        # while silently dropping the rear stock and both shoulder roots.
+        require(not web_directions(plan),'腹板或肩根缺少独立加工方向，请刷新多面排程')
     if channel_pair.active(job):
         analysis=plan.get('analysis') or {}
         require(analysis.get('faces') and analysis.get('bounds'),'独立端孔缺少原始面或边界')
@@ -419,6 +423,20 @@ def verify_plan(plan,job,*,for_generation=False):
 
 
 def component(r):
+    return _component(r)
+
+
+def web_directions(r):
+    """Evidence-only fallback for a web rejected during station allocation.
+
+    Keep the same face, shoulder, allowance and tool checks as the main
+    route. Never generate a substitute job under a more permissive machine.
+    """
+    try:return _component(r,web_only=True) or ()
+    except (KeyError,TypeError,ValueError,IndexError,OverflowError,OSError):return ()
+
+
+def _component(r,*,web_only=False):
     a=r.get('analysis')or {}
     q=r.get('process_lookup')or {}
     m=(r.get('face_review')or {}).get('coverage')or {}
@@ -432,6 +450,8 @@ def component(r):
         or not all(0<=v<=1.00001 for v in block['offsets'].values())
         or c.get('automatic_hole_method','mixed')!='mixed' or c.get('automatic_rough_family','mixed')!='mixed'):return
     items=[v for v in q['items'] if v['level']!='REF']
+    if web_only and (not m.get('unassigned') or m.get('questions') or
+                     any(v.get('kind') not in FLOORS|DRILLS for v in items)):return
     if m.get('questions') or any(v['kind']=='stepped_through_bore' for v in items):
         if not items or any(v.get('thread_data') for v in items):return
         ids={v['feature_id']for v in items}
@@ -494,6 +514,7 @@ def component(r):
         web.tools(layout,p4.mills(q['tool_library']))
         job['web']=layout
         axes=web.axes(layout)
+    if web_only:return axes if layout else ()
     if floor_pair.eligible(job):
         _,job['bulk']=floor_pair.plan(r,job,p4.mills(q['tool_library']))
     return plan_stations(r,job,axes)
@@ -606,7 +627,7 @@ def removal_plan(faces,job,mills,cfg,bounds):
     accessibility. Workpiece checking and the actual intermediate IPW decide
     which areas need a further cut. X/Y spans only bound available width.
     """
-    amounts=stock_policy.choices(cfg)
+    amounts=stock_policy.opposed(cfg,job)
     sx,sy,h=[bounds[i+3]-bounds[i] for i in range(3)]
     reach=h+cfg['stock_top']
     zones=[(max(sx,sy),min(sx,sy),cfg['stock_top'])]
@@ -870,6 +891,8 @@ def plan_stations(r,job,axes):
     ctx=r['process_lookup']['context']
     try:axes=[direction(a) for a in axes]
     except (TypeError,ValueError):return
+    original=axes[:]
+    linked=has_setup_links(r,r['process_lookup'],job,*job.get('items',()),*job.get('holes',()))
     wall={f['tag']:f for f in r['analysis']['faces']}
     separate=set()
     if channel_pair.active(job):
@@ -892,7 +915,8 @@ def plan_stations(r,job,axes):
             separate.update(blocked-set(shared))
             frames=placements(ctx,axes,separate,ordered=ordered,shared_back_axes=shared)
             if not frames or _obstructed(frames,holes,r['analysis']['bounds']):return
-        if _independent_sides(job,axes) and not has_setup_links(r,r['process_lookup']):frames=_index_order(frames)
+        if linked and [f['axis'] for f in frames]!=original:return
+        if not linked and _independent_sides(job,axes):frames=_index_order(frames)
     except (ValueError,KeyError,TypeError,IndexError,OverflowError,OSError):return
     candidate=dict(job,axes=[f['axis']for f in frames],fixtures=frames,separate=sorted(separate))
     if shared:candidate['shared_back_axes']=shared
@@ -1387,7 +1411,14 @@ def sequence(r,job,state,nx):
     job['ports']=_port_records(job)
     return schedule
 
-def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None):
+def early_drilling(job):
+    # Keep the same hole chains and the pilot before the shoulder. Only move
+    # drilling where both full roughing and a separate finish are guaranteed.
+    return bool(job.get('strategy')=='opposed' and job.get('bulk')
+                and job.get('large') and job.get('rear_faces'))
+
+
+def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None,*,cut_bores=None):
     # Preflight dispatches tuples even when the route was decoded from JSON.
     # Compare the same unit vectors used to create the physical fixtures.
     axis=direction(axis)
@@ -1405,6 +1436,7 @@ def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None):
             if job.get('port_routes'):
                 require(cut_ports is not None,'通孔工序缺失')
                 cut_ports()
+            if early_drilling(job) and cut_bores:cut_bores()
             mill('FINISH_FRONT','D6-精')
             # Unrouted ports still need all of their shoulder and wall faces.
             active=set(job['floors'])
@@ -1422,6 +1454,7 @@ def regions(job,axis,mill,intermediate,cut_ports=None,after_finish=None):
             if seen.intersection(sharp):mill('REST_SHARP','NS_MHR230_D01',tags=sorted(sharp))
         else:
             mill('SRC_BACK',job['bulk']['rough'])
+            if early_drilling(job) and cut_bores:cut_bores()
             mill('FINISH_BACK','D6-精')
             for i,v in enumerate(job['flat'],1):
                 mill('REST_FLAT_%02d'%i,'D2-精','bore',v['face_tags'],v)
@@ -1581,6 +1614,7 @@ def supplemental_links(label,names):
 def opposed_checks(job,state,after,links,confirmed):
     """Check the final partition, including datum faces which are not separate cuts."""
     from WorkbenchCurrent import source_entries
+    from WorkbenchAccess import finite
     groups={v['feature_id']:v['face_tags'] for v in job['items']}
     shell=[t for tags in job['shell_groups'].values() for t in tags]
     require(sorted(shell)==job['shell'],'补充分区与外形面不符')
@@ -1594,7 +1628,9 @@ def opposed_checks(job,state,after,links,confirmed):
     order=state['operations']
     require(set(order)==set(retained) and len(order)==len(retained)==len(entries),'保留工序与分区记录不符')
     for key,route in job.get('port_routes',{}).items():
-        motion=state[state['final_verification']]['motion']['operations']
+        final=state.get(state.get('final_verification'))
+        report=final.get('motion') if isinstance(final,dict) else None
+        motion=report.get('operations') if isinstance(report,dict) else None
         drilling=route['drill_op']
         required=[(drilling,route['pilot'],route['tool'])]
         if 'shoulder' in route:
@@ -1603,22 +1639,34 @@ def opposed_checks(job,state,after,links,confirmed):
                 '底孔或台肩缺少工序，或先后顺序异常')
         for name,seg,tool in required:
             ev=retained[name]
-            path=motion[name]
-            require(name in links[key] and ev['tool']==tool and
-                    ev['segment']['face_tag']==seg['face_tag'] and seg['face_tag'] in groups[key] and
-                    path['axis_match'] and path['within_flute'] and
-                    abs(path['reach_mm']-seg['depth'])<.001 and
-                    (path.get('ptp_match') if name==drilling else
-                     ev['native_area']=='FACES_CYLINDER_1' and abs(ev['ramp_degrees']-1.)<1.e-6),
+            path=motion.get(name) if isinstance(motion,dict) else None
+            require(isinstance(path,dict),name+' · 底孔或台肩缺少最终刀位回读')
+            # A failed motion inspector returns only {clear: false, error: ...}.
+            # Preserve that diagnostic before dereferencing proof-only fields.
+            require(not path.get('error'),name+' · 刀位复核失败 · '+str(path.get('error')))
+            fields=['axis_match','within_flute','reach_mm','clear']
+            if name==drilling:fields.append('ptp_match')
+            elif 'seat_plan' in route:fields.append('seat_motion')
+            missing=[k for k in fields if k not in path]
+            require(not missing,name+' · 最终刀位回读缺少 '+', '.join(missing))
+            require(name in links[key] and ev.get('tool')==tool and isinstance(ev.get('segment'),dict) and
+                    ev['segment'].get('face_tag')==seg['face_tag'] and seg['face_tag'] in groups[key] and
+                    path['clear'] is True and path['axis_match'] is True and path['within_flute'] is True and
+                    finite(path['reach_mm']) and abs(path['reach_mm']-seg['depth'])<.001 and
+                    (path['ptp_match'] is True if name==drilling else
+                     ev.get('native_area')=='FACES_CYLINDER_1' and finite(ev.get('ramp_degrees'))
+                     and abs(ev['ramp_degrees']-1.)<1.e-6),
                     '底孔或台肩刀具、面归属及实际下刀深度不符 '+name)
             if name!=drilling and 'seat_plan' in route:
-                proof=path.get('seat_motion',{})
+                proof=path['seat_motion']
                 pattern=route['seat_plan']['pattern']
-                require(proof.get('pattern')==pattern and proof.get('layers',0)==proof.get('closed_orbits',0)>0
+                require(isinstance(proof,dict) and proof.get('pattern')==pattern
+                        and type(proof.get('layers')) is int and type(proof.get('closed_orbits')) is int
+                        and proof['layers']==proof['closed_orbits']>0 and finite(proof.get('depth_mm'))
                         and abs(proof['depth_mm']-seg['depth'])<.001,'台肩缺少完整分层刀位 '+name)
                 if pattern=='Spiral':
-                    require(proof['annulus_by_orbit'] and not proof['angles_deg']
-                            and abs(ev.get('prebore_mm',-1)-route['pilot']['diameter'])<1.e-6,
+                    require(proof.get('annulus_by_orbit') is True and proof.get('angles_deg')==[]
+                            and finite(ev.get('prebore_mm')) and abs(ev['prebore_mm']-route['pilot']['diameter'])<1.e-6,
                             '分层台肩没有已验证的预孔和完整底圈 '+name)
     if 'bulk' in job:
         for side in ('FRONT','BACK'):
@@ -1761,7 +1809,8 @@ def _check_cut_order(state,planned):
             # check_chain validated the optional post-finish REST_LANDS branch.
             for ev in state['auxiliary']:mill(ev['name'])
         else:
-            regions(job,axis,mill,intermediate,lambda:expected.extend(holes.pop((axis,True),())))
+            regions(job,axis,mill,intermediate,lambda:expected.extend(holes.pop((axis,True),())),
+                    cut_bores=lambda:expected.extend(holes.pop((axis,False),())))
         expected.extend(holes.pop((axis,False),()))
         require(len(expected)>start,'存在未分配加工工序的刀轴')
     require(not holes and expected==state.get('operations') and len(set(expected))==len(expected),

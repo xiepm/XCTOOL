@@ -69,3 +69,18 @@ def channel_helix(stock, diameter, ap):
 
 def label(amount):
     return '开粗留量' if amount >= 1. else '薄余量（未用 1–2 mm）'
+
+
+def opposed(cfg, job):
+    """Avoid coincident auto-block and cutter offsets at intersecting exits.
+
+    Keep an explicit request binding. A through shoulder that exits onto
+    a rear terrace needs a positive finish reserve on the front, even if
+    the stock was supplied with a flush bottom. Do not move the datum.
+    """
+    amounts = choices(cfg)
+    if (job.get('strategy') == 'opposed' and job.get('large') and job.get('rear_faces')
+            and cfg.get('automatic') is True and cfg['finish_allowance'] == .2
+            and all(finite(cfg.get(k)) and cfg[k] >= .4 for k in ('stepover','depth_per_cut'))):
+        return (.4, .2)
+    return amounts

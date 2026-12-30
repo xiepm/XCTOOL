@@ -824,6 +824,21 @@ class BoundApi:
                   '现场实物回读须与明确的实刀证据一起提供')
         self.mount_reader=mount_reader
         self.mounted_batch=None
+        self.ledger_root=self.ledger_book=None
+    def _ledger_plan(self,response):
+        """Only a fresh interactive preview may consult the current part's book."""
+        import WorkbenchLedger as ledger
+        self.ledger_book=None
+        a=response.get('analysis') or {}
+        if (self.ledger_root is None or self.review is not None or not a.get('faces') or
+                not a.get('edges') or response.get('queue_edit_base')):return nullcontext()
+        s=self.nx.Session.GetSession()
+        if (s.IsBatch or s.Parts.Work.Tag!=self.part.Tag or s.Parts.Display.Tag!=self.part.Tag
+                or a.get('part_tag')!=int(self.part.Tag)):return nullcontext()
+        book=ledger.load(self.part,self.ledger_root,analysis=a,nx=self.nx)
+        if book.status=='empty':return nullcontext()
+        self.ledger_book=book
+        return ledger.scope(book)
     def pin_saved(self):
         from WorkbenchMountedContext import pin_saved
         return pin_saved(self)
@@ -869,7 +884,7 @@ class BoundApi:
             self.p4_config=None
             self.planned_holders=None
         self._unchanged()
-        if action=='plan':self.planned_holders=None
+        if action=='plan':self.planned_holders=self.ledger_book=None
         request=json.loads(text)
         if review is not None:
             m.require(action in ('plan','execute','analyze','defaults') and not request.get('tool_assemblies'),
@@ -945,20 +960,21 @@ class BoundApi:
                 response['face_review']['coverage']=fmap.build(response)
             import WorkbenchIslands
             WorkbenchIslands.capture(response)
-            if review is None:
-                lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
-            else:
-                review.screen=strategy.RealSelection(self.c,self.bound['tool_library'],review.operations)
-                lookup=response['process_lookup']=review.screen.search(response,self.bound,self.conditions)
-            if lookup.get('counts',{}).get('P4'):
-                import WorkbenchP4 as p4
-                try:p4.preview(response)
-                except (OSError,ValueError,KeyError,TypeError,IndexError,ImportError) as exc:
-                    lookup['checks'].append('P4 不可生成 '+str(exc))
-                    self.p4_config=None
-            if lookup.get('scope')=='process_lookup_only':
-                import WorkbenchProcessChains as chains
-                lookup['sequence_review']=chains.review(response)
+            with self._ledger_plan(response):
+                if review is None:
+                    lookup=response['process_lookup']=match.search(self.c,response,self.bound,self.conditions)
+                else:
+                    review.screen=strategy.RealSelection(self.c,self.bound['tool_library'],review.operations)
+                    lookup=response['process_lookup']=review.screen.search(response,self.bound,self.conditions)
+                if lookup.get('counts',{}).get('P4'):
+                    import WorkbenchP4 as p4
+                    try:p4.preview(response)
+                    except (OSError,ValueError,KeyError,TypeError,IndexError,ImportError) as exc:
+                        lookup['checks'].append('P4 不可生成 '+str(exc))
+                        self.p4_config=None
+                if lookup.get('scope')=='process_lookup_only':
+                    import WorkbenchProcessChains as chains
+                    lookup['sequence_review']=chains.review(response)
         if review is not None and action=='plan':
             self._unchanged()
             review.confirm(self,request,response)
@@ -1070,6 +1086,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
     import NXOpen.UF
     ui,context=make_context(c,state,nx,**evidence)
     tools_review=context.api.review if isinstance(context.api,BoundApi) else None
+    if isinstance(context.api,BoundApi) and tools_review is None:context.api.ledger_root=ui.ROOT
     context.api.preparation=review
     selected_files=xc.selections(c,state)
     resources_ui={k:labels.resource(selected_files[k],ref.get('sha256'))
@@ -1259,6 +1276,16 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                 if key in resources_ui:self.row('treeFeat','检索范围 · '+label,resources_ui[key])
 
         def _populate(self,receipt):
+            import WorkbenchLedger as ledger
+            api=getattr(self.c,'api',None)
+            book=api.ledger_book if isinstance(api,BoundApi) and not self.c.executed else None
+            if book is not None and (self.c.plan is not receipt or receipt.get('queue_edit_base')):book=None
+            with ledger.scope(book) if book is not None else nullcontext():
+                result=self._populate_plan(receipt)
+                if book is not None:self.row('treeFeat','历史工序核对',book.summary)
+                return result
+        def _populate_plan(self,receipt):
+            import WorkbenchAccess as access
             if self.c.executed and getattr(self.c,'current_job',None):
                 _render_generated(self,self.c.current_job[1])
                 return
@@ -1346,6 +1373,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                 self.row('treeFeat','刀具',library+' · 配套孔加工库与厂家目录，实物待核')
                 self._show_sources()
                 self.row('treeFeat','加工范围','共用毛坯 · 原始待核项按分区生成，回放后逐面复核')
+                for title,line in access.setup_lines(receipt,job):self.row('treeFeat',title,line)
                 if job.get('strategy'):
                     self.row('treeFeat','工艺来源','特征分区与 NX 工序模板适配，未逐行照搬原表')
                     for label,tags in job.get('shell_groups',{}).items():
@@ -1368,7 +1396,9 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                     label=item['label']
                     if job.get('strategy')=='opposed':
                         if item['feature_id'] in job['marks']:label='浅凹区 · 需复核'
-                    self.row('treeFeat',label,item['feature_id']+' · '+setup_label(item['dimensions'].get('access_axis',multi.Z)))
+                    try:axis=access.feature_direction(receipt,item)
+                    except (KeyError,ValueError,TypeError,IndexError,OverflowError):axis=None
+                    self.row('treeFeat',label,item['feature_id']+' · '+(setup_label(axis) if axis else '方向待核'))
                 return
             if self.regions:
                 for key,nodes in self.nodes.items():
@@ -1452,6 +1482,7 @@ def _dialog(c,state,live,nx,quick,review,**evidence):
                         self.row('treeFeat',title,line)
                 return
             super()._populate(receipt)
+            for title,line in access.setup_lines(receipt):self.row('treeFeat',title,line)
             if csv or ordinary or self.preview_error:
                 for node in self.nodes['treeOper']:self.blocks['treeOper'].DeleteNode(node)
                 self.nodes['treeOper'].clear()
