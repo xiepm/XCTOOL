@@ -1242,10 +1242,6 @@ def compare_schedule(folder,state,audit,info):
     import WorkbenchPreflightComparison as comparison
     import WorkbenchMicroTrial as micro
     pre,digest=_verified_schedule(folder,state)
-    check=comparison.compare(pre,audit)
-    result=check['summary']
-    filename=folder/'preflight_comparison.json'
-    filename.write_text(json.dumps(check,ensure_ascii=False,allow_nan=False,indent=1),'utf8')
     assigned={item['record']['name']:item for item in pre['items'] if item.get('micro_trial')}
     # Retain the original overload, the complete comparison row and the
     # programmed values side by side. No erasure of an unresolved condition.
@@ -1261,6 +1257,13 @@ def compare_schedule(folder,state,audit,info):
             rec['rpm'],rec['feed'],rec['stepdown'])+desc
         row['assessment']['review'][:0]=[text]+['原请求 · '+err for err in proof['input_errors']]
         changed.append(row['label']+' · '+text)
+    # Compare the final review, including the original request and trial
+    # warnings as they appear in parameters.json. Offline verification must
+    # reconstruct this exact delta without deleting or ignoring any messages.
+    check=comparison.compare(pre,audit)
+    result=check['summary']
+    filename=folder/'preflight_comparison.json'
+    filename.write_text(json.dumps(check,ensure_ascii=False,allow_nan=False,indent=1),'utf8')
     info.update(preflight_comparison=result,micro_trials=changed,
                 preflight_sha256=digest,
                 comparison_sha256=hashlib.sha256(filename.read_bytes()).hexdigest())

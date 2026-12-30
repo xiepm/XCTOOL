@@ -74,3 +74,24 @@ def test_engraving_engage_height_has_a_clearance_reserve():
     row["axis"]=(0,1,0)
     assert p4._entry_height(ctx,row,.1)==.4
     assert p4._entry_height(ctx,{},2.)==.26
+
+
+def test_micro_comparison_is_reproducible_with_all_original_warnings(monkeypatch,tmp_path):
+    import WorkbenchProcess as process
+    import WorkbenchPreflightComparison as comparison
+    proof=dict(request=dict(rpm=3000,feed=600.,stepdown=.08),reference=dict(code="catalog"),
+               hypothetical=True,reference_material="S50C",reference_mode="SLOTTING",
+               reference_ratio=.06,input_errors=["original overload"])
+    rec=dict(name="REST_MARK",tool_id="catalog",rpm=3000.,feed=2.4,stepdown=.01)
+    pre=dict(items=[dict(record=rec,conditional=False,micro_trial=proof,assessment=dict(review=[],errors=[]))])
+    row=dict(id="REST_MARK",label="Engrave（浅槽）",record=rec,assessment=dict(review=["fixture"],errors=[]))
+    audit=dict(operations=[row])
+    monkeypatch.setattr(process,"_verified_schedule",lambda *_:(pre,"1"*64))
+    info={}
+    process.compare_schedule(tmp_path,{},audit,info)
+    raw=(tmp_path/"preflight_comparison.json").read_bytes()
+    assert info['comparison_sha256']==digest(raw)
+    assert json.loads(raw)==comparison.compare(pre,json.loads(json.dumps(audit)))
+    warnings=json.loads(raw)["items"][0]["new_review"]
+    assert "原请求 · original overload" in warnings and "fixture" in warnings
+    assert "S3000 F600" in warnings[0] and "F2.4" in warnings[0]
